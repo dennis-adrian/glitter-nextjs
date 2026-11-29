@@ -1,11 +1,26 @@
 "use server";
 
-import { and, asc, eq, ilike, inArray, isNull, ne, or } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  ilike,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+} from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
+import React from "react";
 import { z } from "zod";
 
+import ActivityAdminEnrollmentEmail from "@/app/emails/activity-admin-enrollment";
+import ActivityProofUpdatedByStaffEmail from "@/app/emails/activity-proof-updated-by-staff";
+
 import type { SignedActivityProofUpload } from "@/app/lib/festival_activites/definitions";
+import { getMaterialConfig } from "@/app/lib/festival_activites/helpers";
 import {
   countVariantSeats,
   isActiveInActivity,
@@ -22,9 +37,13 @@ import {
 import { verifyUploadReceipt } from "@/app/lib/uploadthing/upload-receipt";
 import { requireAdminOrFestivalAdmin } from "@/app/lib/users/helpers";
 import { hasPgErrorCode } from "@/app/lib/errors/postgres";
+import { sendEmail } from "@/app/vendors/resend";
+import { assertSent } from "@/app/vendors/resend-result";
 import { db } from "@/db";
 import {
+  festivalActivities,
   festivalActivityDetails,
+  festivals,
   festivalActivityParticipantProofs,
   festivalActivityParticipants,
   festivalActivityWaitlist,
@@ -39,12 +58,58 @@ import {
  * deadline: staff fix enrolments and proofs after both have closed.
  */
 
-type ActionResult = { success: boolean; message: string };
+type ActionResult = {
+  success: boolean;
+  message: string;
+  /** The participant was due an email that could not be sent. */
+  emailFailed?: boolean;
+};
 
 const NO_PERMISSION: ActionResult = {
   success: false,
   message: "No tienes permisos para realizar esta acción",
 };
+
+/**
+ * Emails the participant from the team's address. The change is already
+ * committed, so a failure is logged and reported, never thrown.
+ */
+async function emailParticipant(
+  to: string,
+  subject: string,
+  react: React.ReactElement,
+): Promise<boolean> {
+  try {
+    const result = await sendEmail({
+      to: [to],
+      from: "Equipo Glitter <equipo@productoraglitter.com>",
+      subject,
+      react,
+    });
+    assertSent(result);
+    return true;
+  } catch (error) {
+    console.error("Error emailing an activity participant", error);
+    return false;
+  }
+}
+
+async function fetchFestivalForEmail(festivalId: number) {
+  return db.query.festivals.findFirst({
+    where: eq(festivals.id, festivalId),
+    columns: { name: true, festivalType: true },
+  });
+}
+
+function withEmailOutcome(result: ActionResult, sent: boolean): ActionResult {
+  return sent
+    ? result
+    : {
+        ...result,
+        emailFailed: true,
+        message: `${result.message}, pero no se pudo enviar el correo al participante`,
+      };
+}
 
 function revalidateActivityScreens(festivalId: number, activityId: number) {
   revalidatePath(
@@ -301,7 +366,9 @@ export async function adminEnrollActivityParticipant(
     revalidatePath(
       `/profiles/${profile.id}/festivals/${activity.festivalId}/activity`,
     );
-    return result;
+
+    const sent = await sendEnrollmentEmail(profile, activity, detailId);
+    return withEmailOutcome(result, sent);
   } catch (error) {
     if (hasPgErrorCode(error, "23505")) {
       return {
@@ -315,6 +382,96 @@ export async function adminEnrollActivityParticipant(
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function sendEnrollmentEmail(
+  profile: typeof users.$inferSelect,
+  activity: typeof festivalActivities.$inferSelect,
+  detailId: number,
+): Promise<boolean> {
+  try {
+    const festival = await fetchFestivalForEmail(activity.festivalId);
+    if (!festival) return false;
+    // Named as the dashboard names it, only when there is more than one.
+    const variants = await db
+      .select({
+        id: festivalActivityDetails.id,
+        description: festivalActivityDetails.description,
+      })
+      .from(festivalActivityDetails)
+      .where(eq(festivalActivityDetails.activityId, activity.id))
+      .orderBy(asc(festivalActivityDetails.id));
+    const index = variants.findIndex((variant) => variant.id === detailId);
+    const variantLabel =
+      variants.length > 1 && index >= 0
+        ? `Variante ${index + 1}${variants[index].description ? ` — ${variants[index].description}` : ""}`
+        : null;
+
+    return await emailParticipant(
+      profile.email,
+      `Te inscribimos en la actividad - ${activity.name}`,
+      React.createElement(ActivityAdminEnrollmentEmail, {
+        profile,
+        festivalId: activity.festivalId,
+        activityId: activity.id,
+        activityName: activity.name,
+        festivalName: festival.name,
+        festivalType: festival.festivalType,
+        variantLabel,
+        uploadTarget: activity.proofType
+          ? getMaterialConfig(activity.type).uploadTarget
+          : null,
+        // Staff often enrol people after the deadline: no stale reminder.
+        proofUploadLimitDate:
+          activity.proofUploadLimitDate &&
+          activity.proofUploadLimitDate.getTime() > Date.now()
+            ? activity.proofUploadLimitDate
+            : null,
+      }),
+    );
+  } catch (error) {
+    console.error("Error preparing the staff enrolment email", error);
+    return false;
+  }
+}
+
+/** Tells the participant staff added or edited their proof, when asked to. */
+async function sendProofUpdatedEmail(
+  participation: { userId: number },
+  activity: typeof festivalActivities.$inferSelect,
+  details: Pick<
+    React.ComponentProps<typeof ActivityProofUpdatedByStaffEmail>,
+    "change" | "promo" | "imageCount"
+  >,
+): Promise<boolean> {
+  try {
+    const [profile, festival] = await Promise.all([
+      db.query.users.findFirst({ where: eq(users.id, participation.userId) }),
+      fetchFestivalForEmail(activity.festivalId),
+    ]);
+    if (!profile || !festival) return false;
+    const material = getMaterialConfig(activity.type);
+    const verb = details.change === "added" ? "agregó" : "actualizó";
+
+    return await emailParticipant(
+      profile.email,
+      `El equipo ${verb} tu ${material.label} - ${activity.name}`,
+      React.createElement(ActivityProofUpdatedByStaffEmail, {
+        profile,
+        festivalId: activity.festivalId,
+        activityId: activity.id,
+        activityName: activity.name,
+        festivalName: festival.name,
+        festivalType: festival.festivalType,
+        materialLabel: material.label,
+        materialPastParticiple: material.pastParticiple,
+        ...details,
+      }),
+    );
+  } catch (error) {
+    console.error("Error preparing the staff proof update email", error);
+    return false;
+  }
+}
 
 /** Best stand counts one entry per accepted stand, as its enrolment does. */
 async function checkBestStandEligibility(
@@ -425,6 +582,11 @@ const textProofSchema = z.object({
 
 export type AdminTextProofInput = z.input<typeof textProofSchema>;
 
+export type AdminProofOptions = {
+  /** Email the participant about the change. */
+  notifyParticipant?: boolean;
+};
+
 /**
  * Adds or edits a participant's text proof on staff's behalf, after the
  * upload deadline too. Staff wrote or checked the text, so it is saved
@@ -433,6 +595,7 @@ export type AdminTextProofInput = z.input<typeof textProofSchema>;
 export async function adminSaveParticipantTextProof(
   participationId: number,
   input: AdminTextProofInput,
+  options: AdminProofOptions = {},
 ): Promise<ActionResult> {
   if (!(await requireAdminOrFestivalAdmin())) return NO_PERMISSION;
 
@@ -447,7 +610,7 @@ export async function adminSaveParticipantTextProof(
   try {
     const loaded = await loadEditableParticipation(participationId);
     if ("error" in loaded) return { success: false, message: loaded.error };
-    const { activity } = loaded;
+    const { activity, participation } = loaded;
 
     if (activity.proofType !== "text" && activity.proofType !== "both") {
       return {
@@ -490,10 +653,20 @@ export async function adminSaveParticipantTextProof(
     }
 
     revalidateActivityScreens(activity.festivalId, activity.id);
-    return {
+    const result: ActionResult = {
       success: true,
       message: existing ? "Promoción actualizada" : "Promoción agregada",
     };
+    if (!options.notifyParticipant) return result;
+    const sent = await sendProofUpdatedEmail(participation, activity, {
+      change: existing ? "updated" : "added",
+      promo: {
+        highlight: values.promoHighlight,
+        description: values.promoDescription,
+        conditions: values.promoConditions,
+      },
+    });
+    return withEmailOutcome(result, sent);
   } catch (error) {
     console.error("Error saving a text proof as staff", error);
     return { success: false, message: "No se pudo guardar la promoción" };
@@ -508,6 +681,7 @@ export async function adminSaveParticipantTextProof(
 export async function adminAddParticipantImageProofs(
   participationId: number,
   uploads: SignedActivityProofUpload[],
+  options: AdminProofOptions = {},
 ): Promise<ActionResult> {
   const staff = await requireAdminOrFestivalAdmin();
   if (!staff) return NO_PERMISSION;
@@ -539,7 +713,7 @@ export async function adminAddParticipantImageProofs(
   try {
     const loaded = await loadEditableParticipation(participationId);
     if ("error" in loaded) return { success: false, message: loaded.error };
-    const { activity } = loaded;
+    const { activity, participation } = loaded;
 
     if (activity.proofType !== "image" && activity.proofType !== "both") {
       return {
@@ -547,6 +721,20 @@ export async function adminAddParticipantImageProofs(
         message: "Esta actividad no admite prueba por imagen",
       };
     }
+
+    const [hadImage] = await db
+      .select({ id: festivalActivityParticipantProofs.id })
+      .from(festivalActivityParticipantProofs)
+      .where(
+        and(
+          eq(
+            festivalActivityParticipantProofs.participationId,
+            participationId,
+          ),
+          isNotNull(festivalActivityParticipantProofs.imageUrl),
+        ),
+      )
+      .limit(1);
 
     await db.insert(festivalActivityParticipantProofs).values(
       urls.map((imageUrl) => ({
@@ -557,13 +745,19 @@ export async function adminAddParticipantImageProofs(
     );
 
     revalidateActivityScreens(activity.festivalId, activity.id);
-    return {
+    const result: ActionResult = {
       success: true,
       message:
         urls.length === 1
           ? "Imagen agregada"
           : `${urls.length} imágenes agregadas`,
     };
+    if (!options.notifyParticipant) return result;
+    const sent = await sendProofUpdatedEmail(participation, activity, {
+      change: hadImage ? "updated" : "added",
+      imageCount: urls.length,
+    });
+    return withEmailOutcome(result, sent);
   } catch (error) {
     console.error("Error adding image proofs as staff", error);
     return { success: false, message: "No se pudo guardar la imagen" };

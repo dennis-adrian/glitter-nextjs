@@ -14,6 +14,7 @@ import {
   type DropzoneUploadedFile,
 } from "@/app/components/organisms/dropzone";
 import { Button } from "@/app/components/ui/button";
+import { Checkbox } from "@/app/components/ui/checkbox";
 import {
   DrawerDialog,
   DrawerDialogContent,
@@ -31,6 +32,7 @@ import {
   FormMessage,
 } from "@/app/components/ui/form";
 import { Input } from "@/app/components/ui/input";
+import { Label } from "@/app/components/ui/label";
 import { Textarea } from "@/app/components/ui/textarea";
 import { useMediaQuery } from "@/app/hooks/use-media-query";
 import { toastActionError } from "@/app/lib/errors/action-error";
@@ -67,6 +69,7 @@ export default function AdminProofEditor({
   proofs,
 }: AdminProofEditorProps) {
   const [open, setOpen] = useState(false);
+  const [notifyParticipant, setNotifyParticipant] = useState(false);
   const isDesktop = useMediaQuery("(min-width: 768px)");
 
   if (!proofType) return null;
@@ -80,7 +83,15 @@ export default function AdminProofEditor({
     (allowsImage && imageProofs.length > 0);
 
   return (
-    <DrawerDialog open={open} onOpenChange={setOpen} isDesktop={isDesktop}>
+    <DrawerDialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        // Each visit decides afresh whether the participant hears about it.
+        if (!next) setNotifyParticipant(false);
+      }}
+      isDesktop={isDesktop}
+    >
       <DrawerDialogTrigger isDesktop={isDesktop}>
         <Button variant="outline" size="sm" className="h-7 px-2 text-xs">
           {hasProof ? (
@@ -108,17 +119,44 @@ export default function AdminProofEditor({
         <div
           className={`${isDesktop ? "" : "px-4 pb-6 overflow-y-auto"} flex flex-col gap-6 pt-2`}
         >
+          <div className="flex items-start gap-3 rounded-md border p-3">
+            <Checkbox
+              id={`notify-participant-${participationId}`}
+              className="mt-0.5"
+              checked={notifyParticipant}
+              onCheckedChange={(checked) =>
+                setNotifyParticipant(checked === true)
+              }
+            />
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <Label
+                htmlFor={`notify-participant-${participationId}`}
+                className="cursor-pointer"
+              >
+                Avisar al participante por correo
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                Le enviamos lo que guardes. Se envía un correo por cada guardado
+                o carga de imágenes.
+              </p>
+            </div>
+          </div>
           {allowsText && (
             <TextProofSection
               participationId={participationId}
               textProof={textProof}
-              onSaved={() => setOpen(false)}
+              notifyParticipant={notifyParticipant}
+              onSaved={() => {
+                setOpen(false);
+                setNotifyParticipant(false);
+              }}
             />
           )}
           {allowsImage && (
             <ImageProofSection
               participationId={participationId}
               imageProofs={imageProofs}
+              notifyParticipant={notifyParticipant}
             />
           )}
         </div>
@@ -140,10 +178,12 @@ const TextFormSchema = z.object({
 function TextProofSection({
   participationId,
   textProof,
+  notifyParticipant,
   onSaved,
 }: {
   participationId: number;
   textProof: Proof | undefined;
+  notifyParticipant: boolean;
   onSaved: () => void;
 }) {
   const router = useRouter();
@@ -164,16 +204,21 @@ function TextProofSection({
 
   const onSubmit = form.handleSubmit(async (data) => {
     try {
-      const result = await adminSaveParticipantTextProof(participationId, {
-        promoHighlight: data.promoHighlight || undefined,
-        promoDescription: data.promoDescription,
-        promoConditions: data.promoConditions || undefined,
-      });
+      const result = await adminSaveParticipantTextProof(
+        participationId,
+        {
+          promoHighlight: data.promoHighlight || undefined,
+          promoDescription: data.promoDescription,
+          promoConditions: data.promoConditions || undefined,
+        },
+        { notifyParticipant },
+      );
       if (!result.success) {
         toast.error(result.message);
         return;
       }
-      toast.success(result.message);
+      if (result.emailFailed) toast.warning(result.message);
+      else toast.success(result.message);
       onSaved();
       router.refresh();
     } catch (error) {
@@ -277,9 +322,11 @@ function TextProofSection({
 function ImageProofSection({
   participationId,
   imageProofs,
+  notifyParticipant,
 }: {
   participationId: number;
   imageProofs: Proof[];
+  notifyParticipant: boolean;
 }) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
@@ -292,12 +339,14 @@ function ImageProofSection({
       const result = await adminAddParticipantImageProofs(
         participationId,
         files.map(({ imageUrl, receipt }) => ({ imageUrl, receipt })),
+        { notifyParticipant },
       );
       if (!result.success) {
         toast.error(result.message);
         return;
       }
-      toast.success(result.message);
+      if (result.emailFailed) toast.warning(result.message);
+      else toast.success(result.message);
       setDropzoneKey((key) => key + 1);
       router.refresh();
     } catch (error) {

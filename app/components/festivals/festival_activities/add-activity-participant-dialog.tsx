@@ -141,7 +141,8 @@ export default function AddActivityParticipantDialog({
           toast.error(result.message);
           return;
         }
-        toast.success(result.message);
+        if (result.emailFailed) toast.warning(result.message);
+        else toast.success(result.message);
         setOpen(false);
         reset();
         router.refresh();
@@ -179,7 +180,7 @@ export default function AddActivityParticipantDialog({
             <DialogTitle>Agregar participante</DialogTitle>
             <DialogDescription>
               Inscribí a un participante aunque el período de inscripción ya
-              haya terminado.
+              haya terminado. Le avisaremos por correo que lo inscribiste.
             </DialogDescription>
           </DialogHeader>
 

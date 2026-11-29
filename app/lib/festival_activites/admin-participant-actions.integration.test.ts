@@ -30,15 +30,18 @@ import {
  * rule still holds.
  */
 
-const { currentStaff, enqueueStorageCleanupJob } = vi.hoisted(() => ({
-  currentStaff: vi.fn(),
-  enqueueStorageCleanupJob: vi.fn(async () => ({ id: 1 })),
-}));
+const { currentStaff, enqueueStorageCleanupJob, sendEmail } = vi.hoisted(
+  () => ({
+    currentStaff: vi.fn(),
+    sendEmail: vi.fn(),
+    enqueueStorageCleanupJob: vi.fn(async () => ({ id: 1 })),
+  }),
+);
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/server", () => ({ after: vi.fn() }));
-vi.mock("@/app/vendors/resend", () => ({ sendEmail: vi.fn() }));
+vi.mock("@/app/vendors/resend", () => ({ sendEmail }));
 vi.mock("@/app/emails/activity-waitlist-invitation", () => ({
   default: vi.fn(() => null),
 }));
@@ -173,6 +176,11 @@ describeDatabase("staff tools for activity participants", () => {
       ])
       .returning({ id: festivalActivityDetails.id });
 
+    sendEmail.mockResolvedValue({
+      data: { id: "email-1" },
+      error: null,
+      headers: null,
+    });
     const admin = await createUser("admin", { role: "admin" });
     const participant = await createUser("participant");
     currentStaff.mockResolvedValue(admin);
@@ -214,9 +222,52 @@ describeDatabase("staff tools for activity participants", () => {
     );
 
     expect(result.success).toBe(true);
+    expect(result.emailFailed).toBeUndefined();
     const rows = await participations(participant.id);
     expect(rows).toHaveLength(1);
     expect(rows[0].detailsId).toBe(variant);
+
+    // The participant hears about it, with the variant named.
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: [participant.email],
+        subject: "Te inscribimos en la actividad - Cuponera",
+      }),
+    );
+    const email = sendEmail.mock.calls[0][0].react;
+    expect(email.props.variantLabel).toBe("Variante 1");
+    // The upload deadline already passed: no reminder of it.
+    expect(email.props.proofUploadLimitDate).toBeNull();
+  });
+
+  it("keeps the enrolment when its email fails, and says so", async () => {
+    const { variant, participant } = fixture;
+    sendEmail.mockResolvedValue({
+      data: null,
+      error: { message: "down" },
+      headers: null,
+    });
+
+    const result = await actions.adminEnrollActivityParticipant(
+      variant,
+      participant.id,
+    );
+
+    expect(result.success).toBe(true);
+    expect(result.emailFailed).toBe(true);
+    expect(await participations(participant.id)).toHaveLength(1);
+  });
+
+  it("emails nobody when the enrolment is refused", async () => {
+    const { gastronomyVariant, participant } = fixture;
+
+    await actions.adminEnrollActivityParticipant(
+      gastronomyVariant,
+      participant.id,
+    );
+
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 
   it("refuses anyone who is not staff", async () => {
@@ -311,6 +362,8 @@ describeDatabase("staff tools for activity participants", () => {
       { promoDescription: "10% en stickers" },
     );
     expect(added.success).toBe(true);
+    // Only when staff ask to notify.
+    expect(sendEmail).not.toHaveBeenCalled();
 
     // A participant's pending text is corrected in place, not duplicated.
     await integrationDb!
@@ -326,8 +379,20 @@ describeDatabase("staff tools for activity participants", () => {
         promoDescription: "en llaveros",
         promoConditions: "hasta agotar stock",
       },
+      { notifyParticipant: true },
     );
     expect(edited.success).toBe(true);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    const [editMail] = sendEmail.mock.calls[0];
+    expect(editMail.to).toEqual([participant.email]);
+    expect(editMail.react.props).toMatchObject({
+      change: "updated",
+      promo: {
+        highlight: "2x1",
+        description: "en llaveros",
+        conditions: "hasta agotar stock",
+      },
+    });
 
     const proofs = await integrationDb!
       .select()
@@ -378,8 +443,14 @@ describeDatabase("staff tools for activity participants", () => {
           ),
         },
       ],
+      { notifyParticipant: true },
     );
     expect(added.success).toBe(true);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail.mock.calls[0][0].react.props).toMatchObject({
+      change: "added",
+      imageCount: 1,
+    });
 
     const [proof] = await integrationDb!
       .select()
