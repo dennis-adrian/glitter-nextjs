@@ -1,0 +1,404 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Loader2Icon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import Image from "next/image";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
+import { toast } from "sonner";
+import { z } from "zod";
+
+import {
+  Dropzone,
+  type DropzoneUploadedFile,
+} from "@/app/components/organisms/dropzone";
+import { Button } from "@/app/components/ui/button";
+import {
+  DrawerDialog,
+  DrawerDialogContent,
+  DrawerDialogDescription,
+  DrawerDialogHeader,
+  DrawerDialogTitle,
+  DrawerDialogTrigger,
+} from "@/app/components/ui/drawer-dialog";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/app/components/ui/form";
+import { Input } from "@/app/components/ui/input";
+import { Textarea } from "@/app/components/ui/textarea";
+import { useMediaQuery } from "@/app/hooks/use-media-query";
+import { toastActionError } from "@/app/lib/errors/action-error";
+import {
+  adminAddParticipantImageProofs,
+  adminDeleteParticipantImageProof,
+  adminSaveParticipantTextProof,
+} from "@/app/lib/festival_activites/admin-participant-actions";
+import type {
+  FestivalActivity,
+  ParticipantWithUserAndProofs,
+} from "@/app/lib/festivals/definitions";
+
+type Proof = ParticipantWithUserAndProofs["proofs"][number];
+
+type AdminProofEditorProps = {
+  participationId: number;
+  participantName: string;
+  proofType: FestivalActivity["proofType"];
+  materialLabel: string;
+  proofs: Proof[];
+};
+
+/**
+ * Staff add or correct a participant's proof — the promotion text, the
+ * images, or both — whatever the upload deadline. What staff save is
+ * approved.
+ */
+export default function AdminProofEditor({
+  participationId,
+  participantName,
+  proofType,
+  materialLabel,
+  proofs,
+}: AdminProofEditorProps) {
+  const [open, setOpen] = useState(false);
+  const isDesktop = useMediaQuery("(min-width: 768px)");
+
+  if (!proofType) return null;
+  const allowsText = proofType === "text" || proofType === "both";
+  const allowsImage = proofType === "image" || proofType === "both";
+
+  const textProof = proofs.find((proof) => !proof.imageUrl);
+  const imageProofs = proofs.filter((proof) => Boolean(proof.imageUrl));
+  const hasProof =
+    (allowsText && textProof != null) ||
+    (allowsImage && imageProofs.length > 0);
+
+  return (
+    <DrawerDialog open={open} onOpenChange={setOpen} isDesktop={isDesktop}>
+      <DrawerDialogTrigger isDesktop={isDesktop}>
+        <Button variant="outline" size="sm" className="h-7 px-2 text-xs">
+          {hasProof ? (
+            <PencilIcon className="w-3.5 h-3.5 mr-1" />
+          ) : (
+            <PlusIcon className="w-3.5 h-3.5 mr-1" />
+          )}
+          {hasProof ? `Editar ${materialLabel}` : `Agregar ${materialLabel}`}
+        </Button>
+      </DrawerDialogTrigger>
+      <DrawerDialogContent
+        isDesktop={isDesktop}
+        className="max-w-lg max-h-[90dvh] overflow-y-auto"
+      >
+        <DrawerDialogHeader isDesktop={isDesktop}>
+          <DrawerDialogTitle isDesktop={isDesktop} className="break-words">
+            {hasProof ? "Editar" : "Agregar"} {materialLabel} de{" "}
+            <span className="wrap-anywhere">{participantName}</span>
+          </DrawerDialogTitle>
+          <DrawerDialogDescription isDesktop={isDesktop}>
+            Podés hacerlo aunque el plazo de carga ya haya terminado. Lo que
+            guardes queda aprobado.
+          </DrawerDialogDescription>
+        </DrawerDialogHeader>
+        <div
+          className={`${isDesktop ? "" : "px-4 pb-6 overflow-y-auto"} flex flex-col gap-6 pt-2`}
+        >
+          {allowsText && (
+            <TextProofSection
+              participationId={participationId}
+              textProof={textProof}
+              onSaved={() => setOpen(false)}
+            />
+          )}
+          {allowsImage && (
+            <ImageProofSection
+              participationId={participationId}
+              imageProofs={imageProofs}
+            />
+          )}
+        </div>
+      </DrawerDialogContent>
+    </DrawerDialog>
+  );
+}
+
+const TextFormSchema = z.object({
+  promoHighlight: z.string().trim().max(20, "Máximo 20 caracteres"),
+  promoDescription: z
+    .string()
+    .trim()
+    .min(1, "El detalle es requerido")
+    .max(30, "Máximo 30 caracteres"),
+  promoConditions: z.string().trim().max(80, "Máximo 80 caracteres"),
+});
+
+function TextProofSection({
+  participationId,
+  textProof,
+  onSaved,
+}: {
+  participationId: number;
+  textProof: Proof | undefined;
+  onSaved: () => void;
+}) {
+  const router = useRouter();
+  const form = useForm({
+    resolver: zodResolver(TextFormSchema),
+    defaultValues: {
+      promoHighlight: textProof?.promoHighlight ?? "",
+      promoDescription: textProof?.promoDescription ?? "",
+      promoConditions: textProof?.promoConditions ?? "",
+    },
+  });
+  const promoHighlight =
+    useWatch({ control: form.control, name: "promoHighlight" }) ?? "";
+  const promoDescription =
+    useWatch({ control: form.control, name: "promoDescription" }) ?? "";
+  const promoConditions =
+    useWatch({ control: form.control, name: "promoConditions" }) ?? "";
+
+  const onSubmit = form.handleSubmit(async (data) => {
+    try {
+      const result = await adminSaveParticipantTextProof(participationId, {
+        promoHighlight: data.promoHighlight || undefined,
+        promoDescription: data.promoDescription,
+        promoConditions: data.promoConditions || undefined,
+      });
+      if (!result.success) {
+        toast.error(result.message);
+        return;
+      }
+      toast.success(result.message);
+      onSaved();
+      router.refresh();
+    } catch (error) {
+      toastActionError(
+        error,
+        "No se pudo guardar la promoción. Intentá nuevamente.",
+      );
+    }
+  });
+
+  return (
+    <Form {...form}>
+      <form onSubmit={onSubmit} className="flex flex-col gap-4">
+        <h3 className="text-sm font-semibold">Texto de la promoción</h3>
+        <FormField
+          control={form.control}
+          name="promoHighlight"
+          render={({ field }) => (
+            <FormItem>
+              <div className="flex items-baseline justify-between gap-2">
+                <FormLabel>
+                  Destacado{" "}
+                  <span className="font-normal text-muted-foreground">
+                    (opcional)
+                  </span>
+                </FormLabel>
+                <span className="text-xs text-muted-foreground">
+                  {promoHighlight.length}/20
+                </span>
+              </div>
+              <FormControl>
+                <Input maxLength={20} placeholder="Ej: 2x1, 10%" {...field} />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="promoDescription"
+          render={({ field }) => (
+            <FormItem>
+              <div className="flex items-baseline justify-between gap-2">
+                <FormLabel>Detalle</FormLabel>
+                <span className="text-xs text-muted-foreground">
+                  {promoDescription.length}/30
+                </span>
+              </div>
+              <FormControl>
+                <Input
+                  maxLength={30}
+                  placeholder="Ej: en stickers y llaveros"
+                  {...field}
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="promoConditions"
+          render={({ field }) => (
+            <FormItem>
+              <div className="flex items-baseline justify-between gap-2">
+                <FormLabel>
+                  Condiciones{" "}
+                  <span className="font-normal text-muted-foreground">
+                    (opcional)
+                  </span>
+                </FormLabel>
+                <span className="text-xs text-muted-foreground">
+                  {promoConditions.length}/80
+                </span>
+              </div>
+              <FormControl>
+                <Textarea
+                  className="resize-none"
+                  rows={3}
+                  maxLength={80}
+                  placeholder="Ej: hasta agotar stock"
+                  {...field}
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <Button type="submit" disabled={form.formState.isSubmitting}>
+          {form.formState.isSubmitting
+            ? "Guardando..."
+            : textProof
+              ? "Guardar cambios"
+              : "Agregar promoción"}
+        </Button>
+      </form>
+    </Form>
+  );
+}
+
+function ImageProofSection({
+  participationId,
+  imageProofs,
+}: {
+  participationId: number;
+  imageProofs: Proof[];
+}) {
+  const router = useRouter();
+  const [saving, setSaving] = useState(false);
+  // Remounting the dropzone clears the files it already uploaded.
+  const [dropzoneKey, setDropzoneKey] = useState(0);
+
+  const handleUploaded = async (files: DropzoneUploadedFile[]) => {
+    setSaving(true);
+    try {
+      const result = await adminAddParticipantImageProofs(
+        participationId,
+        files.map(({ imageUrl, receipt }) => ({ imageUrl, receipt })),
+      );
+      if (!result.success) {
+        toast.error(result.message);
+        return;
+      }
+      toast.success(result.message);
+      setDropzoneKey((key) => key + 1);
+      router.refresh();
+    } catch (error) {
+      toastActionError(
+        error,
+        "No se pudo guardar la imagen. Intentá nuevamente.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="text-sm font-semibold">Imágenes</h3>
+      {imageProofs.length > 0 ? (
+        <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {imageProofs.map((proof) => (
+            <li
+              key={proof.id}
+              className="flex flex-col gap-1 rounded-md border p-1"
+            >
+              <a
+                href={proof.imageUrl!}
+                target="_blank"
+                rel="noreferrer"
+                className="relative block aspect-square overflow-hidden rounded"
+              >
+                <Image
+                  src={proof.imageUrl!}
+                  alt="Imagen de la prueba"
+                  fill
+                  sizes="160px"
+                  className="object-cover"
+                />
+              </a>
+              <DeleteImageButton proofId={proof.id} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Todavía no hay imágenes.
+        </p>
+      )}
+      {saving ? (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2Icon className="h-4 w-4 animate-spin" />
+          Guardando…
+        </p>
+      ) : (
+        <Dropzone
+          key={dropzoneKey}
+          maxFiles={5}
+          maxSize={4 * 1024 * 1024}
+          accept={["image/*"]}
+          onUploadComplete={handleUploaded}
+        />
+      )}
+    </div>
+  );
+}
+
+function DeleteImageButton({ proofId }: { proofId: number }) {
+  const router = useRouter();
+  const [deleting, setDeleting] = useState(false);
+
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="h-7 text-xs text-destructive"
+      disabled={deleting}
+      onClick={async () => {
+        if (!window.confirm("¿Eliminar esta imagen?")) return;
+        setDeleting(true);
+        try {
+          const result = await adminDeleteParticipantImageProof(proofId);
+          if (!result.success) {
+            toast.error(result.message);
+            return;
+          }
+          toast.success(result.message);
+          router.refresh();
+        } catch (error) {
+          toastActionError(
+            error,
+            "No se pudo eliminar la imagen. Intentá nuevamente.",
+          );
+        } finally {
+          setDeleting(false);
+        }
+      }}
+    >
+      {deleting ? (
+        <Loader2Icon className="h-3 w-3 animate-spin" />
+      ) : (
+        <Trash2Icon className="h-3 w-3 mr-1" />
+      )}
+      Eliminar
+    </Button>
+  );
+}

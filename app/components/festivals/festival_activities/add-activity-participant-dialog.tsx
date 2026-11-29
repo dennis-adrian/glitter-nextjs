@@ -1,0 +1,422 @@
+"use client";
+
+import { Loader2Icon, SearchIcon, UserPlusIcon } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useRef, useState, useTransition } from "react";
+import { toast } from "sonner";
+import { useDebouncedCallback } from "use-debounce";
+
+import { Avatar, AvatarImage } from "@/app/components/ui/avatar";
+import { Button } from "@/app/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/app/components/ui/dialog";
+import { Input } from "@/app/components/ui/input";
+import { Label } from "@/app/components/ui/label";
+import { toastActionError } from "@/app/lib/errors/action-error";
+import {
+  adminEnrollActivityParticipant,
+  searchActivityEnrollmentCandidates,
+  type ActivityEnrollmentCandidate,
+} from "@/app/lib/festival_activites/admin-participant-actions";
+import { getCategoryLabel } from "@/app/lib/maps/helpers";
+import { getProfileStatusLabel } from "@/app/lib/users/utils";
+import { cn } from "@/app/lib/utils";
+
+const MIN_SEARCH_LENGTH = 2;
+
+export type AddParticipantVariant = {
+  id: number;
+  label: string;
+  category: ActivityEnrollmentCandidate["category"] | null;
+  activeCount: number;
+  participationLimit: number | null;
+};
+
+function categoryLabel(category: ActivityEnrollmentCandidate["category"]) {
+  return category === "none" ? "Sin categoría" : getCategoryLabel(category);
+}
+
+function candidateName(candidate: ActivityEnrollmentCandidate) {
+  const fullName = [candidate.firstName, candidate.lastName]
+    .filter(Boolean)
+    .join(" ");
+  return candidate.displayName || fullName || candidate.email;
+}
+
+/** Why the candidate cannot be added at all, whatever the variant. */
+function candidateBlocker(candidate: ActivityEnrollmentCandidate) {
+  if (candidate.participation === "active") return "Ya está inscrito";
+  if (candidate.participation === "removed") {
+    return "Fue removido; restauralo desde la revisión";
+  }
+  if (candidate.status !== "verified") {
+    return `Perfil ${getProfileStatusLabel(candidate.status).toLowerCase()}`;
+  }
+  return null;
+}
+
+function variantAccepts(
+  variant: AddParticipantVariant,
+  candidate: ActivityEnrollmentCandidate,
+) {
+  return variant.category === null || variant.category === candidate.category;
+}
+
+/**
+ * Lets staff enrol a participant in a variant themselves, also after the
+ * registration window closed. The server keeps every other enrolment rule
+ * (category, free seats, one participation per activity) and says which one
+ * failed.
+ */
+export default function AddActivityParticipantDialog({
+  activityId,
+  variants,
+}: {
+  activityId: number;
+  variants: AddParticipantVariant[];
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [term, setTerm] = useState("");
+  const [candidates, setCandidates] = useState<ActivityEnrollmentCandidate[]>(
+    [],
+  );
+  const [searching, setSearching] = useState(false);
+  const [target, setTarget] = useState<ActivityEnrollmentCandidate | null>(
+    null,
+  );
+  const [detailId, setDetailId] = useState<number | null>(null);
+  const [pending, startTransition] = useTransition();
+  const searchRun = useRef(0);
+
+  function reset() {
+    searchRun.current += 1;
+    search.cancel();
+    setTerm("");
+    setCandidates([]);
+    setSearching(false);
+    setTarget(null);
+    setDetailId(null);
+  }
+
+  const search = useDebouncedCallback(async (query: string, run: number) => {
+    if (run !== searchRun.current) return;
+    if (query.trim().length < MIN_SEARCH_LENGTH) {
+      setCandidates([]);
+      setSearching(false);
+      return;
+    }
+    try {
+      const rows = await searchActivityEnrollmentCandidates(activityId, query);
+      if (run === searchRun.current) setCandidates(rows);
+    } catch (error) {
+      console.error("Error searching activity enrollment candidates", error);
+      if (run === searchRun.current) setCandidates([]);
+    } finally {
+      if (run === searchRun.current) setSearching(false);
+    }
+  }, 300);
+
+  function choose(candidate: ActivityEnrollmentCandidate) {
+    setTarget(candidate);
+    const accepting = variants.filter((v) => variantAccepts(v, candidate));
+    setDetailId(accepting.length === 1 ? accepting[0].id : null);
+  }
+
+  function confirm() {
+    if (!target || detailId == null) return;
+    startTransition(async () => {
+      try {
+        const result = await adminEnrollActivityParticipant(
+          detailId,
+          target.id,
+        );
+        if (!result.success) {
+          toast.error(result.message);
+          return;
+        }
+        toast.success(result.message);
+        setOpen(false);
+        reset();
+        router.refresh();
+      } catch (error) {
+        toastActionError(
+          error,
+          "No se pudo agregar al participante. Intentá nuevamente.",
+        );
+      }
+    });
+  }
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => setOpen(true)}
+      >
+        <UserPlusIcon className="w-4 h-4 mr-1" />
+        Agregar participante
+      </Button>
+
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (pending) return;
+          setOpen(next);
+          if (!next) reset();
+        }}
+      >
+        <DialogContent className="gap-4">
+          <DialogHeader className="text-left">
+            <DialogTitle>Agregar participante</DialogTitle>
+            <DialogDescription>
+              Inscribí a un participante aunque el período de inscripción ya
+              haya terminado.
+            </DialogDescription>
+          </DialogHeader>
+
+          {target ? (
+            <div className="flex flex-col gap-3">
+              <div className="flex items-start justify-between gap-3 rounded-md border p-3 text-sm">
+                <div className="flex min-w-0 flex-col">
+                  <span className="wrap-anywhere font-medium">
+                    {candidateName(target)}
+                  </span>
+                  <span className="wrap-anywhere text-muted-foreground">
+                    {target.email}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {categoryLabel(target.category)}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="shrink-0"
+                  disabled={pending}
+                  onClick={() => {
+                    setTarget(null);
+                    setDetailId(null);
+                  }}
+                >
+                  Cambiar
+                </Button>
+              </div>
+
+              <VariantPicker
+                variants={variants}
+                candidate={target}
+                selectedId={detailId}
+                disabled={pending}
+                onSelect={setDetailId}
+              />
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor={`activity-${activityId}-participant-search`}>
+                Participante
+              </Label>
+              <div className="relative">
+                <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id={`activity-${activityId}-participant-search`}
+                  className="pl-9"
+                  placeholder="Buscar por nombre o correo"
+                  value={term}
+                  autoComplete="off"
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setTerm(value);
+                    setSearching(value.trim().length >= MIN_SEARCH_LENGTH);
+                    search(value, ++searchRun.current);
+                  }}
+                />
+              </div>
+              <CandidateList
+                term={term}
+                searching={searching}
+                candidates={candidates}
+                onChoose={choose}
+              />
+            </div>
+          )}
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={pending}
+              onClick={() => {
+                setOpen(false);
+                reset();
+              }}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={pending || !target || detailId == null}
+              onClick={confirm}
+            >
+              {pending ? "Agregando…" : "Agregar a la actividad"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function VariantPicker({
+  variants,
+  candidate,
+  selectedId,
+  disabled,
+  onSelect,
+}: {
+  variants: AddParticipantVariant[];
+  candidate: ActivityEnrollmentCandidate;
+  selectedId: number | null;
+  disabled: boolean;
+  onSelect: (id: number) => void;
+}) {
+  if (!variants.some((v) => variantAccepts(v, candidate))) {
+    return (
+      <p className="text-sm text-destructive">
+        Ninguna variante de esta actividad acepta la categoría{" "}
+        {categoryLabel(candidate.category)}.
+      </p>
+    );
+  }
+
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-1 text-sm font-medium">Variante</legend>
+      {variants.map((variant) => {
+        const accepts = variantAccepts(variant, candidate);
+        const full =
+          variant.participationLimit != null &&
+          variant.participationLimit > 0 &&
+          variant.activeCount >= variant.participationLimit;
+        const seats = variant.participationLimit
+          ? `${variant.activeCount}/${variant.participationLimit} inscritos`
+          : `${variant.activeCount} inscritos`;
+        const reason = !accepts
+          ? `Solo ${categoryLabel(variant.category!)}`
+          : full
+            ? "Sin cupos"
+            : null;
+        return (
+          <label
+            key={variant.id}
+            className={cn(
+              "flex cursor-pointer items-start gap-3 rounded-md border p-3 text-sm",
+              selectedId === variant.id && "border-primary bg-primary/5",
+              (!accepts || full) && "cursor-not-allowed opacity-60",
+            )}
+          >
+            <input
+              type="radio"
+              name="activity-variant"
+              className="mt-1 shrink-0 accent-primary"
+              checked={selectedId === variant.id}
+              disabled={disabled || !accepts || full}
+              onChange={() => onSelect(variant.id)}
+            />
+            <span className="flex min-w-0 flex-col">
+              <span className="break-words font-medium">{variant.label}</span>
+              <span className="text-xs text-muted-foreground">
+                {seats}
+                {reason ? ` · ${reason}` : ""}
+              </span>
+            </span>
+          </label>
+        );
+      })}
+    </fieldset>
+  );
+}
+
+function CandidateList({
+  term,
+  searching,
+  candidates,
+  onChoose,
+}: {
+  term: string;
+  searching: boolean;
+  candidates: ActivityEnrollmentCandidate[];
+  onChoose: (candidate: ActivityEnrollmentCandidate) => void;
+}) {
+  if (term.trim().length < MIN_SEARCH_LENGTH) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        Escribí al menos {MIN_SEARCH_LENGTH} letras para buscar.
+      </p>
+    );
+  }
+  if (searching) {
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Loader2Icon className="h-4 w-4 animate-spin" />
+        Buscando…
+      </p>
+    );
+  }
+  if (candidates.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        No encontramos participantes con ese nombre o correo.
+      </p>
+    );
+  }
+  return (
+    <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto">
+      {candidates.map((candidate) => {
+        const blocker = candidateBlocker(candidate);
+        return (
+          <li key={candidate.id}>
+            <button
+              type="button"
+              disabled={blocker != null}
+              className="flex w-full items-center gap-3 rounded-md border px-3 py-2 text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent"
+              onClick={() => onChoose(candidate)}
+            >
+              <Avatar className="h-8 w-8 shrink-0">
+                <AvatarImage
+                  src={
+                    candidate.imageUrl ||
+                    "/img/placeholders/avatar-placeholder.png"
+                  }
+                  alt=""
+                />
+              </Avatar>
+              <span className="flex min-w-0 flex-col">
+                <span className="wrap-anywhere font-medium">
+                  {candidateName(candidate)}
+                </span>
+                <span className="wrap-anywhere text-xs text-muted-foreground">
+                  {candidate.email} · {categoryLabel(candidate.category)}
+                </span>
+                {blocker && (
+                  <span className="text-xs text-amber-700 dark:text-amber-300">
+                    {blocker}
+                  </span>
+                )}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

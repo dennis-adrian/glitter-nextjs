@@ -1,0 +1,427 @@
+// @vitest-environment node
+
+import { and, eq, inArray } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import * as schema from "@/db/schema";
+import {
+  festivalActivities,
+  festivalActivityDetails,
+  festivalActivityParticipantProofs,
+  festivalActivityParticipants,
+  festivals,
+  users,
+} from "@/db/schema";
+
+/**
+ * Staff enrol participants and add or correct their proofs after the
+ * registration window and the upload deadline closed. Every other enrolment
+ * rule still holds.
+ */
+
+const { currentStaff, enqueueStorageCleanupJob } = vi.hoisted(() => ({
+  currentStaff: vi.fn(),
+  enqueueStorageCleanupJob: vi.fn(async () => ({ id: 1 })),
+}));
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/server", () => ({ after: vi.fn() }));
+vi.mock("@/app/vendors/resend", () => ({ sendEmail: vi.fn() }));
+vi.mock("@/app/emails/activity-waitlist-invitation", () => ({
+  default: vi.fn(() => null),
+}));
+vi.mock("@/app/lib/uploadthing/storage", () => ({
+  attemptStorageCleanupJob: vi.fn(),
+  enqueueStorageCleanupJob,
+}));
+vi.mock("@/app/lib/users/helpers", () => ({
+  getCurrentUserProfile: currentStaff,
+  requireAdminOrFestivalAdmin: currentStaff,
+  requireProfileOwnerOrAdmin: vi.fn(),
+}));
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+function isSafeTestDatabase(url: string): boolean {
+  try {
+    const databaseName = decodeURIComponent(new URL(url).pathname.slice(1));
+    return /(^|[_-])(test|ci)([_-]|$)/i.test(databaseName);
+  } catch {
+    return false;
+  }
+}
+
+if (testDatabaseUrl && !isSafeTestDatabase(testDatabaseUrl)) {
+  throw new Error(
+    "TEST_DATABASE_URL must target a database whose name contains 'test' or 'ci'.",
+  );
+}
+
+const pool = testDatabaseUrl
+  ? new Pool({ connectionString: testDatabaseUrl })
+  : null;
+const integrationDb = pool ? drizzle(pool, { schema }) : null;
+const describeDatabase = integrationDb ? describe : describe.skip;
+
+const DAY = 24 * 60 * 60 * 1000;
+
+type Actions =
+  typeof import("@/app/lib/festival_activites/admin-participant-actions");
+let actions: Actions;
+let signUploadReceipt: (typeof import("@/app/lib/uploadthing/upload-receipt"))["signUploadReceipt"];
+
+type UserRow = typeof users.$inferSelect;
+
+const festivalIds: number[] = [];
+const userIds: number[] = [];
+
+async function createUser(
+  label: string,
+  overrides: Partial<typeof users.$inferInsert> = {},
+) {
+  const suffix = `${label}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const [user] = await integrationDb!
+    .insert(users)
+    .values({
+      clerkId: `admin-participants-${suffix}`,
+      email: `admin-participants-${suffix}@example.test`,
+      displayName: label,
+      role: "user",
+      status: "verified",
+      category: "illustration",
+      ...overrides,
+    })
+    .returning();
+  userIds.push(user.id);
+  return user;
+}
+
+let fixture: {
+  activityId: number;
+  /** Illustration only, one seat. */
+  variant: number;
+  /** Gastronomy only, unlimited. */
+  gastronomyVariant: number;
+  admin: UserRow;
+  participant: UserRow;
+};
+
+async function participations(userId: number) {
+  return integrationDb!
+    .select()
+    .from(festivalActivityParticipants)
+    .where(eq(festivalActivityParticipants.userId, userId));
+}
+
+describeDatabase("staff tools for activity participants", () => {
+  beforeAll(async () => {
+    process.env.POSTGRES_URL = testDatabaseUrl;
+    process.env.UPLOADTHING_TOKEN ??= "integration-test";
+    actions =
+      await import("@/app/lib/festival_activites/admin-participant-actions");
+    ({ signUploadReceipt } =
+      await import("@/app/lib/uploadthing/upload-receipt"));
+  }, 60_000);
+
+  beforeEach(async () => {
+    const [festival] = await integrationDb!
+      .insert(festivals)
+      .values({
+        name: `Admin participants ${Date.now()}`,
+        status: "active",
+        festivalType: "glitter",
+      })
+      .returning({ id: festivals.id });
+    festivalIds.push(festival.id);
+
+    // Both windows closed yesterday.
+    const now = Date.now();
+    const [activity] = await integrationDb!
+      .insert(festivalActivities)
+      .values({
+        festivalId: festival.id,
+        name: "Cuponera",
+        type: "coupon_book",
+        registrationStartDate: new Date(now - 10 * DAY),
+        registrationEndDate: new Date(now - DAY),
+        proofType: "both",
+        proofUploadLimitDate: new Date(now - DAY),
+      })
+      .returning({ id: festivalActivities.id });
+
+    const [variant, gastronomyVariant] = await integrationDb!
+      .insert(festivalActivityDetails)
+      .values([
+        {
+          activityId: activity.id,
+          participationLimit: 1,
+          category: "illustration",
+        },
+        { activityId: activity.id, category: "gastronomy" },
+      ])
+      .returning({ id: festivalActivityDetails.id });
+
+    const admin = await createUser("admin", { role: "admin" });
+    const participant = await createUser("participant");
+    currentStaff.mockResolvedValue(admin);
+
+    fixture = {
+      activityId: activity.id,
+      variant: variant.id,
+      gastronomyVariant: gastronomyVariant.id,
+      admin,
+      participant,
+    };
+  });
+
+  afterEach(async () => {
+    vi.clearAllMocks();
+    const db = integrationDb!;
+    const leftoverFestivals = festivalIds.splice(0);
+    if (leftoverFestivals.length > 0) {
+      await db
+        .delete(festivals)
+        .where(inArray(festivals.id, leftoverFestivals));
+    }
+    const leftoverUsers = userIds.splice(0);
+    if (leftoverUsers.length > 0) {
+      await db.delete(users).where(inArray(users.id, leftoverUsers));
+    }
+  });
+
+  afterAll(async () => {
+    await pool?.end();
+  });
+
+  it("enrols a participant after the registration window closed", async () => {
+    const { variant, participant } = fixture;
+
+    const result = await actions.adminEnrollActivityParticipant(
+      variant,
+      participant.id,
+    );
+
+    expect(result.success).toBe(true);
+    const rows = await participations(participant.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].detailsId).toBe(variant);
+  });
+
+  it("refuses anyone who is not staff", async () => {
+    const { variant, participant } = fixture;
+    currentStaff.mockResolvedValue(null);
+
+    const result = await actions.adminEnrollActivityParticipant(
+      variant,
+      participant.id,
+    );
+
+    expect(result.success).toBe(false);
+    expect(await participations(participant.id)).toHaveLength(0);
+  });
+
+  it("keeps the category, seat and one-participation rules", async () => {
+    const { variant, gastronomyVariant, participant } = fixture;
+
+    const wrongCategory = await actions.adminEnrollActivityParticipant(
+      gastronomyVariant,
+      participant.id,
+    );
+    expect(wrongCategory.success).toBe(false);
+
+    expect(
+      (await actions.adminEnrollActivityParticipant(variant, participant.id))
+        .success,
+    ).toBe(true);
+    const again = await actions.adminEnrollActivityParticipant(
+      variant,
+      participant.id,
+    );
+    expect(again.success).toBe(false);
+
+    const another = await createUser("another");
+    const full = await actions.adminEnrollActivityParticipant(
+      variant,
+      another.id,
+    );
+    expect(full.success).toBe(false);
+    expect(full.message).toMatch(/cupos/);
+    expect(await participations(another.id)).toHaveLength(0);
+  });
+
+  it("refuses a removed participant and an unverified profile", async () => {
+    const { variant, participant } = fixture;
+    await integrationDb!.insert(festivalActivityParticipants).values({
+      detailsId: variant,
+      userId: participant.id,
+      removedAt: new Date(),
+      removalReason: "Fuera de bases",
+    });
+    const removed = await actions.adminEnrollActivityParticipant(
+      variant,
+      participant.id,
+    );
+    expect(removed.success).toBe(false);
+    expect(removed.message).toMatch(/removido/);
+
+    const pending = await createUser("pending", { status: "pending" });
+    const unverified = await actions.adminEnrollActivityParticipant(
+      variant,
+      pending.id,
+    );
+    expect(unverified.success).toBe(false);
+  });
+
+  it("refuses to enrol into a draft activity", async () => {
+    const { activityId, variant, participant } = fixture;
+    await integrationDb!
+      .update(festivalActivities)
+      .set({ isVisible: false })
+      .where(eq(festivalActivities.id, activityId));
+
+    const result = await actions.adminEnrollActivityParticipant(
+      variant,
+      participant.id,
+    );
+    expect(result.success).toBe(false);
+    expect(await participations(participant.id)).toHaveLength(0);
+  });
+
+  it("adds and edits a text proof after the deadline, approved", async () => {
+    const { variant, participant } = fixture;
+    const [participation] = await integrationDb!
+      .insert(festivalActivityParticipants)
+      .values({ detailsId: variant, userId: participant.id })
+      .returning();
+
+    const added = await actions.adminSaveParticipantTextProof(
+      participation.id,
+      { promoDescription: "10% en stickers" },
+    );
+    expect(added.success).toBe(true);
+
+    // A participant's pending text is corrected in place, not duplicated.
+    await integrationDb!
+      .update(festivalActivityParticipantProofs)
+      .set({ proofStatus: "rejected_resubmit", adminFeedback: "Muy largo" })
+      .where(
+        eq(festivalActivityParticipantProofs.participationId, participation.id),
+      );
+    const edited = await actions.adminSaveParticipantTextProof(
+      participation.id,
+      {
+        promoHighlight: "2x1",
+        promoDescription: "en llaveros",
+        promoConditions: "hasta agotar stock",
+      },
+    );
+    expect(edited.success).toBe(true);
+
+    const proofs = await integrationDb!
+      .select()
+      .from(festivalActivityParticipantProofs)
+      .where(
+        eq(festivalActivityParticipantProofs.participationId, participation.id),
+      );
+    expect(proofs).toHaveLength(1);
+    expect(proofs[0]).toMatchObject({
+      promoHighlight: "2x1",
+      promoDescription: "en llaveros",
+      promoConditions: "hasta agotar stock",
+      proofStatus: "approved",
+      adminFeedback: null,
+      imageUrl: null,
+    });
+
+    const tooLong = await actions.adminSaveParticipantTextProof(
+      participation.id,
+      { promoDescription: "x".repeat(31) },
+    );
+    expect(tooLong.success).toBe(false);
+  });
+
+  it("adds and deletes proof images after the deadline", async () => {
+    const { variant, participant, admin } = fixture;
+    const [participation] = await integrationDb!
+      .insert(festivalActivityParticipants)
+      .values({ detailsId: variant, userId: participant.id })
+      .returning();
+    const imageUrl = "https://utfs.io/f/admin-proof.png";
+
+    const unsigned = await actions.adminAddParticipantImageProofs(
+      participation.id,
+      [{ imageUrl, receipt: "forged" }],
+    );
+    expect(unsigned.success).toBe(false);
+
+    const added = await actions.adminAddParticipantImageProofs(
+      participation.id,
+      [
+        {
+          imageUrl,
+          receipt: signUploadReceipt(
+            "festivalActivityParticipantProof",
+            admin.clerkId,
+            imageUrl,
+          ),
+        },
+      ],
+    );
+    expect(added.success).toBe(true);
+
+    const [proof] = await integrationDb!
+      .select()
+      .from(festivalActivityParticipantProofs)
+      .where(
+        and(
+          eq(
+            festivalActivityParticipantProofs.participationId,
+            participation.id,
+          ),
+          eq(festivalActivityParticipantProofs.imageUrl, imageUrl),
+        ),
+      );
+    expect(proof.proofStatus).toBe("approved");
+
+    const deleted = await actions.adminDeleteParticipantImageProof(proof.id);
+    expect(deleted.success).toBe(true);
+    expect(enqueueStorageCleanupJob).toHaveBeenCalledWith(
+      expect.objectContaining({ fileUrl: imageUrl }),
+      expect.anything(),
+    );
+    const remaining = await integrationDb!
+      .select()
+      .from(festivalActivityParticipantProofs)
+      .where(eq(festivalActivityParticipantProofs.id, proof.id));
+    expect(remaining).toHaveLength(0);
+  });
+
+  it("lists matching participants with their state in the activity", async () => {
+    const { activityId, variant, participant } = fixture;
+    await integrationDb!
+      .insert(festivalActivityParticipants)
+      .values({ detailsId: variant, userId: participant.id });
+
+    const candidates = await actions.searchActivityEnrollmentCandidates(
+      activityId,
+      participant.email,
+    );
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]).toMatchObject({
+      id: participant.id,
+      participation: "active",
+    });
+  });
+});
