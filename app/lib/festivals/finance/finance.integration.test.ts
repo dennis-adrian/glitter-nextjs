@@ -19,6 +19,7 @@ import {
   payments,
   reservationFeatureActions,
   standReservations,
+  standReservationStands,
   stands,
   users,
 } from "@/db/schema";
@@ -98,27 +99,55 @@ async function createUser(role: "user" | "admin" = "user") {
   return user!.id;
 }
 
-async function createReservation(input: { userId: number; price: number; status?: "pending" | "accepted" }) {
-  const db = integrationDb!;
-  const [stand] = await db
+type FixtureStand = { label: string; standNumber: number };
+
+async function insertStand(stand: FixtureStand) {
+  const [row] = await integrationDb!
     .insert(stands)
-    .values({
-      festivalId,
-      label: `F-${Math.floor(Math.random() * 100000)}`,
-      standNumber: Math.floor(Math.random() * 100000),
-      status: "reserved",
-    })
+    .values({ festivalId, ...stand, status: "reserved" })
     .returning({ id: stands.id });
+  return row!.id;
+}
+
+async function createReservation(input: {
+  userId: number;
+  price: number;
+  status?: "pending" | "accepted";
+  /** The reservation's own stand, with no member rows. Random when omitted. */
+  stand?: FixtureStand;
+  /** Member stands in position order; the first is also the reservation's own. */
+  members?: Array<FixtureStand & { releasedAt?: Date }>;
+}) {
+  const db = integrationDb!;
+  const memberStandIds = await Promise.all((input.members ?? []).map(insertStand));
+  const standId =
+    memberStandIds[0] ??
+    (await insertStand(
+      input.stand ?? {
+        label: `F-${Math.floor(Math.random() * 100000)}`,
+        standNumber: Math.floor(Math.random() * 100000),
+      },
+    ));
   const [reservation] = await db
     .insert(standReservations)
     .values({
-      standId: stand!.id,
+      standId,
       festivalId,
       status: input.status ?? "accepted",
       ownerUserId: input.userId,
       priceAmountSnapshot: input.price,
     })
     .returning({ id: standReservations.id });
+  if (memberStandIds.length > 0) {
+    await db.insert(standReservationStands).values(
+      memberStandIds.map((id, position) => ({
+        reservationId: reservation!.id,
+        standId: id,
+        position,
+        releasedAt: input.members![position]!.releasedAt ?? null,
+      })),
+    );
+  }
   return reservation!.id;
 }
 
@@ -205,7 +234,7 @@ describeDatabase("festival finance", () => {
 
     // Participant A: a gift in January, a purchase in March, one inside the
     // window, then a reservation paid with credits and a voucher, and a full
-    // table bought with credits.
+    // table bought with credits. The table's third half was released.
     const a = await createUser();
     await db.insert(creditLedgerEntries).values({
       userId: a,
@@ -217,7 +246,15 @@ describeDatabase("festival finance", () => {
     await purchase(a, 100, "2026-03-01T12:00:00Z");
     await purchase(a, 200, "2026-10-03T12:00:00Z");
 
-    const reservationA = await createReservation({ userId: a, price: 400 });
+    const reservationA = await createReservation({
+      userId: a,
+      price: 400,
+      members: [
+        { label: "A", standNumber: 1 },
+        { label: "A", standNumber: 2 },
+        { label: "A", standNumber: 3, releasedAt: at("2026-10-05T12:00:00Z") },
+      ],
+    });
     const [invoiceA] = await db
       .insert(invoices)
       .values({
@@ -263,9 +300,15 @@ describeDatabase("festival finance", () => {
       .returning({ id: reservationFeatureActions.id });
     await spend(a, 50, "2026-10-05T12:00:00Z", action!.id);
 
-    // Participant B: an unpaid reservation past its due date.
+    // Participant B: an unpaid reservation past its due date, on a stand with
+    // no member rows.
     const b = await createUser();
-    const reservationB = await createReservation({ userId: b, price: 300, status: "pending" });
+    const reservationB = await createReservation({
+      userId: b,
+      price: 300,
+      status: "pending",
+      stand: { label: "B", standNumber: 7 },
+    });
     await db.insert(invoices).values({
       date: at("2026-10-07T12:00:00Z"),
       dueAt: at("2026-10-20T12:00:00Z"),
@@ -358,6 +401,11 @@ describeDatabase("festival finance", () => {
       expect.objectContaining({ label: "10%", uses: 1, amount: 40 }),
     ]);
     expect(finance!.rows).toHaveLength(2);
+  });
+
+  it("names every stand a cobro's reservation occupies", async () => {
+    const finance = await queries.fetchFestivalFinance(festivalId);
+    expect(finance!.rows.map((row) => row.standLabel)).toEqual(["A1 y A2", "B7"]);
   });
 
   it("lets only an admin change the lead days, and the split follows", async () => {
