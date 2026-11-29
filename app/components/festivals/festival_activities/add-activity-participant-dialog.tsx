@@ -35,6 +35,8 @@ export type AddParticipantVariant = {
   label: string;
   category: ActivityEnrollmentCandidate["category"] | null;
   activeCount: number;
+  /** Who holds an open waitlist invitation to this variant. */
+  reservedUserIds: number[];
   participationLimit: number | null;
 };
 
@@ -59,6 +61,25 @@ function candidateBlocker(candidate: ActivityEnrollmentCandidate) {
     return `Perfil ${getProfileStatusLabel(candidate.status).toLowerCase()}`;
   }
   return null;
+}
+
+/**
+ * Why the variant has no seat for the candidate, as the server decides:
+ * active participants plus other people's open invitations fill it.
+ */
+function variantFullReason(
+  variant: AddParticipantVariant,
+  candidate: ActivityEnrollmentCandidate,
+): string | null {
+  const limit = variant.participationLimit;
+  if (limit == null || limit <= 0) return null;
+  if (variant.activeCount >= limit) return "Sin cupos";
+  const reserved = variant.reservedUserIds.filter(
+    (id) => id !== candidate.id,
+  ).length;
+  return variant.activeCount + reserved >= limit
+    ? "Cupos reservados para la lista de espera"
+    : null;
 }
 
 function variantAccepts(
@@ -125,12 +146,25 @@ export default function AddActivityParticipantDialog({
 
   function choose(candidate: ActivityEnrollmentCandidate) {
     setTarget(candidate);
-    const accepting = variants.filter((v) => variantAccepts(v, candidate));
-    setDetailId(accepting.length === 1 ? accepting[0].id : null);
+    // Preselect the only compatible variant, but only when it has room.
+    const compatible = variants.filter((v) => variantAccepts(v, candidate));
+    setDetailId(
+      compatible.length === 1 &&
+        variantFullReason(compatible[0], candidate) == null
+        ? compatible[0].id
+        : null,
+    );
   }
 
+  const selectedVariant = variants.find((v) => v.id === detailId);
+  const canConfirm =
+    target != null &&
+    selectedVariant != null &&
+    variantAccepts(selectedVariant, target) &&
+    variantFullReason(selectedVariant, target) == null;
+
   function confirm() {
-    if (!target || detailId == null) return;
+    if (!target || detailId == null || !canConfirm) return;
     startTransition(async () => {
       try {
         const result = await adminEnrollActivityParticipant(
@@ -265,7 +299,7 @@ export default function AddActivityParticipantDialog({
             </Button>
             <Button
               type="button"
-              disabled={pending || !target || detailId == null}
+              disabled={pending || !canConfirm}
               onClick={confirm}
             >
               {pending ? "Agregando…" : "Agregar a la actividad"}
@@ -304,18 +338,14 @@ function VariantPicker({
       <legend className="mb-1 text-sm font-medium">Variante</legend>
       {variants.map((variant) => {
         const accepts = variantAccepts(variant, candidate);
-        const full =
-          variant.participationLimit != null &&
-          variant.participationLimit > 0 &&
-          variant.activeCount >= variant.participationLimit;
+        const fullReason = variantFullReason(variant, candidate);
+        const full = fullReason != null;
         const seats = variant.participationLimit
           ? `${variant.activeCount}/${variant.participationLimit} inscritos`
           : `${variant.activeCount} inscritos`;
         const reason = !accepts
           ? `Solo ${categoryLabel(variant.category!)}`
-          : full
-            ? "Sin cupos"
-            : null;
+          : fullReason;
         return (
           <label
             key={variant.id}

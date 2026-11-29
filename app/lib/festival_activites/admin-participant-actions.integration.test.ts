@@ -417,6 +417,74 @@ describeDatabase("staff tools for activity participants", () => {
     expect(tooLong.success).toBe(false);
   });
 
+  it("keeps one text proof when first saves race", async () => {
+    const { variant, participant } = fixture;
+    const [participation] = await integrationDb!
+      .insert(festivalActivityParticipants)
+      .values({ detailsId: variant, userId: participant.id })
+      .returning();
+
+    const results = await Promise.all(
+      ["uno", "dos", "tres"].map((promoDescription) =>
+        actions.adminSaveParticipantTextProof(participation.id, {
+          promoDescription,
+        }),
+      ),
+    );
+
+    expect(results.every((result) => result.success)).toBe(true);
+    const proofs = await integrationDb!
+      .select()
+      .from(festivalActivityParticipantProofs)
+      .where(
+        eq(festivalActivityParticipantProofs.participationId, participation.id),
+      );
+    expect(proofs).toHaveLength(1);
+  });
+
+  it("refuses an image already on another participant's proof", async () => {
+    const { variant, participant, admin } = fixture;
+    const other = await createUser("other");
+    const [first, second] = await integrationDb!
+      .insert(festivalActivityParticipants)
+      .values([
+        { detailsId: variant, userId: participant.id },
+        { detailsId: fixture.gastronomyVariant, userId: other.id },
+      ])
+      .returning();
+    const imageUrl = "https://utfs.io/f/replayed.png";
+    const upload = {
+      imageUrl,
+      receipt: signUploadReceipt(
+        "festivalActivityParticipantProof",
+        admin.clerkId,
+        imageUrl,
+      ),
+    };
+
+    expect(
+      (await actions.adminAddParticipantImageProofs(first.id, [upload]))
+        .success,
+    ).toBe(true);
+    // Replaying the receipt would let deleting one proof delete the other's
+    // file.
+    const replay = await actions.adminAddParticipantImageProofs(second.id, [
+      upload,
+    ]);
+    expect(replay.success).toBe(false);
+    const doubled = await actions.adminAddParticipantImageProofs(first.id, [
+      upload,
+      upload,
+    ]);
+    expect(doubled.success).toBe(false);
+
+    const rows = await integrationDb!
+      .select()
+      .from(festivalActivityParticipantProofs)
+      .where(eq(festivalActivityParticipantProofs.imageUrl, imageUrl));
+    expect(rows).toHaveLength(1);
+  });
+
   it("adds and deletes proof images after the deadline", async () => {
     const { variant, participant, admin } = fixture;
     const [participation] = await integrationDb!

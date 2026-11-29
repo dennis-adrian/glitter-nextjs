@@ -70,6 +70,11 @@ export default function AdminProofEditor({
 }: AdminProofEditorProps) {
   const [open, setOpen] = useState(false);
   const [notifyParticipant, setNotifyParticipant] = useState(false);
+  // Saves and deletions in flight. While any runs the dialog stays open, so
+  // its completion (which may close the dialog) belongs to this visit.
+  const [busyCount, setBusyCount] = useState(0);
+  const trackBusy = (busy: boolean) =>
+    setBusyCount((count) => Math.max(0, count + (busy ? 1 : -1)));
   const isDesktop = useMediaQuery("(min-width: 768px)");
 
   if (!proofType) return null;
@@ -86,6 +91,7 @@ export default function AdminProofEditor({
     <DrawerDialog
       open={open}
       onOpenChange={(next) => {
+        if (!next && busyCount > 0) return;
         setOpen(next);
         // Each visit decides afresh whether the participant hears about it.
         if (!next) setNotifyParticipant(false);
@@ -146,6 +152,7 @@ export default function AdminProofEditor({
               participationId={participationId}
               textProof={textProof}
               notifyParticipant={notifyParticipant}
+              onBusyChange={trackBusy}
               onSaved={() => {
                 setOpen(false);
                 setNotifyParticipant(false);
@@ -157,6 +164,7 @@ export default function AdminProofEditor({
               participationId={participationId}
               imageProofs={imageProofs}
               notifyParticipant={notifyParticipant}
+              onBusyChange={trackBusy}
             />
           )}
         </div>
@@ -179,11 +187,13 @@ function TextProofSection({
   participationId,
   textProof,
   notifyParticipant,
+  onBusyChange,
   onSaved,
 }: {
   participationId: number;
   textProof: Proof | undefined;
   notifyParticipant: boolean;
+  onBusyChange: (busy: boolean) => void;
   onSaved: () => void;
 }) {
   const router = useRouter();
@@ -203,6 +213,7 @@ function TextProofSection({
     useWatch({ control: form.control, name: "promoConditions" }) ?? "";
 
   const onSubmit = form.handleSubmit(async (data) => {
+    onBusyChange(true);
     try {
       const result = await adminSaveParticipantTextProof(
         participationId,
@@ -226,6 +237,8 @@ function TextProofSection({
         error,
         "No se pudo guardar la promoción. Intentá nuevamente.",
       );
+    } finally {
+      onBusyChange(false);
     }
   });
 
@@ -323,10 +336,12 @@ function ImageProofSection({
   participationId,
   imageProofs,
   notifyParticipant,
+  onBusyChange,
 }: {
   participationId: number;
   imageProofs: Proof[];
   notifyParticipant: boolean;
+  onBusyChange: (busy: boolean) => void;
 }) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
@@ -335,6 +350,7 @@ function ImageProofSection({
 
   const handleUploaded = async (files: DropzoneUploadedFile[]) => {
     setSaving(true);
+    onBusyChange(true);
     try {
       const result = await adminAddParticipantImageProofs(
         participationId,
@@ -356,6 +372,7 @@ function ImageProofSection({
       );
     } finally {
       setSaving(false);
+      onBusyChange(false);
     }
   };
 
@@ -383,7 +400,10 @@ function ImageProofSection({
                   className="object-cover"
                 />
               </a>
-              <DeleteImageButton proofId={proof.id} />
+              <DeleteImageButton
+                proofId={proof.id}
+                onBusyChange={onBusyChange}
+              />
             </li>
           ))}
         </ul>
@@ -410,7 +430,13 @@ function ImageProofSection({
   );
 }
 
-function DeleteImageButton({ proofId }: { proofId: number }) {
+function DeleteImageButton({
+  proofId,
+  onBusyChange,
+}: {
+  proofId: number;
+  onBusyChange: (busy: boolean) => void;
+}) {
   const router = useRouter();
   const [deleting, setDeleting] = useState(false);
 
@@ -424,6 +450,7 @@ function DeleteImageButton({ proofId }: { proofId: number }) {
       onClick={async () => {
         if (!window.confirm("¿Eliminar esta imagen?")) return;
         setDeleting(true);
+        onBusyChange(true);
         try {
           const result = await adminDeleteParticipantImageProof(proofId);
           if (!result.success) {
@@ -439,6 +466,7 @@ function DeleteImageButton({ proofId }: { proofId: number }) {
           );
         } finally {
           setDeleting(false);
+          onBusyChange(false);
         }
       }}
     >

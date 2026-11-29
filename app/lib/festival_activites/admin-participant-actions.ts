@@ -25,6 +25,7 @@ import {
   countVariantSeats,
   isActiveInActivity,
   isActivityVisible,
+  lockParticipation,
   lockProfileInActivity,
   lockVariant,
   wasRemovedFromActivity,
@@ -628,29 +629,37 @@ export async function adminSaveParticipantTextProof(
       updatedAt: new Date(),
     };
 
-    // Text proofs are the participation's proof rows without an image.
-    const existing = await db.query.festivalActivityParticipantProofs.findFirst(
-      {
-        where: and(
-          eq(
-            festivalActivityParticipantProofs.participationId,
-            participationId,
+    // Under the participation's lock, shared with the participant's own
+    // save, so two first saves cannot each insert a text proof.
+    const existing = await db.transaction(async (tx) => {
+      await lockParticipation(tx, participationId);
+      // Text proofs are the participation's proof rows without an image.
+      const [found] = await tx
+        .select({ id: festivalActivityParticipantProofs.id })
+        .from(festivalActivityParticipantProofs)
+        .where(
+          and(
+            eq(
+              festivalActivityParticipantProofs.participationId,
+              participationId,
+            ),
+            isNull(festivalActivityParticipantProofs.imageUrl),
           ),
-          isNull(festivalActivityParticipantProofs.imageUrl),
-        ),
-      },
-    );
+        )
+        .limit(1);
 
-    if (existing) {
-      await db
-        .update(festivalActivityParticipantProofs)
-        .set(values)
-        .where(eq(festivalActivityParticipantProofs.id, existing.id));
-    } else {
-      await db
-        .insert(festivalActivityParticipantProofs)
-        .values({ participationId, ...values });
-    }
+      if (found) {
+        await tx
+          .update(festivalActivityParticipantProofs)
+          .set(values)
+          .where(eq(festivalActivityParticipantProofs.id, found.id));
+      } else {
+        await tx
+          .insert(festivalActivityParticipantProofs)
+          .values({ participationId, ...values });
+      }
+      return found ?? null;
+    });
 
     revalidateActivityScreens(activity.festivalId, activity.id);
     const result: ActionResult = {
@@ -709,6 +718,9 @@ export async function adminAddParticipantImageProofs(
     }
     urls.push(imageUrl);
   }
+  if (new Set(urls).size !== urls.length) {
+    return { success: false, message: "Subiste la misma imagen dos veces" };
+  }
 
   try {
     const loaded = await loadEditableParticipation(participationId);
@@ -719,6 +731,20 @@ export async function adminAddParticipantImageProofs(
       return {
         success: false,
         message: "Esta actividad no admite prueba por imagen",
+      };
+    }
+
+    // One stored file per proof row: deleting a row deletes its file, so a
+    // file already on another proof (a replayed upload) would vanish from it.
+    const reused = await db
+      .select({ id: festivalActivityParticipantProofs.id })
+      .from(festivalActivityParticipantProofs)
+      .where(inArray(festivalActivityParticipantProofs.imageUrl, urls))
+      .limit(1);
+    if (reused.length > 0) {
+      return {
+        success: false,
+        message: "Esa imagen ya está en otra prueba. Subila de nuevo.",
       };
     }
 

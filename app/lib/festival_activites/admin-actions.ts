@@ -49,6 +49,7 @@ import {
 import {
   countVariantSeats,
   isActiveInActivity,
+  lockParticipation,
   lockProfileInActivity,
   lockVariant,
   notInActivity,
@@ -643,51 +644,62 @@ export async function upsertActivityParticipantProof(
       };
     }
 
-    const existingProof =
-      await db.query.festivalActivityParticipantProofs.findFirst({
-        where: and(
-          eq(
-            festivalActivityParticipantProofs.participationId,
-            participationId,
-          ),
-          // Text proofs do not have an image URL attached.
-          isNull(festivalActivityParticipantProofs.imageUrl),
-        ),
-      });
-
-    if (existingProof?.proofStatus === "rejected_removed") {
-      return {
-        success: false,
-        message: "Tu participación fue removida y no puedes reenviar",
-      };
-    }
-
     const promoHighlight = data.promoHighlight?.trim() || null;
 
-    if (existingProof) {
-      await db
-        .update(festivalActivityParticipantProofs)
-        .set({
+    // Under the participation's lock, so a concurrent first save (the
+    // participant's or staff's) cannot insert a second text proof.
+    const refused = await db.transaction(async (tx) => {
+      await lockParticipation(tx, participationId);
+      const [existingProof] = await tx
+        .select({
+          id: festivalActivityParticipantProofs.id,
+          proofStatus: festivalActivityParticipantProofs.proofStatus,
+        })
+        .from(festivalActivityParticipantProofs)
+        .where(
+          and(
+            eq(
+              festivalActivityParticipantProofs.participationId,
+              participationId,
+            ),
+            // Text proofs do not have an image URL attached.
+            isNull(festivalActivityParticipantProofs.imageUrl),
+          ),
+        )
+        .limit(1);
+
+      if (existingProof?.proofStatus === "rejected_removed") {
+        return "Tu participación fue removida y no puedes reenviar";
+      }
+
+      if (existingProof) {
+        await tx
+          .update(festivalActivityParticipantProofs)
+          .set({
+            promoHighlight,
+            promoDescription: promoTrimmed,
+            promoConditions: data.promoConditions ?? null,
+            proofStatus: "pending_review",
+            adminFeedback: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(festivalActivityParticipantProofs.id, existingProof.id));
+      } else {
+        await tx.insert(festivalActivityParticipantProofs).values({
+          participationId,
           promoHighlight,
           promoDescription: promoTrimmed,
           promoConditions: data.promoConditions ?? null,
           proofStatus: "pending_review",
           adminFeedback: null,
+          createdAt: new Date(),
           updatedAt: new Date(),
-        })
-        .where(eq(festivalActivityParticipantProofs.id, existingProof.id));
-    } else {
-      await db.insert(festivalActivityParticipantProofs).values({
-        participationId,
-        promoHighlight,
-        promoDescription: promoTrimmed,
-        promoConditions: data.promoConditions ?? null,
-        proofStatus: "pending_review",
-        adminFeedback: null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-    }
+        });
+      }
+      return null;
+    });
+
+    if (refused) return { success: false, message: refused };
 
     revalidatePath("/my_profile");
     return { success: true, message: "Promoción enviada correctamente" };

@@ -366,6 +366,23 @@ export async function isActiveInActivity(
   return active !== undefined;
 }
 
+/**
+ * Locks the participation row until `tx` ends, so writers of its single text
+ * proof (the participant's save and staff's) serialize: each finds the
+ * other's row instead of both inserting one. Returns whether it exists.
+ */
+export async function lockParticipation(
+  tx: Tx,
+  participationId: number,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: festivalActivityParticipants.id })
+    .from(festivalActivityParticipants)
+    .where(eq(festivalActivityParticipants.id, participationId))
+    .for("update");
+  return row !== undefined;
+}
+
 /** The profile id that owns an activity participation, or null when there is none. */
 export async function fetchActivityParticipationOwnerId(
   participationId: number,
