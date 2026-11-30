@@ -20,6 +20,7 @@ import {
   festivalActivityDetails,
   festivalActivityParticipantProofs,
   festivalActivityParticipants,
+  festivalActivityWaitlist,
   festivals,
   storageCleanupJobs,
   users,
@@ -322,6 +323,39 @@ describeDatabase("staff tools for activity participants", () => {
     expect(await participations(another.id)).toHaveLength(0);
   });
 
+  it("lets waiters ahead take a free seat first", async () => {
+    const { activityId, variant, participant } = fixture;
+    await integrationDb!
+      .update(festivalActivities)
+      .set({ waitlistWindowMinutes: 60 })
+      .where(eq(festivalActivities.id, activityId));
+    const waiter = await createUser("waiter");
+    await integrationDb!
+      .insert(festivalActivityWaitlist)
+      .values({ activityId, userId: waiter.id, position: 1 });
+
+    const skipped = await actions.adminEnrollActivityParticipant(
+      variant,
+      participant.id,
+    );
+    expect(skipped.success).toBe(false);
+    expect(skipped.message).toMatch(/lista de espera/);
+    expect(await participations(participant.id)).toHaveLength(0);
+    // The seat is offered to the waiter instead.
+    const [entry] = await integrationDb!
+      .select()
+      .from(festivalActivityWaitlist)
+      .where(eq(festivalActivityWaitlist.userId, waiter.id));
+    expect(entry.notifiedForDetailId).toBe(variant);
+
+    // The waiter holding that invitation may be added.
+    const invited = await actions.adminEnrollActivityParticipant(
+      variant,
+      waiter.id,
+    );
+    expect(invited.success).toBe(true);
+  });
+
   it("refuses a removed participant and an unverified profile", async () => {
     const { variant, participant } = fixture;
     await integrationDb!.insert(festivalActivityParticipants).values({
@@ -567,6 +601,31 @@ describeDatabase("staff tools for activity participants", () => {
         eq(festivalActivityParticipantProofs.participationId, participation.id),
       );
     expect(proofs).toHaveLength(0);
+  });
+
+  it("keeps a file another proof still shows", async () => {
+    const { variant, participant } = fixture;
+    const other = await createUser("other");
+    const [first, second] = await integrationDb!
+      .insert(festivalActivityParticipants)
+      .values([
+        { detailsId: variant, userId: participant.id },
+        { detailsId: fixture.gastronomyVariant, userId: other.id },
+      ])
+      .returning();
+    // Shared before reuse was refused (or by a participant's replay).
+    const imageUrl = `https://utfs.io/f/shared-${Date.now()}.png`;
+    const [proof] = await integrationDb!
+      .insert(festivalActivityParticipantProofs)
+      .values([
+        { participationId: first.id, imageUrl },
+        { participationId: second.id, imageUrl },
+      ])
+      .returning();
+
+    const deleted = await actions.adminDeleteParticipantImageProof(proof.id);
+    expect(deleted.success).toBe(true);
+    expect(enqueueStorageCleanupJob).not.toHaveBeenCalled();
   });
 
   it("adds and deletes proof images after the deadline", async () => {

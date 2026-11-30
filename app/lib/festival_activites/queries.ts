@@ -29,10 +29,12 @@ import { db } from "@/db";
 import {
   festivalActivities,
   festivalActivityDetails,
+  festivalActivityParticipantProofs,
   festivalActivityParticipants,
   festivalActivityWaitlist,
   festivals,
   festivalSectors,
+  storageCleanupJobs,
   reservationParticipants,
   standReservations,
   stands,
@@ -383,6 +385,49 @@ export async function lockParticipation(
     .for("update");
   if (!row) return "missing";
   return row.removedAt ? "removed" : "active";
+}
+
+/**
+ * Serializes, until `tx` ends, every writer and deleter of proof rows for
+ * these image URLs. Deleting a proof deletes its file, so whether to queue
+ * that deletion and whether a file may be attached must be decided without
+ * the other happening meanwhile. Sorted, so two writers cannot deadlock.
+ */
+export async function lockProofImageUrls(tx: Tx, urls: string[]) {
+  for (const url of [...new Set(urls)].sort()) {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${url}))`);
+  }
+}
+
+/** Whether any proof row shows one of these image URLs. */
+export async function isProofImageInUse(
+  executor: DbOrTx,
+  urls: string[],
+): Promise<boolean> {
+  if (urls.length === 0) return false;
+  const [row] = await executor
+    .select({ id: festivalActivityParticipantProofs.id })
+    .from(festivalActivityParticipantProofs)
+    .where(inArray(festivalActivityParticipantProofs.imageUrl, urls))
+    .limit(1);
+  return row !== undefined;
+}
+
+/**
+ * Whether one of these files was queued for deletion: attached again, a
+ * proof would show a file that is gone or about to be.
+ */
+export async function isProofImageQueuedForDeletion(
+  executor: DbOrTx,
+  urls: string[],
+): Promise<boolean> {
+  if (urls.length === 0) return false;
+  const [row] = await executor
+    .select({ id: storageCleanupJobs.id })
+    .from(storageCleanupJobs)
+    .where(inArray(storageCleanupJobs.fileUrl, urls))
+    .limit(1);
+  return row !== undefined;
 }
 
 /** The profile id that owns an activity participation, or null when there is none. */

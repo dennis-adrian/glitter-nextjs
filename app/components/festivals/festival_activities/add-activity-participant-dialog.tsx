@@ -111,6 +111,7 @@ export default function AddActivityParticipantDialog({
     [],
   );
   const [searching, setSearching] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
   const [target, setTarget] = useState<ActivityEnrollmentCandidate | null>(
     null,
   );
@@ -133,6 +134,7 @@ export default function AddActivityParticipantDialog({
     setTerm("");
     setCandidates([]);
     setSearching(false);
+    setSearchFailed(false);
     setTarget(null);
     setDetailId(null);
   }
@@ -146,18 +148,32 @@ export default function AddActivityParticipantDialog({
     }
     try {
       const rows = await searchActivityEnrollmentCandidates(activityId, query);
-      if (run === searchRun.current) setCandidates(rows);
+      if (run === searchRun.current) {
+        setCandidates(rows);
+        setSearchFailed(false);
+      }
     } catch (error) {
       console.error("Error searching activity enrollment candidates", error);
-      if (run === searchRun.current) setCandidates([]);
+      if (run === searchRun.current) {
+        setCandidates([]);
+        setSearchFailed(true);
+      }
     } finally {
       if (run === searchRun.current) setSearching(false);
     }
   }, 300);
 
+  function runSearch(value: string) {
+    setSearchFailed(false);
+    setSearching(value.trim().length >= MIN_SEARCH_LENGTH);
+    search(value, ++searchRun.current);
+  }
+
   function choose(candidate: ActivityEnrollmentCandidate) {
     const now = Date.now();
     setCheckedAt(now);
+    // Fresh seat counts for the picker; the server checks again on submit.
+    router.refresh();
     setTarget(candidate);
     // Preselect the only compatible variant, but only when it has room.
     const compatible = variants.filter((v) => variantAccepts(v, candidate));
@@ -211,6 +227,8 @@ export default function AddActivityParticipantDialog({
         onClick={() => {
           setCheckedAt(Date.now());
           setOpen(true);
+          // The page may be old: reload the seat counts the picker shows.
+          router.refresh();
         }}
       >
         <UserPlusIcon className="w-4 h-4 mr-1" />
@@ -288,16 +306,17 @@ export default function AddActivityParticipantDialog({
                   onChange={(event) => {
                     const value = event.target.value;
                     setTerm(value);
-                    setSearching(value.trim().length >= MIN_SEARCH_LENGTH);
-                    search(value, ++searchRun.current);
+                    runSearch(value);
                   }}
                 />
               </div>
               <CandidateList
                 term={term}
                 searching={searching}
+                failed={searchFailed}
                 candidates={candidates}
                 onChoose={choose}
+                onRetry={() => runSearch(term)}
               />
             </div>
           )}
@@ -399,13 +418,17 @@ function VariantPicker({
 function CandidateList({
   term,
   searching,
+  failed,
   candidates,
   onChoose,
+  onRetry,
 }: {
   term: string;
   searching: boolean;
+  failed: boolean;
   candidates: ActivityEnrollmentCandidate[];
   onChoose: (candidate: ActivityEnrollmentCandidate) => void;
+  onRetry: () => void;
 }) {
   if (term.trim().length < MIN_SEARCH_LENGTH) {
     return (
@@ -420,6 +443,16 @@ function CandidateList({
         <Loader2Icon className="h-4 w-4 animate-spin" />
         Buscando…
       </p>
+    );
+  }
+  if (failed) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <p className="text-destructive">No pudimos buscar participantes.</p>
+        <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+          Reintentar
+        </Button>
+      </div>
     );
   }
   if (candidates.length === 0) {

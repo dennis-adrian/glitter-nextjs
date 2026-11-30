@@ -3,11 +3,14 @@
 import {
   and,
   asc,
+  count,
   eq,
+  gt,
   ilike,
   inArray,
   isNotNull,
   isNull,
+  lt,
   ne,
   or,
   sql,
@@ -25,9 +28,13 @@ import { getMaterialConfig } from "@/app/lib/festival_activites/helpers";
 import {
   countVariantSeats,
   isActiveInActivity,
+  eligibleWaitlistEntries,
   isActivityVisible,
+  isProofImageInUse,
+  isProofImageQueuedForDeletion,
   lockParticipation,
   lockProfileInActivity,
+  lockProofImageUrls,
   lockVariant,
   wasRemovedFromActivity,
 } from "@/app/lib/festival_activites/queries";
@@ -47,7 +54,6 @@ import {
   festivalActivityDetails,
   festivals,
   festivalActivityParticipantProofs,
-  storageCleanupJobs,
   festivalActivityParticipants,
   festivalActivityWaitlist,
   reservationParticipants,
@@ -139,7 +145,8 @@ export type ActivityEnrollmentCandidate = {
 
 const searchSchema = z.object({
   activityId: z.number().int().positive(),
-  query: z.string().trim().min(2).max(100),
+  // Long enough for any email address (RFC 5321 caps them at 254).
+  query: z.string().trim().min(2).max(254),
 });
 
 /** Participant profiles matching a name or email, for staff to enrol. */
@@ -257,6 +264,7 @@ export async function adminEnrollActivityParticipant(
     }
 
     let freedInvitationDetailId: number | null = null;
+    let offerSeatToWaitlist = false;
     const result = await db.transaction(async (tx): Promise<ActionResult> => {
       // Same lock order as the participant's own enrolment: variant, then
       // activity row, then profile.
@@ -265,13 +273,6 @@ export async function adminEnrollActivityParticipant(
         return {
           success: false,
           message: "Variante de actividad no encontrada",
-        };
-      }
-      if (variant.category !== null && variant.category !== profile.category) {
-        return {
-          success: false,
-          message:
-            "La categoría del participante no coincide con la de esta variante",
         };
       }
       if (!(await isActivityVisible(tx, activity.id))) {
@@ -283,6 +284,33 @@ export async function adminEnrollActivityParticipant(
       }
 
       await lockProfileInActivity(tx, activity.id, profile.id);
+      // The profile as it is now, held until the commit: staff may have
+      // changed its status or category since it was read above.
+      const [current] = await tx
+        .select({
+          role: users.role,
+          status: users.status,
+          category: users.category,
+        })
+        .from(users)
+        .where(eq(users.id, profile.id))
+        .for("share");
+      if (!current || current.role !== "user") {
+        return { success: false, message: "Participante no encontrado" };
+      }
+      if (current.status !== "verified") {
+        return {
+          success: false,
+          message: "El perfil del participante debe estar verificado",
+        };
+      }
+      if (variant.category !== null && variant.category !== current.category) {
+        return {
+          success: false,
+          message:
+            "La categoría del participante no coincide con la de esta variante",
+        };
+      }
       if (await isActiveInActivity(tx, activity.id, profile.id)) {
         return {
           success: false,
@@ -327,6 +355,66 @@ export async function adminEnrollActivityParticipant(
               "Los cupos libres están reservados para invitaciones de la lista de espera",
           };
         }
+
+        // A free seat goes to the waitlist first, as with self-enrolment:
+        // unless the profile holds an invitation to this variant, every
+        // eligible waiter ahead of it must still find a seat.
+        if (activity.waitlistWindowMinutes) {
+          const [invitation] = await tx
+            .select({ id: festivalActivityWaitlist.id })
+            .from(festivalActivityWaitlist)
+            .where(
+              and(
+                eq(festivalActivityWaitlist.activityId, activity.id),
+                eq(festivalActivityWaitlist.userId, profile.id),
+                isNotNull(festivalActivityWaitlist.notifiedAt),
+                eq(festivalActivityWaitlist.notifiedForDetailId, detailId),
+                gt(festivalActivityWaitlist.expiresAt, new Date()),
+              ),
+            )
+            .limit(1)
+            .for("update");
+
+          if (!invitation) {
+            const [ownEntry] = await tx
+              .select({ position: festivalActivityWaitlist.position })
+              .from(festivalActivityWaitlist)
+              .where(
+                and(
+                  eq(festivalActivityWaitlist.activityId, activity.id),
+                  eq(festivalActivityWaitlist.userId, profile.id),
+                ),
+              );
+            const [{ aheadCount }] = await tx
+              .select({ aheadCount: count() })
+              .from(festivalActivityWaitlist)
+              .innerJoin(users, eq(users.id, festivalActivityWaitlist.userId))
+              .where(
+                and(
+                  eligibleWaitlistEntries(activity.id, variant.category, {
+                    exceptUserId: profile.id,
+                  }),
+                  ownEntry
+                    ? lt(festivalActivityWaitlist.position, ownEntry.position)
+                    : undefined,
+                ),
+              );
+
+            if (
+              activeCount + reservedCount + aheadCount >=
+              variant.participationLimit
+            ) {
+              // Nothing else may offer that seat, so invite the first
+              // waiter once this commits.
+              offerSeatToWaitlist = aheadCount > 0;
+              return {
+                success: false,
+                message:
+                  "Hay personas en la lista de espera con prioridad para los cupos libres. Se invitará a la siguiente; aumentá el límite para agregar a alguien más.",
+              };
+            }
+          }
+        }
       }
 
       await tx.insert(festivalActivityParticipants).values({
@@ -361,7 +449,16 @@ export async function adminEnrollActivityParticipant(
       };
     });
 
-    if (!result.success) return result;
+    if (!result.success) {
+      if (offerSeatToWaitlist) {
+        try {
+          await offerFreeSeats(activity.id, detailId);
+        } catch (error) {
+          console.error("Error offering a seat to the waitlist", error);
+        }
+      }
+      return result;
+    }
 
     if (freedInvitationDetailId != null) {
       try {
@@ -762,23 +859,16 @@ export async function adminAddParticipantImageProofs(
         throw new ParticipationChangedError();
       }
       // One stored file per proof row: deleting a row deletes its file. The
-      // URL locks serialize concurrent saves of the same upload, so a
-      // replayed receipt can neither share a file another proof shows nor
-      // bring back one already queued for deletion.
-      for (const url of [...urls].sort()) {
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${url}))`);
+      // URL locks, shared with every proof image writer and deleter, keep a
+      // replayed receipt from sharing a file another proof shows or bringing
+      // back one already queued for deletion.
+      await lockProofImageUrls(tx, urls);
+      if (
+        (await isProofImageInUse(tx, urls)) ||
+        (await isProofImageQueuedForDeletion(tx, urls))
+      ) {
+        return { reused: true as const };
       }
-      const [reused] = await tx
-        .select({ id: festivalActivityParticipantProofs.id })
-        .from(festivalActivityParticipantProofs)
-        .where(inArray(festivalActivityParticipantProofs.imageUrl, urls))
-        .limit(1);
-      const [deleted] = await tx
-        .select({ id: storageCleanupJobs.id })
-        .from(storageCleanupJobs)
-        .where(inArray(storageCleanupJobs.fileUrl, urls))
-        .limit(1);
-      if (reused || deleted) return { reused: true as const };
 
       const [hadImage] = await tx
         .select({ id: festivalActivityParticipantProofs.id })
@@ -863,11 +953,15 @@ export async function adminDeleteParticipantImageProof(
       if ((await lockParticipation(tx, proof.participationId)) !== "active") {
         throw new ParticipationChangedError();
       }
+      await lockProofImageUrls(tx, [imageUrl]);
       const deleted = await tx
         .delete(festivalActivityParticipantProofs)
         .where(eq(festivalActivityParticipantProofs.id, proofId))
         .returning({ id: festivalActivityParticipantProofs.id });
       if (deleted.length === 0) return;
+      // A file another proof still shows (attached before reuse was refused)
+      // stays in storage.
+      if (await isProofImageInUse(tx, [imageUrl])) return;
       const job = await enqueueStorageCleanupJob(
         {
           entityType: "activity_proof",

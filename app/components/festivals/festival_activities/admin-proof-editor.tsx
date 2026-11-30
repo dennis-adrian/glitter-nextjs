@@ -103,11 +103,11 @@ export default function AdminProofEditor({
       isDesktop={isDesktop}
     >
       <DrawerDialogTrigger isDesktop={isDesktop}>
-        <Button variant="outline" size="sm" className="h-7 px-2 text-xs">
+        <Button variant="outline" size="sm" wrap className="px-2 text-xs">
           {hasProof ? (
-            <PencilIcon className="w-3.5 h-3.5 mr-1" />
+            <PencilIcon className="w-3.5 h-3.5 mr-1 shrink-0" />
           ) : (
-            <PlusIcon className="w-3.5 h-3.5 mr-1" />
+            <PlusIcon className="w-3.5 h-3.5 mr-1 shrink-0" />
           )}
           {hasProof ? `Editar ${materialLabel}` : `Agregar ${materialLabel}`}
         </Button>
@@ -254,80 +254,87 @@ function TextProofSection({
     <Form {...form}>
       <form onSubmit={onSubmit} className="flex flex-col gap-4">
         <h3 className="text-sm font-semibold">Texto de la promoción</h3>
-        <FormField
-          control={form.control}
-          name="promoHighlight"
-          render={({ field }) => (
-            <FormItem>
-              <div className="flex items-baseline justify-between gap-2">
-                <FormLabel>
-                  Destacado{" "}
-                  <span className="font-normal text-muted-foreground">
-                    (opcional)
+        {/* Locked while saving: an edit made meanwhile would be lost when the
+            save closes the editor. */}
+        <fieldset
+          disabled={form.formState.isSubmitting}
+          className="flex min-w-0 flex-col gap-4"
+        >
+          <FormField
+            control={form.control}
+            name="promoHighlight"
+            render={({ field }) => (
+              <FormItem>
+                <div className="flex items-baseline justify-between gap-2">
+                  <FormLabel>
+                    Destacado{" "}
+                    <span className="font-normal text-muted-foreground">
+                      (opcional)
+                    </span>
+                  </FormLabel>
+                  <span className="text-xs text-muted-foreground">
+                    {promoHighlight.length}/20
                   </span>
-                </FormLabel>
-                <span className="text-xs text-muted-foreground">
-                  {promoHighlight.length}/20
-                </span>
-              </div>
-              <FormControl>
-                <Input maxLength={20} placeholder="Ej: 2x1, 10%" {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="promoDescription"
-          render={({ field }) => (
-            <FormItem>
-              <div className="flex items-baseline justify-between gap-2">
-                <FormLabel>Detalle</FormLabel>
-                <span className="text-xs text-muted-foreground">
-                  {promoDescription.length}/30
-                </span>
-              </div>
-              <FormControl>
-                <Input
-                  maxLength={30}
-                  placeholder="Ej: en stickers y llaveros"
-                  {...field}
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="promoConditions"
-          render={({ field }) => (
-            <FormItem>
-              <div className="flex items-baseline justify-between gap-2">
-                <FormLabel>
-                  Condiciones{" "}
-                  <span className="font-normal text-muted-foreground">
-                    (opcional)
+                </div>
+                <FormControl>
+                  <Input maxLength={20} placeholder="Ej: 2x1, 10%" {...field} />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="promoDescription"
+            render={({ field }) => (
+              <FormItem>
+                <div className="flex items-baseline justify-between gap-2">
+                  <FormLabel>Detalle</FormLabel>
+                  <span className="text-xs text-muted-foreground">
+                    {promoDescription.length}/30
                   </span>
-                </FormLabel>
-                <span className="text-xs text-muted-foreground">
-                  {promoConditions.length}/80
-                </span>
-              </div>
-              <FormControl>
-                <Textarea
-                  className="resize-none"
-                  rows={3}
-                  maxLength={80}
-                  placeholder="Ej: hasta agotar stock"
-                  {...field}
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
+                </div>
+                <FormControl>
+                  <Input
+                    maxLength={30}
+                    placeholder="Ej: en stickers y llaveros"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="promoConditions"
+            render={({ field }) => (
+              <FormItem>
+                <div className="flex items-baseline justify-between gap-2">
+                  <FormLabel>
+                    Condiciones{" "}
+                    <span className="font-normal text-muted-foreground">
+                      (opcional)
+                    </span>
+                  </FormLabel>
+                  <span className="text-xs text-muted-foreground">
+                    {promoConditions.length}/80
+                  </span>
+                </div>
+                <FormControl>
+                  <Textarea
+                    className="resize-none"
+                    rows={3}
+                    maxLength={80}
+                    placeholder="Ej: hasta agotar stock"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </fieldset>
         <Button type="submit" disabled={form.formState.isSubmitting}>
           {form.formState.isSubmitting
             ? "Guardando..."
@@ -353,12 +360,25 @@ function ImageProofSection({
 }) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
+  // Uploaded to storage but not saved on the proof: kept to retry the save
+  // without uploading the files again.
+  const [unsaved, setUnsaved] = useState<DropzoneUploadedFile[]>([]);
   // Remounting the dropzone clears the files it already uploaded.
   const [dropzoneKey, setDropzoneKey] = useState(0);
+  // An upload in progress counts as busy too, so the editor cannot close
+  // between the upload and its save.
+  const uploadingRef = useRef(false);
+  const handleUploadingChange = (uploading: boolean) => {
+    if (uploading === uploadingRef.current) return;
+    uploadingRef.current = uploading;
+    onBusyChange(uploading);
+  };
 
-  const handleUploaded = async (files: DropzoneUploadedFile[]) => {
+  const save = async (files: DropzoneUploadedFile[]) => {
     setSaving(true);
     onBusyChange(true);
+    // The upload is over; the dropzone unmounts now and may never say so.
+    handleUploadingChange(false);
     try {
       const result = await adminAddParticipantImageProofs(
         participationId,
@@ -367,13 +387,16 @@ function ImageProofSection({
       );
       if (!result.success) {
         toast.error(result.message);
+        setUnsaved(files);
         return;
       }
       if (result.emailFailed) toast.warning(result.message);
       else toast.success(result.message);
+      setUnsaved([]);
       setDropzoneKey((key) => key + 1);
       router.refresh();
     } catch (error) {
+      setUnsaved(files);
       toastActionError(
         error,
         "No se pudo guardar la imagen. Intentá nuevamente.",
@@ -425,13 +448,38 @@ function ImageProofSection({
           <Loader2Icon className="h-4 w-4 animate-spin" />
           Guardando…
         </p>
+      ) : unsaved.length > 0 ? (
+        <div className="flex flex-col gap-2 rounded-md border border-dashed p-3">
+          <p className="text-sm break-words">
+            {unsaved.length === 1
+              ? "La imagen se subió, pero no se guardó en la prueba."
+              : `Las ${unsaved.length} imágenes se subieron, pero no se guardaron en la prueba.`}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" onClick={() => save(unsaved)}>
+              Reintentar guardado
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setUnsaved([]);
+                setDropzoneKey((key) => key + 1);
+              }}
+            >
+              Descartar
+            </Button>
+          </div>
+        </div>
       ) : (
         <Dropzone
           key={dropzoneKey}
           maxFiles={5}
           maxSize={4 * 1024 * 1024}
           accept={["image/*"]}
-          onUploadComplete={handleUploaded}
+          onUploadComplete={save}
+          onUploadingChange={handleUploadingChange}
         />
       )}
     </div>

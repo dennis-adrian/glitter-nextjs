@@ -43,7 +43,10 @@ import {
   eligibleWaitlistEntries,
   isActiveInActivity,
   isActivityVisible,
+  isProofImageInUse,
+  isProofImageQueuedForDeletion,
   lockProfileInActivity,
+  lockProofImageUrls,
   lockVariant,
   wasRemovedFromActivity,
 } from "@/app/lib/festival_activites/queries";
@@ -938,12 +941,25 @@ export async function addFestivalActivityParticipantProof(
   }
 
   try {
-    await db.insert(festivalActivityParticipantProofs).values(
-      urls.map((url) => ({
-        participationId,
-        imageUrl: url,
-      })),
-    );
+    // Under the URL locks a deletion also takes, so a file queued for
+    // deletion (a replayed upload) is never attached again.
+    const attached = await db.transaction(async (tx) => {
+      await lockProofImageUrls(tx, urls);
+      if (await isProofImageQueuedForDeletion(tx, urls)) return false;
+      await tx.insert(festivalActivityParticipantProofs).values(
+        urls.map((url) => ({
+          participationId,
+          imageUrl: url,
+        })),
+      );
+      return true;
+    });
+    if (!attached) {
+      return {
+        success: false,
+        message: "No pudimos verificar la imagen. Subila de nuevo.",
+      };
+    }
   } catch (error) {
     console.error("Error adding festival activity participant proof", error);
     return { success: false, message: "Error al subir el diseño" };
@@ -1069,7 +1085,12 @@ export async function deleteFestivalActivityParticipantProof(
       }
 
       // imageUrl is null for text-only proofs — nothing to clean up in storage.
+      // A file another proof still shows stays; the URL lock keeps a writer
+      // from attaching it while this decides.
       if (proof.imageUrl) {
+        await lockProofImageUrls(tx, [proof.imageUrl]);
+      }
+      if (proof.imageUrl && !(await isProofImageInUse(tx, [proof.imageUrl]))) {
         const cleanupJob = await enqueueStorageCleanupJob(
           {
             entityType: "activity_proof",
