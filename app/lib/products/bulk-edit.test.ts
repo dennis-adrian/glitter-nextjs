@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   applyDraftToProducts,
+  applyProductDraftPatch,
   buildSheetPatch,
   BULK_MAX_PRODUCTS,
   bulkDiscountSchema,
@@ -12,18 +13,23 @@ import {
   changedSheetCells,
   collectionActionBlockedReason,
   describeSheetError,
+  fillSheetColumn,
   discountedPrice,
   discountProblem,
   fromWallTime,
   matchesProductListFilters,
   matchesStockState,
   nextSheetCell,
+  parseAvailableDateInput,
   parseBulkEditIds,
   parseSheetNumber,
   resolveProductCategoryParam,
   sheetCellKey,
+  toAvailableDateInput,
+  toProductSheetState,
   toSheetDraft,
   toWallTime,
+  validateProductPatch,
   windowProblem,
   EMPTY_PRODUCT_LIST_FILTERS,
   type ProductListRow,
@@ -44,7 +50,8 @@ function product(overrides: Partial<SheetProduct> = {}): SheetProduct {
     id: 1,
     name: "Totebag negra",
     storeCategory: "merch",
-    hasAvailableDate: false,
+    availableDate: "",
+    isFeatured: false,
     productCategoryId: null,
     price: 120,
     discount: 0,
@@ -484,14 +491,89 @@ describe("spreadsheet validation", () => {
     expect(errors[0].message).toMatch(/Insumos/);
   });
 
-  it("rejects presale on a product with no availability date", () => {
-    const change = (sheet: SheetDraft) => {
+  it("points a presale with no date at the availability date column", () => {
+    const [error, ...rest] = errorsOf([product()], (sheet) => {
       sheet.products[1].status = "presale";
-    };
-    expect(errorsOf([product()], change).map(sheetCellKey)).toEqual([
-      "p:1:status",
-    ]);
-    expect(errorsOf([product({ hasAvailableDate: true })], change)).toEqual([]);
+    });
+    expect(rest).toEqual([]);
+    expect(sheetCellKey(error)).toBe("p:1:availableDate");
+    expect(describeSheetError(error)).toBe(
+      "Totebag negra, fecha de disponibilidad: Poné la fecha de disponibilidad en esta fila.",
+    );
+  });
+
+  it("accepts presale on a product that already has its date", () => {
+    const products = [product({ availableDate: "2026-12-20" })];
+    const { baseline, draft } = edit(products, (sheet) => {
+      sheet.products[1].status = "presale";
+    });
+    expect(buildSheetPatch(products, baseline, draft, context)).toEqual({
+      patch: { products: [{ id: 1, status: "presale" }], variants: [] },
+      errors: [],
+    });
+  });
+
+  it("accepts presale with its date set in the same save", () => {
+    const products = [product()];
+    const { baseline, draft } = edit(products, (sheet) => {
+      sheet.products[1].status = "presale";
+      sheet.products[1].availableDate = "2026-12-20";
+    });
+    expect(buildSheetPatch(products, baseline, draft, context)).toEqual({
+      patch: {
+        products: [{ id: 1, status: "presale", availableDate: "2026-12-20" }],
+        variants: [],
+      },
+      errors: [],
+    });
+  });
+
+  it("changes the date of a product already in presale", () => {
+    const products = [
+      product({ status: "presale", availableDate: "2026-12-20" }),
+    ];
+    const { baseline, draft } = edit(products, (sheet) => {
+      sheet.products[1].availableDate = "2027-01-15";
+    });
+    expect(buildSheetPatch(products, baseline, draft, context).patch).toEqual({
+      products: [{ id: 1, availableDate: "2027-01-15" }],
+      variants: [],
+    });
+  });
+
+  it("rejects a presale whose date was emptied, or is not a real day", () => {
+    const products = [
+      product({ status: "presale", availableDate: "2026-12-20" }),
+    ];
+    const emptied = errorsOf(products, (sheet) => {
+      sheet.products[1].availableDate = "";
+    });
+    expect(emptied.map(sheetCellKey)).toEqual(["p:1:availableDate"]);
+    expect(emptied[0].message).toMatch(/Poné la fecha/);
+
+    const impossible = errorsOf(products, (sheet) => {
+      sheet.products[1].availableDate = "2026-06-31";
+    });
+    expect(impossible.map(sheetCellKey)).toEqual(["p:1:availableDate"]);
+    expect(impossible[0].message).toMatch(/no es válida/);
+  });
+
+  it("does not treat a date on a row outside presale as an edit", () => {
+    const products = [product({ availableDate: "2026-12-20" })];
+    const { baseline, draft } = edit(products, (sheet) => {
+      sheet.products[1].availableDate = "2027-01-15";
+    });
+    expect(changedSheetCells(products, baseline, draft)).toEqual([]);
+  });
+
+  it("refuses a date sent for a row that is not in presale", () => {
+    const errors = validateProductPatch(
+      toProductSheetState(product()),
+      { id: 1, availableDate: "2026-12-20" },
+      context,
+    );
+    expect(errors.map(sheetCellKey)).toEqual(["p:1:availableDate"]);
+    expect(errors[0].message).toMatch(/Solo para productos en preventa/);
   });
 
   it("rejects collections on a product from Insumos", () => {
@@ -529,6 +611,80 @@ describe("spreadsheet validation", () => {
       sheet.products[2].stock = "-3";
     });
     expect(errors.map(sheetCellKey)).toEqual(["p:1:price", "p:2:stock"]);
+  });
+});
+
+describe("availability date", () => {
+  it("is a day, stored at noon UTC like the product form stores it", () => {
+    const date = parseAvailableDateInput("2026-12-20");
+    expect(date?.toISOString()).toBe("2026-12-20T12:00:00.000Z");
+    expect(toAvailableDateInput(date)).toBe("2026-12-20");
+    expect(toAvailableDateInput(null)).toBe("");
+  });
+
+  it("rejects anything that is not a real yyyy-MM-dd day", () => {
+    for (const value of ["", "20/12/2026", "2026-12-20T10:00", "2026-02-30"])
+      expect(parseAvailableDateInput(value)).toBeNull();
+  });
+
+  it("goes back to the saved date when a row leaves presale", () => {
+    const baseline = toSheetDraft([
+      product({ status: "presale", availableDate: "2026-12-20" }),
+    ]).products[1];
+    const typed = applyProductDraftPatch(baseline, baseline, {
+      availableDate: "2027-01-15",
+    });
+    expect(typed.availableDate).toBe("2027-01-15");
+    const left = applyProductDraftPatch(typed, baseline, {
+      status: "available",
+    });
+    // Not cleared, and not the unsaved one either.
+    expect(left.availableDate).toBe("2026-12-20");
+  });
+});
+
+describe("column fill", () => {
+  const products = [
+    product({ id: 1, status: "presale", availableDate: "2026-12-20" }),
+    product({ id: 2, name: "Lanyard" }),
+    product({ id: 3, name: "Póster", status: "presale", availableDate: "" }),
+  ];
+
+  it("fills the availability date only on rows in presale", () => {
+    const baseline = toSheetDraft(products);
+    const filled = fillSheetColumn(baseline, baseline, {
+      availableDate: "2027-01-15",
+    });
+    expect(filled.products[1].availableDate).toBe("2027-01-15");
+    expect(filled.products[2].availableDate).toBe("");
+    expect(filled.products[3].availableDate).toBe("2027-01-15");
+    expect(
+      changedSheetCells(products, baseline, filled).map(sheetCellKey),
+    ).toEqual(["p:1:availableDate", "p:3:availableDate"]);
+  });
+
+  it("fills featured on every row and reports it as one cell each", () => {
+    const baseline = toSheetDraft(products);
+    const filled = fillSheetColumn(baseline, baseline, { isFeatured: true });
+    expect(
+      changedSheetCells(products, baseline, filled).map(sheetCellKey),
+    ).toEqual(["p:1:featured", "p:2:featured", "p:3:featured"]);
+    expect(buildSheetPatch(products, baseline, filled, context).patch).toEqual({
+      products: [
+        { id: 1, isFeatured: true },
+        { id: 2, isFeatured: true },
+        { id: 3, isFeatured: true },
+      ],
+      variants: [],
+    });
+  });
+
+  it("flags every row a presale fill leaves without a date", () => {
+    const baseline = toSheetDraft(products);
+    const filled = fillSheetColumn(baseline, baseline, { status: "presale" });
+    const { errors } = buildSheetPatch(products, baseline, filled, context);
+    // Row 1 had its date and row 3 was already missing it before this edit.
+    expect(errors.map(sheetCellKey)).toEqual(["p:2:availableDate"]);
   });
 });
 

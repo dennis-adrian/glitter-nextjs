@@ -35,6 +35,8 @@ const FILL_FIELDS: readonly string[] = [
   "discount",
   "window",
   "status",
+  "availableDate",
+  "featured",
 ] satisfies SheetFillField[];
 
 const HEADER_LABELS = {
@@ -76,6 +78,9 @@ export default function ProductSheetTable({
     return bySection;
   }, [categories]);
 
+  const presaleCount = products.filter(
+    (product) => draft.products[product.id]?.status === "presale",
+  ).length;
   const sections = selectionSections(products);
   const fillCategories =
     sections.length === 1 ? categoriesBySection[sections[0]] : null;
@@ -123,6 +128,7 @@ export default function ProductSheetTable({
                     <SheetColumnFill
                       field={field as SheetFillField}
                       productCount={products.length}
+                      presaleCount={presaleCount}
                       categories={fillCategories}
                       onApply={onFillColumn}
                     />
