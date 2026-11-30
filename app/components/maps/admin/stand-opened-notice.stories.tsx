@@ -15,6 +15,8 @@ const meta = {
     onClose: () => {},
     opening: {
       festivalId: 3,
+      // Storybook's mocked actions never check it.
+      receipt: "storybook",
       stands: [
         {
           id: 1,

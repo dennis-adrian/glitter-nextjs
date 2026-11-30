@@ -21,6 +21,7 @@ import {
   festivalTermsVersions,
   festivals,
   notificationCampaigns,
+  notificationDeliveries,
   notifications,
   profileSubcategories,
   reservationParticipants,
@@ -100,6 +101,8 @@ let subcategoryActions: typeof import("@/app/lib/stands/subcategory-actions");
 let noticeActions: typeof import("@/app/lib/festivals/stand-opened-notice-actions");
 let reminderActions: typeof import("@/app/lib/festivals/stands-available-actions");
 let reminders: typeof import("@/app/lib/festivals/stands-available-reminders");
+let notices: typeof import("@/app/lib/festivals/reservations-open-notices");
+let receipts: typeof import("@/app/lib/stands/stand-opening-receipts");
 
 const KIND = "festival_stand_opened";
 const HOUR = 60 * 60 * 1000;
@@ -107,7 +110,9 @@ const ALL = { email: true, inApp: true, push: true };
 
 type Category = "illustration" | "gastronomy" | "entrepreneurship";
 type Opening = NonNullable<
-  Awaited<ReturnType<typeof import("@/app/api/stands/actions").updateStand>>["opening"]
+  Awaited<
+    ReturnType<typeof import("@/app/api/stands/actions").updateStand>
+  >["opening"]
 >;
 
 const created = {
@@ -129,19 +134,22 @@ describeDatabase("stand-opened notices", () => {
 
   beforeAll(async () => {
     process.env.POSTGRES_URL = testDatabaseUrl;
+    // Before any delivery module reads it: Resend and push are no-ops only in
+    // development, so this suite can never send, whatever the shell says.
+    process.env.VERCEL_ENV = "development";
     process.env.CLERK_SECRET_KEY ??= "integration-test";
     process.env.RESEND_API_KEY ??= "integration-test";
     process.env.UPLOADTHING_TOKEN ??= "integration-test";
 
     standActions = await import("@/app/api/stands/actions");
     subcategoryActions = await import("@/app/lib/stands/subcategory-actions");
-    noticeActions = await import(
-      "@/app/lib/festivals/stand-opened-notice-actions"
-    );
-    reminderActions = await import(
-      "@/app/lib/festivals/stands-available-actions"
-    );
+    noticeActions =
+      await import("@/app/lib/festivals/stand-opened-notice-actions");
+    reminderActions =
+      await import("@/app/lib/festivals/stands-available-actions");
     reminders = await import("@/app/lib/festivals/stands-available-reminders");
+    notices = await import("@/app/lib/festivals/reservations-open-notices");
+    receipts = await import("@/app/lib/stands/stand-opening-receipts");
 
     const result = await pool!.query<{ trigger: string | null }>(
       `select column_name as trigger from information_schema.columns
@@ -362,16 +370,40 @@ describeDatabase("stand-opened notices", () => {
     });
   }
 
-  function send(opening: Opening, requestId: string = crypto.randomUUID()) {
+  function send(
+    opening: Pick<Opening, "receipt">,
+    requestId: string = crypto.randomUUID(),
+    {
+      channels = ALL,
+      acknowledgedCampaignIds = [] as number[],
+    }: {
+      channels?: typeof ALL;
+      acknowledgedCampaignIds?: number[];
+    } = {},
+  ) {
     return noticeActions.sendStandOpenedNotice({
-      festivalId: opening.festivalId,
+      receipt: opening.receipt,
       requestId,
-      stands: opening.stands.map((stand) => ({
-        id: stand.id,
-        triggers: stand.triggers,
-      })),
       audience: "terms_accepted",
-      channels: ALL,
+      channels,
+      acknowledgedCampaignIds,
+    });
+  }
+
+  /** A receipt as a save would sign it, for stands the test picks. */
+  function receiptFor(festivalId: number, ids: number[]) {
+    return {
+      receipt: receipts.signStandOpening({
+        festivalId,
+        actorUserId: admin.id,
+        stands: ids.map((id) => ({ id, triggers: ["enabled" as const] })),
+      }),
+    };
+  }
+
+  function preview(opening: Pick<Opening, "receipt">) {
+    return noticeActions.fetchStandOpenedNoticePreview({
+      receipt: opening.receipt,
     });
   }
 
@@ -419,13 +451,11 @@ describeDatabase("stand-opened notices", () => {
           triggers: ["enabled"],
         },
       ],
+      receipt: expect.any(String),
     });
 
-    const preview = await noticeActions.fetchStandOpenedNoticePreview({
-      festivalId: festival.id,
-      standIds: [standIds[0]!],
-    });
-    expect(preview).toMatchObject({
+    const shown = await preview(saved.opening!);
+    expect(shown).toMatchObject({
       success: true,
       preview: {
         categories: [{ category: "illustration", stands: 1, labels: ["S1"] }],
@@ -558,31 +588,33 @@ describeDatabase("stand-opened notices", () => {
     );
     expect((await enable(draftStands[0]!)).opening).toBeNull();
 
-    const { festival: upcoming, standIds: upcomingStands } =
-      await makeFestival([{ category: "illustration", status: "disabled" }], {
+    const { festival: upcoming, standIds: upcomingStands } = await makeFestival(
+      [{ category: "illustration", status: "disabled" }],
+      {
         reservationsStartDate: new Date(Date.now() + HOUR),
-      });
+      },
+    );
     expect((await enable(upcomingStands[0]!)).opening).toBeNull();
-    // The server refuses even if a client asks anyway.
-    expect(
-      await noticeActions.fetchStandOpenedNoticePreview({
+    // The server refuses even with a genuine receipt from before.
+    const upcomingReceipt = {
+      receipt: receipts.signStandOpening({
         festivalId: upcoming.id,
-        standIds: upcomingStands,
+        actorUserId: admin.id,
+        stands: [{ id: upcomingStands[0]!, triggers: ["enabled"] }],
       }),
-    ).toMatchObject({ success: false });
-    expect(
-      await send({
+    };
+    expect(await preview(upcomingReceipt)).toMatchObject({
+      success: false,
+      message: "Las reservas todavía no abrieron: no se puede avisar.",
+    });
+    const draftReceipt = {
+      receipt: receipts.signStandOpening({
         festivalId: draft.id,
-        stands: [
-          {
-            id: draftStands[0]!,
-            label: "S1",
-            category: "illustration",
-            triggers: ["enabled"],
-          },
-        ],
+        actorUserId: admin.id,
+        stands: [{ id: draftStands[0]!, triggers: ["enabled"] }],
       }),
-    ).toMatchObject({
+    };
+    expect(await send(draftReceipt)).toMatchObject({
       success: false,
       message: "El festival no está activo: no se puede avisar.",
     });
@@ -606,9 +638,7 @@ describeDatabase("stand-opened notices", () => {
       standCategory: "none",
     });
     expect(noCategory).toMatchObject({ success: true, opening: null });
-    expect(
-      await reminders.fetchStandsAvailableReminders(open.id),
-    ).toEqual([]);
+    expect(await reminders.fetchStandsAvailableReminders(open.id)).toEqual([]);
   });
 
   it("a bulk save is one notice, one item per person, by category", async () => {
@@ -656,11 +686,7 @@ describeDatabase("stand-opened notices", () => {
       { category: "entrepreneurship", status: "disabled" },
     ]);
     const saved = await enable(standIds[0]!);
-    const preview = await noticeActions.fetchStandOpenedNoticePreview({
-      festivalId: festival.id,
-      standIds,
-    });
-    expect(preview).toMatchObject({
+    expect(await preview(saved.opening!)).toMatchObject({
       success: true,
       preview: { audiences: { terms_accepted: { recipients: 0 } } },
     });
@@ -682,29 +708,24 @@ describeDatabase("stand-opened notices", () => {
     ]);
     await makeUser(festival.id);
     await makeUser(festival.id, { category: "gastronomy" });
+    const gastronomy = receiptFor(festival.id, [standIds[2]!]);
 
     const first = await enable(standIds[0]!);
     expect(await send(first.opening!)).toMatchObject({ success: true });
 
-    let preview = await noticeActions.fetchStandOpenedNoticePreview({
-      festivalId: festival.id,
-      standIds: [standIds[0]!],
-    });
-    expect(preview.success && preview.preview.recent).toEqual([
+    let shown = await preview(first.opening!);
+    expect(shown.success && shown.preview.recent).toEqual([
       expect.objectContaining({
         trigger: "stand_opened",
         categories: ["illustration"],
         sentByName: null,
       }),
     ]);
-    expect(preview.success && preview.preview.repeatWindowMinutes).toBe(60);
+    expect(shown.success && shown.preview.repeatWindowMinutes).toBe(60);
 
     // Gastronomy was not told by that one; a manual reminder does tell it.
-    preview = await noticeActions.fetchStandOpenedNoticePreview({
-      festivalId: festival.id,
-      standIds: [standIds[2]!],
-    });
-    expect(preview.success && preview.preview.recent).toEqual([]);
+    shown = await preview(gastronomy);
+    expect(shown.success && shown.preview.recent).toEqual([]);
     expect(
       await reminderActions.sendStandsAvailableReminder({
         festivalId: festival.id,
@@ -713,11 +734,8 @@ describeDatabase("stand-opened notices", () => {
         channels: ALL,
       }),
     ).toMatchObject({ success: true });
-    preview = await noticeActions.fetchStandOpenedNoticePreview({
-      festivalId: festival.id,
-      standIds: [standIds[2]!],
-    });
-    expect(preview.success && preview.preview.recent).toEqual([
+    shown = await preview(gastronomy);
+    expect(shown.success && shown.preview.recent).toEqual([
       expect.objectContaining({
         trigger: "manual",
         categories: ["gastronomy"],
@@ -729,11 +747,55 @@ describeDatabase("stand-opened notices", () => {
       .update(festivalStandsAvailableReminders)
       .set({ createdAt: new Date(Date.now() - 2 * HOUR) })
       .where(eq(festivalStandsAvailableReminders.festivalId, festival.id));
-    preview = await noticeActions.fetchStandOpenedNoticePreview({
-      festivalId: festival.id,
-      standIds: [standIds[0]!, standIds[2]!],
+    shown = await preview(
+      receiptFor(festival.id, [standIds[0]!, standIds[2]!]),
+    );
+    expect(shown.success && shown.preview.recent).toEqual([]);
+  });
+
+  it("re-checks recent sends at confirm, and asks again for one the dialog did not show", async () => {
+    const { festival, standIds } = await makeFestival([
+      { category: "illustration", status: "disabled" },
+      { category: "illustration", status: "disabled" },
+    ]);
+    await makeUser(festival.id);
+    const mine = await enable(standIds[0]!);
+    // The admin ticks the box: nothing recent yet.
+    const shown = await preview(mine.opening!);
+    expect(shown.success && shown.preview.recent).toEqual([]);
+
+    // Meanwhile another save of the same category is announced.
+    const theirs = await enable(standIds[1]!);
+    expect(await send(theirs.opening!)).toMatchObject({ success: true });
+
+    const requestId = crypto.randomUUID();
+    const refused = await send(mine.opening!, requestId);
+    expect(refused).toMatchObject({
+      success: false,
+      recent: [expect.objectContaining({ categories: ["illustration"] })],
     });
-    expect(preview.success && preview.preview.recent).toEqual([]);
+    expect(
+      await reminders.fetchStandsAvailableReminders(festival.id),
+    ).toHaveLength(1);
+
+    // Confirmed again with that send in view, under the same id: one send.
+    const acknowledged =
+      !refused.success && refused.recent
+        ? refused.recent.map((recent) => recent.campaignId)
+        : [];
+    expect(
+      await send(mine.opening!, requestId, {
+        acknowledgedCampaignIds: acknowledged,
+      }),
+    ).toMatchObject({ success: true, alreadySent: false });
+    expect(
+      await send(mine.opening!, requestId, {
+        acknowledgedCampaignIds: acknowledged,
+      }),
+    ).toMatchObject({ success: true, alreadySent: true });
+    expect(
+      await reminders.fetchStandsAvailableReminders(festival.id),
+    ).toHaveLength(2);
   });
 
   it("a double submit is one send", async () => {
@@ -771,7 +833,9 @@ describeDatabase("stand-opened notices", () => {
     const result = await send(saved.opening!);
     expect(result).toMatchObject({
       success: false,
-      message: expect.stringContaining("El cambio del espacio ya quedó guardado"),
+      message: expect.stringContaining(
+        "El cambio del espacio ya quedó guardado",
+      ),
     });
     const [stand] = await integrationDb!
       .select({ status: stands.status })
@@ -808,11 +872,7 @@ describeDatabase("stand-opened notices", () => {
       .set({ status: "reserved" })
       .where(eq(stands.id, standIds[0]!));
     await reserve(standIds[0]!, festival.id, holder.id);
-    const partial = await noticeActions.fetchStandOpenedNoticePreview({
-      festivalId: festival.id,
-      standIds,
-    });
-    expect(partial).toMatchObject({
+    expect(await preview(saved.opening!)).toMatchObject({
       success: true,
       preview: {
         categories: [{ category: "illustration", stands: 1, labels: ["S2"] }],
@@ -835,27 +895,128 @@ describeDatabase("stand-opened notices", () => {
     );
   });
 
-  it("refuses non-admins and stands of another festival", async () => {
+  it("a retry of a confirm that went through says so, even after its stand is gone", async () => {
     const { festival, standIds } = await makeFestival([
       { category: "illustration", status: "disabled" },
     ]);
-    const { festival: other } = await makeFestival([
+    await makeUser(festival.id);
+    const saved = await enable(standIds[0]!);
+    const requestId = crypto.randomUUID();
+    expect(await send(saved.opening!, requestId)).toMatchObject({
+      success: true,
+      alreadySent: false,
+    });
+    await integrationDb!.delete(stands).where(eq(stands.id, standIds[0]!));
+    expect(await send(saved.opening!, requestId)).toMatchObject({
+      success: true,
+      alreadySent: true,
+    });
+  });
+
+  it("only takes the save's own signed receipt, from the admin who saved", async () => {
+    const { festival, standIds } = await makeFestival([
+      { category: "illustration", status: "disabled" },
       { category: "illustration" },
     ]);
     await makeUser(festival.id);
     const saved = await enable(standIds[0]!);
+    const saver = admin;
 
+    // Nobody but an admin.
     requireAdminOrFestivalAdmin.mockResolvedValue(null);
     expect(await send(saved.opening!)).toEqual({
       success: false,
       message: "No autorizado",
     });
-    requireAdminOrFestivalAdmin.mockResolvedValue(admin);
-    expect(
-      await send({ ...saved.opening!, festivalId: other.id }),
-    ).toMatchObject({ success: false });
-    expect(await reminders.fetchStandsAvailableReminders(other.id)).toEqual(
+    expect(await preview(saved.opening!)).toEqual({
+      success: false,
+      message: "No autorizado",
+    });
+
+    // Another admin cannot use it.
+    const other = await makeUser(festival.id, {
+      requestStatus: null,
+      values: { role: "admin" },
+    });
+    requireAdminOrFestivalAdmin.mockResolvedValue(other);
+    const invalid = {
+      success: false,
+      message:
+        "Este aviso ya no se puede enviar desde acá. Volvé a guardar el espacio para avisar.",
+    };
+    expect(await send(saved.opening!)).toEqual(invalid);
+
+    // A forged one, naming a stand the save never opened, is refused.
+    requireAdminOrFestivalAdmin.mockResolvedValue(saver);
+    const [body, signature] = saved.opening!.receipt.split(".");
+    const payload = JSON.parse(Buffer.from(body!, "base64url").toString());
+    payload.s = [[standIds[1]!, 1]];
+    const forged = `${Buffer.from(JSON.stringify(payload)).toString("base64url")}.${signature}`;
+    expect(await send({ receipt: forged })).toEqual(invalid);
+    expect(await preview({ receipt: forged })).toEqual(invalid);
+    // As is an expired one.
+    const expired = receipts.signStandOpening(
+      {
+        festivalId: festival.id,
+        actorUserId: saver.id,
+        stands: [{ id: standIds[0]!, triggers: ["enabled"] }],
+      },
+      Date.now() - receipts.STAND_OPENING_RECEIPT_TTL_MS - 1,
+    );
+    expect(await send({ receipt: expired })).toEqual(invalid);
+    expect(await reminders.fetchStandsAvailableReminders(festival.id)).toEqual(
       [],
     );
+
+    // The genuine one still works, and records what the save really did.
+    expect(await send(saved.opening!)).toMatchObject({ success: true });
+    const [history] = await reminders.fetchStandsAvailableReminders(
+      festival.id,
+    );
+    expect(history).toMatchObject({ triggerDetail: "Habilitó S1" });
   });
+
+  it("delivers an email-only notice through the bulk lane, with its own template", async () => {
+    const { festival, standIds } = await makeFestival([
+      { category: "illustration", status: "disabled" },
+    ]);
+    const user = await makeUser(festival.id);
+    const saved = await enable(standIds[0]!);
+    expect(
+      await send(saved.opening!, crypto.randomUUID(), {
+        channels: { email: true, inApp: false, push: false },
+      }),
+    ).toMatchObject({ success: true, recipients: 1, emails: 1, pushes: 0 });
+    const [history] = await reminders.fetchStandsAvailableReminders(
+      festival.id,
+    );
+    expect(await itemsFor(festival.id)).toEqual([]);
+
+    // The send's own run, as `after` would start it (development: no-op mail).
+    await notices.deliverFestivalNoticeCampaign(history!.campaignId, {
+      deadline: Date.now() + 60_000,
+    });
+    const rows = await integrationDb!
+      .select({
+        userId: notificationDeliveries.userId,
+        templateKey: notificationDeliveries.templateKey,
+        notificationId: notificationDeliveries.notificationId,
+        status: notificationDeliveries.status,
+        payload: notificationDeliveries.payload,
+      })
+      .from(notificationDeliveries)
+      .where(eq(notificationDeliveries.campaignId, history!.campaignId));
+    expect(rows).toEqual([
+      {
+        userId: user.id,
+        templateKey: "festival_stand_opened",
+        notificationId: null,
+        status: "sent",
+        payload: expect.objectContaining({
+          category: "illustration",
+          stands: 1,
+        }),
+      },
+    ]);
+  }, 60_000);
 });

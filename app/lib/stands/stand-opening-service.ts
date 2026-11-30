@@ -8,6 +8,7 @@ import type {
   StandOpening,
   StandSnapshot,
 } from "@/app/lib/stands/stand-openings";
+import { signStandOpening } from "@/app/lib/stands/stand-opening-receipts";
 import { db } from "@/db";
 import { festivals, stands, standSubcategories } from "@/db/schema";
 
@@ -110,12 +111,28 @@ export async function checkFestivalOpen(
 export async function offerStandOpening(
   festivalId: number | null,
   opened: readonly OpenedStand[],
+  /** The admin who saved: only they can use the receipt. */
+  actorUserId: number,
   now: Date = new Date(),
 ): Promise<StandOpening | null> {
   if (festivalId == null || opened.length === 0) return null;
   try {
     if ((await checkFestivalOpen(festivalId, now)).problem) return null;
-    return { festivalId, stands: [...opened] };
+    return {
+      festivalId,
+      stands: [...opened],
+      receipt: signStandOpening(
+        {
+          festivalId,
+          actorUserId,
+          stands: opened.map((stand) => ({
+            id: stand.id,
+            triggers: stand.triggers,
+          })),
+        },
+        now.getTime(),
+      ),
+    };
   } catch (error) {
     console.error("[stand-opened] could not check the offer", {
       festivalId,

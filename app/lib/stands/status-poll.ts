@@ -70,8 +70,9 @@ export function buildStandStatusPollResult(input: {
 
   return {
     stands,
-    availableCount: stands.filter((stand) => stand.effectiveStatus === "available")
-      .length,
+    availableCount: stands.filter(
+      (stand) => stand.effectiveStatus === "available",
+    ).length,
     version: input.version,
   };
 }

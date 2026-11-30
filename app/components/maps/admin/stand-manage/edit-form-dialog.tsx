@@ -69,12 +69,24 @@ export default function StandEditFormDialog({
   onSaved,
 }: Props) {
   const isDesktop = useMediaQuery("(min-width: 768px)");
-  /** Set after a save that opened the stand: the dialog offers the notice. */
-  const [savedOpening, setOpening] = useState<StandOpening | null>(null);
-  // Only for the dialog it was saved in: closing it drops the offer.
-  const opening = open ? savedOpening : null;
+  /**
+   * The editor session (bumped each time the dialog is closed) and, after a
+   * save in it that opened the stand, the notice to offer. A save answering
+   * after its session closed offers nothing.
+   */
+  const [editor, setEditor] = useState<{
+    session: number;
+    saved: { standId: number; opening: StandOpening } | null;
+  }>({ session: 0, saved: null });
+  // Only for the dialog and stand it was saved in.
+  const opening =
+    open && editor.saved && editor.saved.standId === stand?.id
+      ? editor.saved.opening
+      : null;
   function onOpenChange(next: boolean) {
-    if (!next) setOpening(null);
+    if (!next) {
+      setEditor((current) => ({ session: current.session + 1, saved: null }));
+    }
     onOpenChangeProp(next);
   }
   const form = useForm<FormInput, unknown, FormOutput>({
@@ -102,6 +114,8 @@ export default function StandEditFormDialog({
 
   async function onSubmit(values: FormOutput) {
     if (!stand) return;
+    const savedIn = editor.session;
+    const standId = stand.id;
     try {
       const res = await updateStand({
         id: stand.id,
@@ -114,9 +128,16 @@ export default function StandEditFormDialog({
       if (res.success) {
         toast.success(res.message);
         onSaved?.();
-        // Saved either way; the notice is a separate, optional step.
-        if (res.opening) setOpening(res.opening);
-        else onOpenChange(false);
+        // Saved either way; the notice is a separate, optional step, offered
+        // only if this editor session is still the open one.
+        const opened = res.opening;
+        if (opened) {
+          setEditor((current) =>
+            current.session === savedIn
+              ? { ...current, saved: { standId, opening: opened } }
+              : current,
+          );
+        } else onOpenChange(false);
       } else {
         toast.error(res.message);
       }

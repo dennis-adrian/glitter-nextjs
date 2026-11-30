@@ -181,6 +181,7 @@ export async function createStands(
         new Map(),
         created.map((stand) => ({ ...stand, subcategoryIds: [] })),
       ),
+      auth.profile.id,
     );
 
     return {
@@ -290,6 +291,7 @@ export async function updateStand(
     const opening = await offerStandOpening(
       updated.row.festivalId,
       updated.opened,
+      auth.profile.id,
     );
 
     return {
@@ -456,7 +458,11 @@ export async function bulkUpdateStands(
     revalidatePath("/", "layout");
 
     // Committed: whatever happens to the notice cannot undo the edit.
-    const opening = await offerStandOpening(festivalId, result.opened);
+    const opening = await offerStandOpening(
+      festivalId,
+      result.opened,
+      auth.profile.id,
+    );
 
     const n = result.updatedCount;
     return {

@@ -34,6 +34,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * participants. Only an edit that commits is reported.
  */
 async function editSubcategories(
+  actorUserId: number,
   standIds: number[],
   festivalId: number,
   edit: (tx: Tx) => Promise<void>,
@@ -48,7 +49,7 @@ async function editSubcategories(
     );
   });
   // Committed: whatever happens to the notice cannot undo the edit.
-  return offerStandOpening(festivalId, opened);
+  return offerStandOpening(festivalId, opened, actorUserId);
 }
 import { revalidatePath } from "next/cache";
 
@@ -119,7 +120,8 @@ export async function addStandSubcategory(
   subcategoryId: number,
   festivalId: number,
 ): Promise<SubcategoryEditResult> {
-  if (!(await requireAdminOrFestivalAdmin())) {
+  const actor = await requireAdminOrFestivalAdmin();
+  if (!actor) {
     return { success: false, message: "No autorizado" };
   }
 
@@ -136,9 +138,14 @@ export async function addStandSubcategory(
       return { success: true, message: "Ya asignada" };
     }
 
-    opening = await editSubcategories([standId], festivalId, async (tx) => {
-      await tx.insert(standSubcategories).values({ standId, subcategoryId });
-    });
+    opening = await editSubcategories(
+      actor.id,
+      [standId],
+      festivalId,
+      async (tx) => {
+        await tx.insert(standSubcategories).values({ standId, subcategoryId });
+      },
+    );
   } catch (error) {
     console.error("Error adding stand subcategory", error);
     return { success: false, message: "Error al agregar la subcategoría" };
@@ -153,22 +160,28 @@ export async function removeStandSubcategory(
   subcategoryId: number,
   festivalId: number,
 ): Promise<SubcategoryEditResult> {
-  if (!(await requireAdminOrFestivalAdmin())) {
+  const actor = await requireAdminOrFestivalAdmin();
+  if (!actor) {
     return { success: false, message: "No autorizado" };
   }
 
   let opening: StandOpening | null = null;
   try {
-    opening = await editSubcategories([standId], festivalId, async (tx) => {
-      await tx
-        .delete(standSubcategories)
-        .where(
-          and(
-            eq(standSubcategories.standId, standId),
-            eq(standSubcategories.subcategoryId, subcategoryId),
-          ),
-        );
-    });
+    opening = await editSubcategories(
+      actor.id,
+      [standId],
+      festivalId,
+      async (tx) => {
+        await tx
+          .delete(standSubcategories)
+          .where(
+            and(
+              eq(standSubcategories.standId, standId),
+              eq(standSubcategories.subcategoryId, subcategoryId),
+            ),
+          );
+      },
+    );
   } catch (error) {
     console.error("Error removing stand subcategory", error);
     return { success: false, message: "Error al quitar la subcategoría" };
@@ -183,7 +196,8 @@ export async function setStandSubcategoriesBulk(
   subcategoryIds: number[],
   festivalId: number,
 ): Promise<SubcategoryEditResult> {
-  if (!(await requireAdminOrFestivalAdmin())) {
+  const actor = await requireAdminOrFestivalAdmin();
+  if (!actor) {
     return { success: false, message: "No autorizado" };
   }
 
@@ -193,22 +207,27 @@ export async function setStandSubcategoriesBulk(
 
   let opening: StandOpening | null = null;
   try {
-    opening = await editSubcategories(standIds, festivalId, async (tx) => {
-      await tx
-        .delete(standSubcategories)
-        .where(inArray(standSubcategories.standId, standIds));
+    opening = await editSubcategories(
+      actor.id,
+      standIds,
+      festivalId,
+      async (tx) => {
+        await tx
+          .delete(standSubcategories)
+          .where(inArray(standSubcategories.standId, standIds));
 
-      if (subcategoryIds.length > 0) {
-        await tx.insert(standSubcategories).values(
-          standIds.flatMap((standId) =>
-            subcategoryIds.map((subcategoryId) => ({
-              standId,
-              subcategoryId,
-            })),
-          ),
-        );
-      }
-    });
+        if (subcategoryIds.length > 0) {
+          await tx.insert(standSubcategories).values(
+            standIds.flatMap((standId) =>
+              subcategoryIds.map((subcategoryId) => ({
+                standId,
+                subcategoryId,
+              })),
+            ),
+          );
+        }
+      },
+    );
   } catch (error) {
     console.error("Error setting stand subcategories in bulk", error);
     return { success: false, message: "Error al actualizar las subcategorías" };

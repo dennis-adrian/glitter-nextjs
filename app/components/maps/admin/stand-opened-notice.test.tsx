@@ -38,6 +38,7 @@ const opening: StandOpening = {
     },
     { id: 12, label: "I4", category: "illustration", triggers: ["enabled"] },
   ],
+  receipt: "signed-receipt",
 };
 
 function preview(overrides: Record<string, unknown> = {}) {
@@ -106,8 +107,7 @@ describe("StandOpenedNoticePanel", () => {
     ).toBeTruthy();
     expect(screen.getByText(/· 20 personas/)).toBeTruthy();
     expect(fetchStandOpenedNoticePreview).toHaveBeenCalledWith({
-      festivalId: 3,
-      standIds: [11, 12],
+      receipt: "signed-receipt",
     });
     fireEvent.click(
       screen.getByRole("radio", { name: /Todos los participantes/ }),
@@ -123,14 +123,13 @@ describe("StandOpenedNoticePanel", () => {
       sendStandOpenedNotice.mock.calls.map(([input]) => input.requestId),
     );
     expect(ids.size).toBe(1);
-    expect(sendStandOpenedNotice.mock.calls[0]![0]).toMatchObject({
-      festivalId: 3,
+    // Only the save's signed receipt says which stands, never the browser.
+    expect(sendStandOpenedNotice.mock.calls[0]![0]).toEqual({
+      receipt: "signed-receipt",
+      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
       audience: "all_eligible",
       channels: ALL,
-      stands: [
-        { id: 11, triggers: ["category_changed"] },
-        { id: 12, triggers: ["enabled"] },
-      ],
+      acknowledgedCampaignIds: [],
     });
   });
 
@@ -216,5 +215,78 @@ describe("StandOpenedNoticePanel", () => {
     );
     expect(onDone).not.toHaveBeenCalled();
     await waitFor(() => expect(confirm.disabled).toBe(false));
+  });
+
+  it("shows a send that went out since the preview, and asks again with it acknowledged", async () => {
+    fetchStandOpenedNoticePreview.mockResolvedValue(preview());
+    const recent = {
+      campaignId: 41,
+      trigger: "manual",
+      createdAt: new Date(Date.now() - 60_000),
+      sentByName: "Beto Admin",
+      categories: ["illustration"],
+    };
+    sendStandOpenedNotice
+      .mockResolvedValueOnce({
+        success: false,
+        message: "Mientras tanto se envió otro aviso para esta categoría.",
+        recent: [recent],
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        alreadySent: false,
+        recipients: 7,
+        emails: 7,
+        pushes: 2,
+      });
+    const onDone = renderPanel();
+    fireEvent.click(notifyBox());
+    const confirm = await screen.findByRole("button", {
+      name: "Avisar a 7 personas",
+    });
+
+    fireEvent.click(confirm);
+    expect(
+      await screen.findByText(/Ya se avisó a Ilustración .*\(Beto Admin\)/),
+    ).toBeTruthy();
+    expect(onDone).not.toHaveBeenCalled();
+
+    await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(confirm);
+    await waitFor(() => expect(onDone).toHaveBeenCalledOnce());
+    const [first, second] = sendStandOpenedNotice.mock.calls.map(
+      ([input]) => input,
+    );
+    expect(first.acknowledgedCampaignIds).toEqual([]);
+    expect(second.acknowledgedCampaignIds).toEqual([41]);
+    // Nothing was written the first time, so it is the same confirm.
+    expect(second.requestId).toBe(first.requestId);
+  });
+
+  it("does not close whatever is showing when a send answers after its panel closed", async () => {
+    fetchStandOpenedNoticePreview.mockResolvedValue(preview());
+    let answer: (value: unknown) => void = () => {};
+    sendStandOpenedNotice.mockImplementation(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    const onDone = vi.fn();
+    const view = render(
+      <StandOpenedNoticePanel opening={opening} onDone={onDone} />,
+    );
+    fireEvent.click(notifyBox());
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Avisar a 7 personas" }),
+    );
+    view.unmount();
+    answer({
+      success: true,
+      alreadySent: false,
+      recipients: 7,
+      emails: 7,
+      pushes: 2,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(onDone).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalled();
   });
 });

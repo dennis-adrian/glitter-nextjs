@@ -96,6 +96,12 @@ export type OpenedStand = {
 export type StandOpening = {
   festivalId: number;
   stands: OpenedStand[];
+  /**
+   * The server's signed record of this opening
+   * (`stand-opening-receipts.ts`): the notice's actions take only this, so
+   * the browser cannot name stands or reasons of its own.
+   */
+  receipt: string;
 };
 
 export function standDisplayLabel(stand: {

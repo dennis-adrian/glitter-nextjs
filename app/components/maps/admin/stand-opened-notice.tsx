@@ -2,7 +2,7 @@
 
 import { AlertTriangleIcon, BellRingIcon, Loader2Icon } from "lucide-react";
 import { DateTime } from "luxon";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -101,6 +101,18 @@ export function StandOpenedNoticePanel({
   const [sending, setSending] = useState(false);
   /** The tick the preview is for; an older answer is dropped. */
   const currentRequest = useRef<string | null>(null);
+  /**
+   * False once this panel is gone (its dialog closed, or replaced by a newer
+   * save's): a send that answers afterwards must not close whatever the
+   * dialog shows by then.
+   */
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const openedByCategory = STANDS_AVAILABLE_CATEGORIES.map((category) => ({
     category,
@@ -127,8 +139,7 @@ export function StandOpenedNoticePanel({
     setAudience("terms_accepted");
     try {
       const result = await fetchStandOpenedNoticePreview({
-        festivalId: opening.festivalId,
-        standIds: opening.stands.map((stand) => stand.id),
+        receipt: opening.receipt,
       });
       if (currentRequest.current !== id) return;
       if (result.success) {
@@ -144,21 +155,24 @@ export function StandOpenedNoticePanel({
   }
 
   async function send() {
-    if (!requestId) return;
+    if (!requestId || !preview) return;
     setSending(true);
     try {
       const result = await sendStandOpenedNotice({
-        festivalId: opening.festivalId,
+        receipt: opening.receipt,
         requestId,
-        stands: opening.stands.map((stand) => ({
-          id: stand.id,
-          triggers: stand.triggers,
-        })),
         audience,
         channels,
+        acknowledgedCampaignIds: preview.recent.map((send) => send.campaignId),
       });
       if (!result.success) {
         toast.error(result.message);
+        // Another reminder went out since the preview: show it, and let the
+        // admin confirm again (nothing was written, so the id stays).
+        const recent = result.recent;
+        if (recent && mounted.current) {
+          setPreview((current) => (current ? { ...current, recent } : current));
+        }
         return;
       }
       if (result.alreadySent) {
@@ -172,11 +186,11 @@ export function StandOpenedNoticePanel({
           },
         );
       }
-      onDone();
+      if (mounted.current) onDone();
     } catch (error) {
       toast.error(actionErrorMessage(error, SEND_ERROR));
     } finally {
-      setSending(false);
+      if (mounted.current) setSending(false);
     }
   }
 
@@ -403,7 +417,7 @@ export function StandOpenedNoticeDialog({
         {opening ? (
           <StandOpenedNoticePanel
             // A new save starts unticked.
-            key={opening.stands.map((stand) => stand.id).join(",")}
+            key={opening.receipt}
             opening={opening}
             onDone={onClose}
             className={

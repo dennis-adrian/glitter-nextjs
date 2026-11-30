@@ -4,9 +4,9 @@ import { deriveEffectiveStandStatus } from "@/app/lib/stands/effective-status";
 
 describe("deriveEffectiveStandStatus", () => {
   it("keeps non-held statuses unchanged", () => {
-    expect(
-      deriveEffectiveStandStatus("confirmed", 1, new Set([1])),
-    ).toBe("confirmed");
+    expect(deriveEffectiveStandStatus("confirmed", 1, new Set([1]))).toBe(
+      "confirmed",
+    );
   });
 
   it("reports held when an active hold exists", () => {

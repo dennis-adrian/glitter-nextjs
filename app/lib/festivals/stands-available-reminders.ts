@@ -218,6 +218,12 @@ export type CreateReminderResult =
   | { kind: "no_recipients" }
   /** Stand-opened only: none of its stands is available any more. */
   | { kind: "none_available" }
+  /**
+   * Stand-opened only: a reminder for one of its categories went out in the
+   * repeat window that the admin's dialog did not show. Nothing is written;
+   * the admin sees it and confirms again.
+   */
+  | { kind: "recent_send"; recent: RecentStandsAvailableSend[] }
   /** The same request id sent before (a double submit). */
   | { kind: "duplicate"; campaignId: number | null };
 
@@ -253,12 +259,15 @@ export async function createStandOpenedReminder(
     standIds: readonly number[];
     /** What the save did, as the history shows it. */
     triggerDetail: string;
+    /** The recent sends the admin's dialog showed when they confirmed. */
+    acknowledgedCampaignIds: readonly number[];
   },
 ): Promise<CreateReminderResult> {
   return writeReminder(input, {
     trigger: "stand_opened",
     standIds: [...new Set(input.standIds)].sort((a, b) => a - b),
     triggerDetail: input.triggerDetail,
+    acknowledgedCampaignIds: input.acknowledgedCampaignIds,
   });
 }
 
@@ -268,6 +277,7 @@ type ReminderVariant =
       trigger: "stand_opened";
       standIds: readonly number[];
       triggerDetail: string;
+      acknowledgedCampaignIds: readonly number[];
     };
 
 async function writeReminder(
@@ -285,6 +295,15 @@ async function writeReminder(
     await tx.execute(
       sql`SELECT pg_advisory_xact_lock(${REMINDER_LOCK_NAMESPACE}, ${input.festivalId}::int)`,
     );
+    // First: a confirm that already went through says so, whatever has
+    // changed since (the festival, its stands).
+    const idempotencyKey = `${opened ? "stand-opened" : "stands-available"}:${input.requestId}`;
+    const [previous] = await tx
+      .select({ id: notificationCampaigns.id })
+      .from(notificationCampaigns)
+      .where(eq(notificationCampaigns.idempotencyKey, idempotencyKey));
+    if (previous) return { kind: "duplicate", campaignId: previous.id };
+
     const [festival] = await tx
       .select({
         id: festivals.id,
@@ -300,19 +319,27 @@ async function writeReminder(
       return { kind: "not_open" };
     }
 
-    const idempotencyKey = `${opened ? "stand-opened" : "stands-available"}:${input.requestId}`;
-    const [previous] = await tx
-      .select({ id: notificationCampaigns.id })
-      .from(notificationCampaigns)
-      .where(eq(notificationCampaigns.idempotencyKey, idempotencyKey));
-    if (previous) return { kind: "duplicate", campaignId: previous.id };
-
     // How many of the opened stands each category still has, read now.
     const openedByCategory = scope
       ? await availableStandsByCategory(tx, festival.id, scope.standIds)
       : null;
     if (openedByCategory && openedByCategory.size === 0) {
       return { kind: "none_available" };
+    }
+
+    // The repeat warning again, under the lock: a send since the dialog's
+    // preview (another admin's save, a manual reminder) is shown first.
+    if (variant.trigger === "stand_opened" && openedByCategory) {
+      const recent = await recentStandsAvailableSends(
+        festival.id,
+        [...openedByCategory.keys()],
+        STANDS_AVAILABLE_REPEAT_WINDOW_MS,
+        tx,
+      );
+      const seen = new Set(variant.acknowledgedCampaignIds);
+      if (recent.some((send) => !seen.has(send.campaignId))) {
+        return { kind: "recent_send", recent };
+      }
     }
 
     const recipients = await audienceRecipients(
@@ -554,15 +581,17 @@ export type RecentStandsAvailableSend = {
  * Reminders of either trigger sent for the festival within the last
  * `windowMs` (by the database's clock, which wrote `created_at`) that told
  * any of `categories`, newest first. A reminder from before categories were
- * recorded told every category.
+ * recorded has none: which it told is unknown, so it counts as overlapping
+ * every category. `executor` lets a send run it under its own lock.
  */
 export async function recentStandsAvailableSends(
   festivalId: number,
   categories: readonly StandsAvailableCategory[],
   windowMs: number = STANDS_AVAILABLE_REPEAT_WINDOW_MS,
+  executor: NotifyTx | typeof db = db,
 ): Promise<RecentStandsAvailableSend[]> {
   if (categories.length === 0) return [];
-  const { rows } = await db.execute<{
+  const { rows } = await executor.execute<{
     campaign_id: number;
     trigger: StandsAvailableTrigger;
     created_at: Date | string;

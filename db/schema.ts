@@ -7833,7 +7833,8 @@ export const festivalStandsAvailableReminders = pgTable(
     trigger: standsAvailableTriggerEnum("trigger").default("manual").notNull(),
     /**
      * The categories it told (`illustration`, …). Null on reminders sent
-     * before this was recorded: those told every category.
+     * before this was recorded: which categories they told is unknown, so
+     * the repeat warning treats them as overlapping every category.
      */
     categories: text("categories").array(),
     /**
