@@ -3,13 +3,25 @@
 import ProductsCardGrid from "@/app/components/organisms/products/products-card-grid";
 import ProductsTable from "@/app/components/organisms/products/products-table";
 import TableSkeleton from "@/app/components/users/skeletons/table";
-import { BaseProductWithImages } from "@/app/lib/products/definitions";
+import type {
+  CollectionOption,
+  ProductListInitialFilters,
+  ProductListRow,
+  SheetCategoryOption,
+} from "@/app/lib/products/bulk-edit";
 import type { StoreCategoryScope } from "@/app/lib/store/category";
 import { useMediaQuery } from "@/app/hooks/use-media-query";
 import { Suspense, use } from "react";
 
+export type ProductsListData = {
+  products: ProductListRow[];
+  categories: SheetCategoryOption[];
+  collections: CollectionOption[];
+  initialFilters: ProductListInitialFilters;
+};
+
 type ResponsiveProductsViewProps = {
-  productsPromise: Promise<BaseProductWithImages[]>;
+  dataPromise: Promise<ProductsListData>;
   categoryScope: StoreCategoryScope;
 };
 
@@ -25,21 +37,21 @@ const cardGridFallback = (
 );
 
 function ProductsContent({
-  productsPromise,
+  dataPromise,
   categoryScope,
   isDesktop,
 }: ResponsiveProductsViewProps & { isDesktop: boolean }) {
-  const products = use(productsPromise);
+  const data = use(dataPromise);
 
   return isDesktop ? (
-    <ProductsTable products={products} />
+    <ProductsTable {...data} categoryScope={categoryScope} />
   ) : (
-    <ProductsCardGrid products={products} categoryScope={categoryScope} />
+    <ProductsCardGrid {...data} categoryScope={categoryScope} />
   );
 }
 
 export default function ResponsiveProductsView({
-  productsPromise,
+  dataPromise,
   categoryScope,
 }: ResponsiveProductsViewProps) {
   const isDesktop = useMediaQuery("(min-width: 768px)");
@@ -47,7 +59,7 @@ export default function ResponsiveProductsView({
   return (
     <Suspense fallback={isDesktop ? <TableSkeleton /> : cardGridFallback}>
       <ProductsContent
-        productsPromise={productsPromise}
+        dataPromise={dataPromise}
         categoryScope={categoryScope}
         isDesktop={isDesktop}
       />
