@@ -1492,9 +1492,7 @@ describeDatabase("bundle checkout", () => {
         0,
       ),
     ).toBe(Math.round(returnRecord.refundAmount * 100));
-    expect((await orderSnapshot(result.orderId)).order.totalAmount).toBe(
-      58.33,
-    );
+    expect((await orderSnapshot(result.orderId)).order.totalAmount).toBe(58.33);
     expect(await stockOf(fixture)).toMatchObject({ medium: 5, stickers: 9 });
   });
 

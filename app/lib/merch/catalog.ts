@@ -15,7 +15,8 @@ export function merchPrice(product: BaseProductWithImages) {
     : getProductPriceAtPurchase(product);
 }
 
-const normalize = (value: string) =>
+/** Lowercase and accent-free, so "plancha" finds "Plánchas". */
+export const normalizeSearchText = (value: string) =>
   value
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -41,7 +42,7 @@ export function filterMerchCatalog(
       item.slug === filters.collection ||
       String(item.id) === filters.collection,
   );
-  const query = normalize(filters.query.trim());
+  const query = normalizeSearchText(filters.query.trim());
   return products
     .filter(
       (product) =>
@@ -49,7 +50,7 @@ export function filterMerchCatalog(
         product.storeCategory === "merch" &&
         (!filters.collection ||
           !!collection?.productIds.includes(product.id)) &&
-        (!query || normalize(product.name).includes(query)) &&
+        (!query || normalizeSearchText(product.name).includes(query)) &&
         (!filters.available ||
           (product.isPurchasable && getProductEffectiveStock(product) > 0)),
     )

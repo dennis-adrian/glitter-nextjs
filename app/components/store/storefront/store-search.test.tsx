@@ -1,112 +1,148 @@
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import type { StoreSearchProduct } from "@/app/lib/merch/store-search";
 
 const state = vi.hoisted(() => ({
   pathname: "/merch",
   search: "",
   push: vi.fn(),
-  replace: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
   usePathname: () => state.pathname,
   useSearchParams: () => new URLSearchParams(state.search),
-  useRouter: () => ({ push: state.push, replace: state.replace }),
+  useRouter: () => ({ push: state.push }),
 }));
 
 import StoreSearch from "./store-search";
 
+const product = (id: number, name: string): StoreSearchProduct => ({
+  id,
+  name,
+  slug: `p-${id}`,
+  imageUrl: null,
+  price: 100,
+  discount: 0,
+  discountUnit: "percentage",
+  variantPrices: [],
+  rentalPrice: null,
+});
+const products = [
+  product(1, "Totebag Gatos"),
+  product(2, "Tote clásica"),
+  product(3, "Pin Estrellita"),
+  ...Array.from({ length: 8 }, (_, n) => product(10 + n, `Sticker ${n + 1}`)),
+];
+
 beforeEach(() => {
-  vi.useFakeTimers();
   state.pathname = "/merch";
   state.search = "";
   state.push.mockClear();
-  state.replace.mockClear();
 });
-afterEach(() => {
-  cleanup();
-  vi.useRealTimers();
-});
+afterEach(cleanup);
 
 const field = () =>
   screen.getByRole("searchbox", { name: "Buscar en la tiendita" });
-const type = (text: string) =>
+const type = (text: string) => {
+  fireEvent.focus(field());
   fireEvent.change(field(), { target: { value: text } });
-const wait = (ms = 300) => act(() => vi.advanceTimersByTime(ms));
+};
+const panel = () =>
+  screen.queryByRole("region", { name: "Resultados de la búsqueda" });
+const resultLinks = () =>
+  [...(panel()?.querySelectorAll("a") ?? [])].map((link) => [
+    link.textContent,
+    link.getAttribute("href"),
+  ]);
 
-it("searches as the person types, with nothing to press", () => {
-  render(<StoreSearch />);
+it("shows matching products under the field as the person types, with nothing to press", () => {
+  render(<StoreSearch products={products} />);
   expect(screen.queryByRole("button")).toBeNull();
+  expect(panel()).toBeNull();
 
-  type("t");
-  type("to");
   type("tote");
-  // Not once per letter: only when the typing pauses.
-  expect(state.replace).not.toHaveBeenCalled();
-  wait();
-  expect(state.replace).toHaveBeenCalledTimes(1);
-  expect(state.replace).toHaveBeenCalledWith("/merch?q=tote#catalogo", {
-    scroll: false,
-  });
+  expect(resultLinks()).toEqual([
+    ["Totebag GatosBs100", "/store/products/p-1"],
+    ["Tote clásicaBs100", "/store/products/p-2"],
+    ["Ver los 2 resultados", "/merch?q=tote#catalogo"],
+  ]);
+  // Typing alone takes nobody anywhere.
   expect(state.push).not.toHaveBeenCalled();
 });
 
-it("keeps the catalog's other choices and drops the search when cleared", () => {
-  state.search = "sort=price-asc&available=1&q=tote";
-  render(<StoreSearch />);
-  expect((field() as HTMLInputElement).value).toBe("tote");
-
-  type("");
-  wait();
-  expect(state.replace).toHaveBeenCalledWith(
-    "/merch?sort=price-asc&available=1#catalogo",
-    { scroll: false },
-  );
+it("shows a few results and says how many there are in all", () => {
+  render(<StoreSearch products={products} />);
+  type("sticker");
+  const links = resultLinks();
+  expect(links).toHaveLength(7);
+  expect(links.at(-1)).toEqual([
+    "Ver los 8 resultados",
+    "/merch?q=sticker#catalogo",
+  ]);
 });
 
-it("takes the person to the catalog from another store page", () => {
-  state.pathname = "/merch/category/totebags";
-  render(<StoreSearch />);
+it("says so when nothing matches, and closes without a search", () => {
+  render(<StoreSearch products={products} />);
+  type("zzz");
+  expect(panel()?.textContent).toBe("No encontramos productos para «zzz».");
 
-  type("pin");
-  wait();
-  expect(state.push).toHaveBeenCalledWith("/merch?q=pin#catalogo");
-  expect(state.replace).not.toHaveBeenCalled();
+  type("  ");
+  expect(panel()).toBeNull();
 });
 
-it("does not leave the page for an empty search", () => {
-  state.pathname = "/merch/category/totebags";
-  render(<StoreSearch />);
-
-  type("   ");
-  wait();
-  expect(state.push).not.toHaveBeenCalled();
-});
-
-it("searches at once on Enter and tells the header it can close", () => {
+it("goes to the full list on Enter, keeping the catalog's other choices", () => {
+  state.search = "sort=price-asc&collection=festicker";
   const onSearch = vi.fn();
-  render(<StoreSearch onSearch={onSearch} />);
+  render(<StoreSearch products={products} onSearch={onSearch} />);
 
   type("tote");
   fireEvent.submit(field().closest("form")!);
-  expect(state.replace).toHaveBeenCalledTimes(1);
+  expect(state.push).toHaveBeenCalledWith(
+    "/merch?sort=price-asc&q=tote#catalogo",
+    { scroll: false },
+  );
   expect(onSearch).toHaveBeenCalledTimes(1);
-  // The pending search does not fire a second time.
-  wait();
-  expect(state.replace).toHaveBeenCalledTimes(1);
+  expect(panel()).toBeNull();
+});
+
+it("searches the whole catalog from another store page", () => {
+  state.pathname = "/merch/category/totebags";
+  state.search = "sale=1";
+  render(<StoreSearch products={products} />);
+
+  type("pin");
+  expect(resultLinks().at(-1)).toEqual([
+    "Ver el resultado en la tienda",
+    "/merch?q=pin#catalogo",
+  ]);
+
+  // An empty search is no reason to leave the page.
+  type("");
+  fireEvent.submit(field().closest("form")!);
+  expect(state.push).not.toHaveBeenCalled();
+});
+
+it("closes on Escape and when a result is chosen", () => {
+  const onSearch = vi.fn();
+  render(<StoreSearch products={products} onSearch={onSearch} />);
+
+  type("tote");
+  fireEvent.keyDown(field(), { key: "Escape" });
+  expect(panel()).toBeNull();
+  expect((field() as HTMLInputElement).value).toBe("tote");
+
+  type("tote");
+  fireEvent.click(screen.getByRole("link", { name: /Totebag Gatos/ }));
+  expect(panel()).toBeNull();
+  expect(onSearch).toHaveBeenCalledTimes(1);
 });
 
 it("follows the URL when the search is cleared from outside the field", () => {
   state.search = "q=tote";
-  const { rerender } = render(<StoreSearch />);
+  const { rerender } = render(<StoreSearch products={products} />);
   expect((field() as HTMLInputElement).value).toBe("tote");
 
   state.search = "";
-  rerender(<StoreSearch />);
+  rerender(<StoreSearch products={products} />);
   expect((field() as HTMLInputElement).value).toBe("");
 });

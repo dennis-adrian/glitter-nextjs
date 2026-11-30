@@ -3,6 +3,9 @@ import { CartProvider } from "@/app/components/providers/cart-provider";
 import StoreSubheader from "@/app/components/organisms/store/store-subheader";
 import StoreCategoryBar from "@/app/components/store/storefront/store-category-bar";
 import { fetchCartItemCount } from "@/app/lib/cart/actions";
+import { toStoreSearchProduct } from "@/app/lib/merch/store-search";
+import { fetchProducts } from "@/app/lib/products/queries";
+import { resolveSectionClosure } from "@/app/lib/store_settings/closure";
 import { getCurrentUserProfile } from "@/app/lib/users/helpers";
 
 export default async function StoreLayoutShell({
@@ -14,14 +17,26 @@ export default async function StoreLayoutShell({
   // shell only provides shared chrome (cart + subheader) so visitors can still
   // reach an open section when another one is closed.
   // Side by side: the count resolves the caller itself and is 0 signed out.
-  const [user, initialItemCount] = await Promise.all([
+  const [user, initialItemCount, merchClosure] = await Promise.all([
     getCurrentUserProfile(),
     fetchCartItemCount(),
+    resolveSectionClosure("merch"),
   ]);
+  // The search looks through the merch catalog in the browser. A closed
+  // Tiendita has nothing to offer, so it gets nothing to find.
+  const searchProducts = merchClosure.closed
+    ? []
+    : (
+        await fetchProducts("default", {
+          visibleOnly: true,
+          storeCategory: "merch",
+        })
+      ).map(toStoreSearchProduct);
 
   return (
     <CartProvider initialItemCount={initialItemCount} isAuthenticated={!!user}>
       <StoreSubheader
+        searchProducts={searchProducts}
         categoryBar={
           // Each bar shows only on its own section's pages.
           <>

@@ -4,6 +4,7 @@ import { useCartContext } from "@/app/components/providers/cart-provider";
 import { ScreenAction } from "@/app/components/navbar/screen-bar";
 import { Button } from "@/app/components/ui/button";
 import StoreSearch from "@/app/components/store/storefront/store-search";
+import type { StoreSearchProduct } from "@/app/lib/merch/store-search";
 import { SearchIcon, ShoppingCartIcon } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
@@ -42,7 +43,10 @@ function CartButton({
 
 export default function StoreSubheader({
   categoryBar,
+  searchProducts,
 }: {
+  /** The merch catalog, for the search to look through in the browser. */
+  searchProducts: StoreSearchProduct[];
   /**
    * The section's category bar. It sits inside this sticky block so the two
    * stay together at the top while the page scrolls.
@@ -93,7 +97,10 @@ export default function StoreSubheader({
 
             {showSearch && (
               <Suspense fallback={null}>
-                <StoreSearch className="hidden w-72 shrink-0 md:flex lg:w-96" />
+                <StoreSearch
+                  products={searchProducts}
+                  className="hidden w-72 shrink-0 md:block lg:w-96"
+                />
               </Suspense>
             )}
 
@@ -120,7 +127,11 @@ export default function StoreSubheader({
               className="container px-3 pb-3 md:hidden"
             >
               <Suspense fallback={null}>
-                <StoreSearch autoFocus onSearch={() => setSearchOpen(false)} />
+                <StoreSearch
+                  products={searchProducts}
+                  autoFocus
+                  onSearch={() => setSearchOpen(false)}
+                />
               </Suspense>
             </div>
           )}
