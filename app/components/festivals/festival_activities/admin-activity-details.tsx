@@ -95,6 +95,7 @@ export default function ActivityDetails({ activity }: ActivityDetailsProps) {
             <AddActivityParticipantDialog
               activityId={activity.id}
               variants={addTargets}
+              exactCategory={activity.type === "best_stand"}
             />
           )}
           <Button asChild variant="outline" size="sm">

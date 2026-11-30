@@ -740,6 +740,7 @@ export async function reviewActivityParticipantProof(
 
   try {
     let proofWasReviewed = false;
+    let participationWasRemoved = false;
     let shouldPromoteFromWaitlist = false;
 
     await db.transaction(async (tx) => {
@@ -753,7 +754,12 @@ export async function reviewActivityParticipantProof(
       // Participation first, then the proof: the order every proof writer
       // takes (see lockParticipation), so a removal here and a concurrent
       // proof save cannot deadlock. The status is read again under it.
-      await lockParticipation(tx, proof.participationId);
+      // A participant removed meanwhile is not reviewed again: no second
+      // removal, email or waitlist invitation.
+      if ((await lockParticipation(tx, proof.participationId)) !== "active") {
+        participationWasRemoved = true;
+        return;
+      }
       const [current] = await tx
         .select({ proofStatus: festivalActivityParticipantProofs.proofStatus })
         .from(festivalActivityParticipantProofs)
@@ -783,6 +789,9 @@ export async function reviewActivityParticipantProof(
       }
     });
 
+    if (participationWasRemoved) {
+      return { success: false, message: "El participante ya fue removido" };
+    }
     if (!proofWasReviewed) {
       return {
         success: false,

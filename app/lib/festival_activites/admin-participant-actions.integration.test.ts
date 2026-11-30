@@ -379,6 +379,59 @@ describeDatabase("staff tools for activity participants", () => {
     expect(unverified.success).toBe(false);
   });
 
+  it("puts nobody in a best stand variant without a category", async () => {
+    const { activityId, participant } = fixture;
+    await integrationDb!
+      .update(festivalActivities)
+      .set({ type: "best_stand" })
+      .where(eq(festivalActivities.id, activityId));
+    const [open] = await integrationDb!
+      .insert(festivalActivityDetails)
+      .values({ activityId, category: null })
+      .returning({ id: festivalActivityDetails.id });
+
+    const result = await actions.adminEnrollActivityParticipant(
+      open.id,
+      participant.id,
+    );
+    expect(result.success).toBe(false);
+    expect(result.message).toMatch(/categoría/);
+    expect(await participations(participant.id)).toHaveLength(0);
+  });
+
+  it("does not review a proof again once its participant was removed", async () => {
+    const { variant, participant } = fixture;
+    const [participation] = await integrationDb!
+      .insert(festivalActivityParticipants)
+      .values({
+        detailsId: variant,
+        userId: participant.id,
+        removedAt: new Date(),
+        removalReason: "Fuera de bases",
+      })
+      .returning();
+    const [proof] = await integrationDb!
+      .insert(festivalActivityParticipantProofs)
+      .values({ participationId: participation.id, promoDescription: "10%" })
+      .returning();
+    const { reviewActivityParticipantProof } =
+      await import("@/app/lib/festival_activites/admin-actions");
+
+    const result = await reviewActivityParticipantProof(
+      proof.id,
+      "rejected_removed",
+      "Otra vez",
+    );
+
+    expect(result.success).toBe(false);
+    expect(sendEmail).not.toHaveBeenCalled();
+    const [after] = await integrationDb!
+      .select()
+      .from(festivalActivityParticipants)
+      .where(eq(festivalActivityParticipants.id, participation.id));
+    expect(after.removalReason).toBe("Fuera de bases");
+  });
+
   it("refuses to enrol into a draft activity", async () => {
     const { activityId, variant, participant } = fixture;
     await integrationDb!
@@ -536,6 +589,43 @@ describeDatabase("staff tools for activity participants", () => {
       .where(eq(festivalActivityParticipantProofs.imageUrl, freshUrl));
     expect(freshRows).toHaveLength(0);
 
+    const rows = await integrationDb!
+      .select()
+      .from(festivalActivityParticipantProofs)
+      .where(eq(festivalActivityParticipantProofs.imageUrl, imageUrl));
+    expect(rows).toHaveLength(1);
+  });
+
+  it("treats a retried batch it already saved as saved, silently", async () => {
+    const { variant, participant, admin } = fixture;
+    const [participation] = await integrationDb!
+      .insert(festivalActivityParticipants)
+      .values({ detailsId: variant, userId: participant.id })
+      .returning();
+    const imageUrl = `https://utfs.io/f/retried-${Date.now()}.png`;
+    const batch = [
+      {
+        imageUrl,
+        receipt: signUploadReceipt(
+          "festivalActivityParticipantProof",
+          admin.clerkId,
+          imageUrl,
+        ),
+      },
+    ];
+
+    expect(
+      (await actions.adminAddParticipantImageProofs(participation.id, batch))
+        .success,
+    ).toBe(true);
+    // The first answer was lost and staff retry the same batch.
+    const retry = await actions.adminAddParticipantImageProofs(
+      participation.id,
+      batch,
+      { notifyParticipant: true },
+    );
+    expect(retry.success).toBe(true);
+    expect(sendEmail).not.toHaveBeenCalled();
     const rows = await integrationDb!
       .select()
       .from(festivalActivityParticipantProofs)

@@ -287,6 +287,7 @@ export async function adminEnrollActivityParticipant(
       const [settings] = await tx
         .select({
           waitlistWindowMinutes: festivalActivities.waitlistWindowMinutes,
+          type: festivalActivities.type,
         })
         .from(festivalActivities)
         .where(eq(festivalActivities.id, activity.id));
@@ -312,7 +313,13 @@ export async function adminEnrollActivityParticipant(
           message: "El perfil del participante debe estar verificado",
         };
       }
-      if (variant.category !== null && variant.category !== current.category) {
+      // Best stand variants are one per category, as its own enrolment picks
+      // them: one with no category takes nobody.
+      const exactCategory = settings?.type === "best_stand";
+      if (
+        (variant.category !== null || exactCategory) &&
+        variant.category !== current.category
+      ) {
         return {
           success: false,
           message:
@@ -333,7 +340,7 @@ export async function adminEnrollActivityParticipant(
         };
       }
 
-      if (activity.type === "best_stand") {
+      if (settings?.type === "best_stand") {
         const standError = await checkBestStandEligibility(
           tx,
           activity.festivalId,
@@ -384,6 +391,8 @@ export async function adminEnrollActivityParticipant(
             .for("update");
 
           if (!invitation) {
+            // Locked, so the position cannot change while it decides; with
+            // no entry, every eligible waiter counts as ahead.
             const [ownEntry] = await tx
               .select({ position: festivalActivityWaitlist.position })
               .from(festivalActivityWaitlist)
@@ -392,7 +401,8 @@ export async function adminEnrollActivityParticipant(
                   eq(festivalActivityWaitlist.activityId, activity.id),
                   eq(festivalActivityWaitlist.userId, profile.id),
                 ),
-              );
+              )
+              .for("update");
             const [{ aheadCount }] = await tx
               .select({ aheadCount: count() })
               .from(festivalActivityWaitlist)
@@ -671,6 +681,32 @@ type LoadedParticipation =
       >["activityDetail"]["festivalActivity"];
     };
 
+/** A write refused under its locks; the message is shown to staff as is. */
+class ActionRefusedError extends Error {}
+
+/**
+ * The activity's proof type as it is now, read inside the write: staff may
+ * have changed what the activity accepts since it was read above.
+ */
+async function assertProofTypeAccepts(
+  tx: Tx,
+  activityId: number,
+  kind: "text" | "image",
+) {
+  const [row] = await tx
+    .select({ proofType: festivalActivities.proofType })
+    .from(festivalActivities)
+    .where(eq(festivalActivities.id, activityId));
+  const proofType = row?.proofType ?? null;
+  if (proofType !== kind && proofType !== "both") {
+    throw new ActionRefusedError(
+      kind === "text"
+        ? "Esta actividad no admite prueba por texto"
+        : "Esta actividad no admite prueba por imagen",
+    );
+  }
+}
+
 /** The participation was removed (or deleted) while staff edited it. */
 class ParticipationChangedError extends Error {
   constructor() {
@@ -773,6 +809,7 @@ export async function adminSaveParticipantTextProof(
       if ((await lockParticipation(tx, participationId)) !== "active") {
         throw new ParticipationChangedError();
       }
+      await assertProofTypeAccepts(tx, activity.id, "text");
       // Text proofs are the participation's proof rows without an image.
       const [found] = await tx
         .select({ id: festivalActivityParticipantProofs.id })
@@ -817,7 +854,10 @@ export async function adminSaveParticipantTextProof(
     });
     return withEmailOutcome(result, sent);
   } catch (error) {
-    if (error instanceof ParticipationChangedError) {
+    if (
+      error instanceof ParticipationChangedError ||
+      error instanceof ActionRefusedError
+    ) {
       return { success: false, message: error.message };
     }
     console.error("Error saving a text proof as staff", error);
@@ -891,12 +931,27 @@ export async function adminAddParticipantImageProofs(
       // URL locks, shared with every proof image writer and deleter, keep a
       // replayed receipt from sharing a file another proof shows or bringing
       // back one already queued for deletion.
+      await assertProofTypeAccepts(tx, activity.id, "image");
       await lockProofImageUrls(tx, urls);
-      if (
-        (await isProofImageInUse(tx, urls)) ||
-        (await isProofImageQueuedForDeletion(tx, urls))
-      ) {
+      if (await isProofImageQueuedForDeletion(tx, urls)) {
         return { reused: true as const };
+      }
+      const attached = await tx
+        .select({
+          participationId: festivalActivityParticipantProofs.participationId,
+          imageUrl: festivalActivityParticipantProofs.imageUrl,
+        })
+        .from(festivalActivityParticipantProofs)
+        .where(inArray(festivalActivityParticipantProofs.imageUrl, urls));
+      if (attached.length > 0) {
+        // A retry of this very batch whose first answer was lost: it is
+        // saved already, so nothing is written and nobody is emailed again.
+        const alreadySaved =
+          attached.every((row) => row.participationId === participationId) &&
+          new Set(attached.map((row) => row.imageUrl)).size === urls.length;
+        return alreadySaved
+          ? { alreadySaved: true as const }
+          : { reused: true as const };
       }
 
       const [hadImage] = await tx
@@ -922,6 +977,10 @@ export async function adminAddParticipantImageProofs(
       );
       return { reused: false as const, hadImage: hadImage != null };
     });
+    if ("alreadySaved" in outcome) {
+      revalidateActivityScreens(activity.festivalId, activity.id);
+      return { success: true, message: "Las imágenes ya estaban guardadas" };
+    }
     if (outcome.reused) {
       return {
         success: false,
@@ -945,7 +1004,10 @@ export async function adminAddParticipantImageProofs(
     });
     return withEmailOutcome(result, sent);
   } catch (error) {
-    if (error instanceof ParticipationChangedError) {
+    if (
+      error instanceof ParticipationChangedError ||
+      error instanceof ActionRefusedError
+    ) {
       return { success: false, message: error.message };
     }
     console.error("Error adding image proofs as staff", error);
@@ -1023,7 +1085,10 @@ export async function adminDeleteParticipantImageProof(
     revalidateActivityScreens(activity.festivalId, activity.id);
     return { success: true, message: "Imagen eliminada" };
   } catch (error) {
-    if (error instanceof ParticipationChangedError) {
+    if (
+      error instanceof ParticipationChangedError ||
+      error instanceof ActionRefusedError
+    ) {
       return { success: false, message: error.message };
     }
     console.error("Error deleting an image proof as staff", error);

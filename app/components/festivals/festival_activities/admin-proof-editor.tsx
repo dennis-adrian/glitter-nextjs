@@ -79,7 +79,12 @@ export default function AdminProofEditor({
     busyRef.current = Math.max(0, busyRef.current + (busy ? 1 : -1));
     setBusyCount(busyRef.current);
   };
-  const isDesktop = useMediaQuery("(min-width: 768px)");
+  const isDesktopNow = useMediaQuery("(min-width: 768px)");
+  // Drawer or dialog is chosen when the editor opens and kept for the visit:
+  // switching mid-visit (a rotated phone, a resized window) would remount
+  // the content and lose a draft or an upload waiting to be retried.
+  const [visitIsDesktop, setVisitIsDesktop] = useState<boolean | null>(null);
+  const isDesktop = open ? (visitIsDesktop ?? isDesktopNow) : isDesktopNow;
 
   if (!proofType) return null;
   const allowsText = proofType === "text" || proofType === "both";
@@ -97,10 +102,13 @@ export default function AdminProofEditor({
       onOpenChange={(next) => {
         if (!next && busyCount > 0) return;
         setOpen(next);
+        setVisitIsDesktop(next ? isDesktopNow : null);
         // Each visit decides afresh whether the participant hears about it.
         if (!next) setNotifyParticipant(false);
       }}
       isDesktop={isDesktop}
+      // A swipe must not close the drawer mid-save either.
+      dismissible={busyCount === 0}
     >
       <DrawerDialogTrigger isDesktop={isDesktop}>
         <Button variant="outline" size="sm" wrap className="px-2 text-xs">
@@ -146,8 +154,9 @@ export default function AdminProofEditor({
                 Avisar al participante por correo
               </Label>
               <p className="text-xs text-muted-foreground">
-                Le enviamos lo que guardes. Se envía un correo por cada guardado
-                o carga de imágenes.
+                Un correo por cada guardado o carga de imágenes. Al guardar el
+                texto incluye la promoción guardada; al subir imágenes dice
+                cuántas se agregaron y enlaza a la actividad, sin adjuntarlas.
               </p>
             </div>
           </div>
@@ -163,6 +172,7 @@ export default function AdminProofEditor({
                 // for it to finish.
                 if (busyRef.current > 1) return;
                 setOpen(false);
+                setVisitIsDesktop(null);
                 setNotifyParticipant(false);
               }}
             />

@@ -84,11 +84,17 @@ function variantFullReason(
     : null;
 }
 
+/**
+ * `exactCategory` for best stand, whose variants are one per category: a
+ * variant with no category takes nobody there, as the server decides.
+ */
 function variantAccepts(
   variant: AddParticipantVariant,
   candidate: ActivityEnrollmentCandidate,
+  exactCategory: boolean,
 ) {
-  return variant.category === null || variant.category === candidate.category;
+  if (variant.category === null) return !exactCategory;
+  return variant.category === candidate.category;
 }
 
 /**
@@ -100,9 +106,12 @@ function variantAccepts(
 export default function AddActivityParticipantDialog({
   activityId,
   variants,
+  exactCategory = false,
 }: {
   activityId: number;
   variants: AddParticipantVariant[];
+  /** Best stand: only a variant of the person's own category takes them. */
+  exactCategory?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -124,9 +133,14 @@ export default function AddActivityParticipantDialog({
   const [checkedAt, setCheckedAt] = useState(0);
   useEffect(() => {
     if (!open || !target) return;
-    const timer = setInterval(() => setCheckedAt(Date.now()), 30_000);
+    const timer = setInterval(() => {
+      setCheckedAt(Date.now());
+      // An invitation that lapsed may have gone to the next waiter: reload
+      // the counts too rather than count its seat as free.
+      router.refresh();
+    }, 30_000);
     return () => clearInterval(timer);
-  }, [open, target]);
+  }, [open, target, router]);
 
   function reset() {
     searchRun.current += 1;
@@ -176,7 +190,9 @@ export default function AddActivityParticipantDialog({
     router.refresh();
     setTarget(candidate);
     // Preselect the only compatible variant, but only when it has room.
-    const compatible = variants.filter((v) => variantAccepts(v, candidate));
+    const compatible = variants.filter((v) =>
+      variantAccepts(v, candidate, exactCategory),
+    );
     setDetailId(
       compatible.length === 1 &&
         variantFullReason(compatible[0], candidate, now) == null
@@ -189,7 +205,7 @@ export default function AddActivityParticipantDialog({
   const canConfirm =
     target != null &&
     selectedVariant != null &&
-    variantAccepts(selectedVariant, target) &&
+    variantAccepts(selectedVariant, target, exactCategory) &&
     variantFullReason(selectedVariant, target, checkedAt) == null;
 
   function confirm() {
@@ -202,6 +218,9 @@ export default function AddActivityParticipantDialog({
         );
         if (!result.success) {
           toast.error(result.message);
+          // A refusal over seats means the counts on screen are stale (or a
+          // waiter was just invited): reload them so the picker shows why.
+          router.refresh();
           return;
         }
         if (result.emailFailed) toast.warning(result.message);
@@ -285,6 +304,7 @@ export default function AddActivityParticipantDialog({
                 variants={variants}
                 candidate={target}
                 selectedId={detailId}
+                exactCategory={exactCategory}
                 now={checkedAt}
                 disabled={pending}
                 onSelect={setDetailId}
@@ -351,6 +371,7 @@ function VariantPicker({
   variants,
   candidate,
   selectedId,
+  exactCategory,
   now,
   disabled,
   onSelect,
@@ -358,11 +379,12 @@ function VariantPicker({
   variants: AddParticipantVariant[];
   candidate: ActivityEnrollmentCandidate;
   selectedId: number | null;
+  exactCategory: boolean;
   now: number;
   disabled: boolean;
   onSelect: (id: number) => void;
 }) {
-  if (!variants.some((v) => variantAccepts(v, candidate))) {
+  if (!variants.some((v) => variantAccepts(v, candidate, exactCategory))) {
     return (
       <p className="text-sm text-destructive">
         Ninguna variante de esta actividad acepta la categoría{" "}
@@ -375,14 +397,16 @@ function VariantPicker({
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-1 text-sm font-medium">Variante</legend>
       {variants.map((variant) => {
-        const accepts = variantAccepts(variant, candidate);
+        const accepts = variantAccepts(variant, candidate, exactCategory);
         const fullReason = variantFullReason(variant, candidate, now);
         const full = fullReason != null;
         const seats = variant.participationLimit
           ? `${variant.activeCount}/${variant.participationLimit} inscritos`
           : `${variant.activeCount} inscritos`;
         const reason = !accepts
-          ? `Solo ${categoryLabel(variant.category!)}`
+          ? variant.category
+            ? `Solo ${categoryLabel(variant.category)}`
+            : "Sin categoría asignada"
           : fullReason;
         return (
           <label
