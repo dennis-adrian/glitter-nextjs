@@ -20,6 +20,7 @@ import { reviewActivityParticipantProof } from "@/app/lib/festival_activites/adm
 import { getMaterialConfig } from "@/app/lib/festival_activites/helpers";
 import { cn } from "@/app/lib/utils";
 import ProofImageModal from "./proof-image-modal";
+import AdminProofEditor from "./admin-proof-editor";
 import RejectProofModal from "./reject-proof-modal";
 import RemoveParticipantModal from "@/app/components/festivals/festival_activities/remove-participant-modal";
 import RestoreParticipantButton from "@/app/components/festivals/festival_activities/restore-participant-button";
@@ -337,6 +338,15 @@ function buildColumns(
                 />
               </>
             )}
+            {!isRemoved && (
+              <AdminProofEditor
+                participationId={row.original.id}
+                participantName={participantName}
+                proofType={proofType}
+                materialLabel={materialLabel}
+                proofs={row.original.proofs}
+              />
+            )}
             {!isRemoved && !proof && (
               <RemoveParticipantModal
                 participationId={row.original.id}
@@ -528,6 +538,19 @@ export default function ActivityProofsTable({
                       />
                     </>
                   )}
+                </div>
+              )}
+              {!isRemoved && proofType && (
+                <div className="pl-10">
+                  <AdminProofEditor
+                    participationId={participant.id}
+                    participantName={
+                      participant.user.displayName ?? "Participante"
+                    }
+                    proofType={proofType}
+                    materialLabel={materialLabel}
+                    proofs={participant.proofs}
+                  />
                 </div>
               )}
               {!isRemoved && !proof && (

@@ -1,7 +1,7 @@
 "use client";
 
 import type React from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   UploadIcon,
   XIcon,
@@ -28,6 +28,8 @@ type DropzoneProps = {
   maxSize?: number; // in bytes
   accept?: string[]; // e.g. ['image/*', 'application/pdf']
   onUploadComplete?: (files: DropzoneUploadedFile[]) => void;
+  /** Told when an upload starts and ends, e.g. to keep a dialog open. */
+  onUploadingChange?: (uploading: boolean) => void;
 };
 
 export type DropzoneUploadedFile = {
@@ -44,6 +46,7 @@ export function Dropzone({
   maxSize = 1024 * 1024 * 10, // 10MB
   accept = ["image/*", "application/pdf"],
   onUploadComplete,
+  onUploadingChange,
 }: DropzoneProps) {
   const [files, setFiles] = useState<File[]>([]);
   const [isDragging, setIsDragging] = useState(false);
@@ -110,6 +113,15 @@ export function Dropzone({
       },
     },
   );
+
+  // Ref, so a new callback each render does not report the same state again.
+  const onUploadingChangeRef = useRef(onUploadingChange);
+  useEffect(() => {
+    onUploadingChangeRef.current = onUploadingChange;
+  });
+  useEffect(() => {
+    onUploadingChangeRef.current?.(isUploading);
+  }, [isUploading]);
 
   const loadImageDimensions = useCallback((file: File) => {
     const img = new window.Image();
