@@ -134,9 +134,14 @@ describeDatabase("stand-opened notices", () => {
 
   beforeAll(async () => {
     process.env.POSTGRES_URL = testDatabaseUrl;
-    // Before any delivery module reads it: Resend and push are no-ops only in
-    // development, so this suite can never send, whatever the shell says.
+    // Before any delivery module reads them. Development makes Resend a
+    // no-op; push is not gated on it, so the VAPID keys go too (without
+    // them push is off). Delivery here is also email-only and `after` is
+    // mocked, so nothing could reach a device anyway.
     process.env.VERCEL_ENV = "development";
+    delete process.env.VAPID_PUBLIC_KEY;
+    delete process.env.VAPID_PRIVATE_KEY;
+    delete process.env.VAPID_SUBJECT;
     process.env.CLERK_SECRET_KEY ??= "integration-test";
     process.env.RESEND_API_KEY ??= "integration-test";
     process.env.UPLOADTHING_TOKEN ??= "integration-test";

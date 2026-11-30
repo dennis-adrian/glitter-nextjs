@@ -61,6 +61,15 @@ function Harness() {
       >
         editar otro
       </button>
+      <button
+        type="button"
+        onClick={() => {
+          setCurrent(stand(1, 1));
+          setOpen(true);
+        }}
+      >
+        editar el mismo
+      </button>
       <StandEditFormDialog
         stand={current}
         open={open}
@@ -114,6 +123,29 @@ describe("StandEditFormDialog", () => {
 
     // Reopened, for another stand: the edit form, not a stale offer.
     fireEvent.click(screen.getByRole("button", { name: "editar otro" }));
+    expect(await screen.findByText("Editar espacio")).toBeTruthy();
+    expect(screen.queryByText("Espacio guardado")).toBeNull();
+  });
+
+  it("offers nothing when the same stand is reopened after a late save", async () => {
+    let answer: (value: unknown) => void = () => {};
+    updateStand.mockImplementation(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(updateStand).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+
+    answer({
+      success: true,
+      message: "Espacio actualizado con éxito",
+      opening,
+    });
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+
+    // The same stand: only the closed session keeps the late offer out.
+    fireEvent.click(screen.getByRole("button", { name: "editar el mismo" }));
     expect(await screen.findByText("Editar espacio")).toBeTruthy();
     expect(screen.queryByText("Espacio guardado")).toBeNull();
   });
