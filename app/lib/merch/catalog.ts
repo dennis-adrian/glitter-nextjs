@@ -48,16 +48,41 @@ export function filterMerchCatalog(
         (!filters.available ||
           (product.isPurchasable && getProductEffectiveStock(product) > 0)),
     )
-    .sort((a, b) => {
-      if (filters.sort === "price-asc")
-        return merchPrice(a) - merchPrice(b) || a.id - b.id;
-      if (filters.sort === "price-desc")
-        return merchPrice(b) - merchPrice(a) || a.id - b.id;
-      if (filters.sort !== "newest" && a.isFeatured !== b.isFeatured)
+    .sort(storefrontSort(filters.sort));
+}
+
+/**
+ * The storefront's orders. "Destacados", the default, follows the admin's
+ * manual order first; products nobody has placed all sit at 0, so they keep
+ * falling back to featured first, then newest.
+ */
+export function storefrontSort(sort: string) {
+  return (a: BaseProductWithImages, b: BaseProductWithImages) => {
+    if (sort === "price-asc")
+      return merchPrice(a) - merchPrice(b) || a.id - b.id;
+    if (sort === "price-desc")
+      return merchPrice(b) - merchPrice(a) || a.id - b.id;
+    if (sort !== "newest") {
+      const manual = (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
+      if (manual) return manual;
+      if (a.isFeatured !== b.isFeatured)
         return Number(b.isFeatured) - Number(a.isFeatured);
-      return (
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() ||
-        b.id - a.id
-      );
-    });
+    }
+    return (
+      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() ||
+      b.id - a.id
+    );
+  };
+}
+
+export const STOREFRONT_SORT_LABELS: Record<string, string> = {
+  featured: "Destacados",
+  newest: "Más nuevos",
+  "price-asc": "Precio menor a mayor",
+  "price-desc": "Precio mayor a menor",
+};
+
+/** An unknown `sort` in a shared link reads as the default. */
+export function storefrontSortKey(value: string | null | undefined) {
+  return value && value in STOREFRONT_SORT_LABELS ? value : "featured";
 }
