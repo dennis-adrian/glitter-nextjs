@@ -325,6 +325,14 @@ export const SCREENS: Record<string, ScreenDef> = {
     title: "Editar producto",
     parent: "/dashboard/store/products",
   },
+  "/dashboard/store/categories/add": {
+    title: "Nueva categoría",
+    parent: "/dashboard/store/categories",
+  },
+  "/dashboard/store/categories/[id]/edit": {
+    title: "Editar categoría",
+    parent: "/dashboard/store/categories",
+  },
   "/dashboard/store/collections/add": {
     title: "Crear colección",
     parent: "/dashboard/store/collections",

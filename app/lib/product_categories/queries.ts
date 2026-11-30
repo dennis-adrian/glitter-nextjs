@@ -5,10 +5,7 @@ import { and, asc, count, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { productCategories, products } from "@/db/schema";
 import type { StoreCategory } from "@/app/lib/store/category";
-import type {
-  ProductCategory,
-  ProductCategoryWithCount,
-} from "./definitions";
+import type { ProductCategory, ProductCategoryWithCount } from "./definitions";
 
 const columns = {
   id: productCategories.id,

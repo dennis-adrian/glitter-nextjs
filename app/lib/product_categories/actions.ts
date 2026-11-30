@@ -159,7 +159,8 @@ export async function reorderProductCategories(
     if (stale)
       return {
         success: false,
-        message: "Las categorías cambiaron. Recargá la página y probá de nuevo.",
+        message:
+          "Las categorías cambiaron. Recargá la página y probá de nuevo.",
       };
     revalidateCategorySurfaces();
     return { success: true, message: "Orden guardado." };
