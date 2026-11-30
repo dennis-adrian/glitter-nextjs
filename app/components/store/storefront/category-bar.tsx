@@ -40,7 +40,7 @@ const linkClass =
  * The store's categories as one row of links. It scrolls sideways when they
  * do not fit, and starts with the current one in view.
  *
- * It lives in the section's layout and reads the current page from the path,
+ * It lives in the store's shared header and reads the current page from the path,
  * so moving between categories swaps the page under it without the bar
  * itself being replaced by a loading state.
  */

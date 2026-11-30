@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -16,12 +15,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/app/components/ui/select";
-import { UploadThingImageButton } from "@/app/components/uploads/uploadthing-image-button";
 import { actionErrorMessage } from "@/app/lib/errors/action-error";
 import { saveProductCategory } from "@/app/lib/product_categories/actions";
 import type { ProductCategoryWithCount } from "@/app/lib/product_categories/definitions";
 import { slugifyProductCategoryName } from "@/app/lib/product_categories/slug";
-import { isAllowedProgramArtworkUrl } from "@/app/lib/programs/artwork";
 import {
   STORE_CATEGORIES,
   STORE_CATEGORY_SCOPE_LABELS,
@@ -45,9 +42,7 @@ export default function ProductCategoryForm({
   const [storeCategory, setStoreCategory] = useState<StoreCategory>(
     category?.storeCategory ?? defaultStoreCategory,
   );
-  const [imageUrl, setImageUrl] = useState(category?.imageUrl ?? "");
   const [isVisible, setIsVisible] = useState(category?.isVisible ?? true);
-  const [uploading, setUploading] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
@@ -56,7 +51,7 @@ export default function ProductCategoryForm({
       className="max-w-2xl space-y-6"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (uploading || pending) return;
+        if (pending) return;
         setError("");
         setPending(true);
         try {
@@ -65,7 +60,8 @@ export default function ProductCategoryForm({
             name,
             slug,
             storeCategory,
-            imageUrl,
+            // No screen shows a category image today; keep whatever is stored.
+            imageUrl: category?.imageUrl ?? "",
             isVisible,
           });
           if (!result.success) {
@@ -147,42 +143,6 @@ export default function ProductCategoryForm({
           ) : null}
         </div>
 
-        <div className="space-y-3 text-sm">
-          <p className="font-medium">Imagen (opcional)</p>
-          <p className="text-xs text-muted-foreground">
-            Se muestra en la cuadrícula de categorías de la tienda. Mejor
-            cuadrada.
-          </p>
-          {imageUrl && isAllowedProgramArtworkUrl(imageUrl) ? (
-            <div className="relative size-32 overflow-hidden rounded-xl border">
-              <Image
-                src={imageUrl}
-                alt=""
-                fill
-                sizes="128px"
-                className="object-cover"
-              />
-            </div>
-          ) : null}
-          <div className="flex flex-wrap gap-2">
-            <UploadThingImageButton
-              endpoint="bannerImage"
-              hasImage={!!imageUrl}
-              onUploadComplete={setImageUrl}
-              onUploading={setUploading}
-            />
-            {imageUrl ? (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setImageUrl("")}
-              >
-                Quitar imagen
-              </Button>
-            ) : null}
-          </div>
-        </div>
-
         <div className="flex items-start gap-3 text-sm">
           <Checkbox
             id="category-visible"
@@ -206,7 +166,7 @@ export default function ProductCategoryForm({
       ) : null}
 
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={pending || uploading}>
+        <Button type="submit" disabled={pending}>
           {pending ? "Guardando…" : "Guardar categoría"}
         </Button>
         <Button asChild variant="ghost">

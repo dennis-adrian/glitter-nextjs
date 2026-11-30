@@ -13,7 +13,6 @@ import PageBreadcrumbs from "@/app/components/navbar/page-breadcrumbs";
 import { Button } from "@/app/components/ui/button";
 import { Checkbox } from "@/app/components/ui/checkbox";
 import CatalogSortSelect from "@/app/components/store/storefront/catalog-sort-select";
-import CategoryTileGrid from "@/app/components/store/storefront/category-tile-grid";
 import type { BaseProductWithImages } from "@/app/lib/products/definitions";
 import type { MerchCollection } from "@/app/lib/merch/definitions";
 import type { PublicBundle } from "@/app/lib/merch/bundle-definitions";
@@ -23,15 +22,12 @@ import {
   filterMerchCatalog,
   storefrontSortKey,
 } from "@/app/lib/merch/catalog";
-import type { ProductCategoryWithCount } from "@/app/lib/product_categories/definitions";
 import { merchCollectionPath } from "@/app/lib/merch/paths";
 
 export type MerchStorefrontProps = {
   products: BaseProductWithImages[];
   collections: MerchCollection[];
   collection?: MerchCollection;
-  /** Product categories for "Comprá por categoría", on the home only. */
-  categories?: ProductCategoryWithCount[];
   /** Sellable bundles for this page (the collection's own on its page). */
   bundles?: PublicBundle[];
   rentalEligible?: boolean;
@@ -42,7 +38,6 @@ export default function MerchStorefront({
   products,
   collections,
   collection: pageCollection,
-  categories = [],
   bundles = [],
   rentalEligible,
   rentalContexts,
@@ -132,8 +127,6 @@ export default function MerchStorefront({
           </Button>
         </section>
       )}
-
-      {!pageCollection && <CategoryTileGrid categories={categories} />}
 
       {!pageCollection && listedCollections.length > 0 && (
         <section

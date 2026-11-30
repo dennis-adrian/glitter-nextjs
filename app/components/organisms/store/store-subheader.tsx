@@ -40,7 +40,15 @@ function CartButton({
   );
 }
 
-export default function StoreSubheader() {
+export default function StoreSubheader({
+  categoryBar,
+}: {
+  /**
+   * The section's category bar. It sits inside this sticky block so the two
+   * stay together at the top while the page scrolls.
+   */
+  categoryBar?: React.ReactNode;
+}) {
   const { itemCount, openCart } = useCartContext();
   const pathname = usePathname();
   const isListingPage = pathname === "/merch" || pathname === "/supplies";
@@ -62,57 +70,62 @@ export default function StoreSubheader() {
   return (
     <>
       {isListingPage ? null : <ScreenAction>{barCart}</ScreenAction>}
-      <div
-        data-installed-hidden={isListingPage ? undefined : ""}
-        className="sticky top-[calc(var(--app-header-height)+var(--top-chrome-extra,0px))] z-40 bg-background border-b"
-      >
-        <div className="container flex min-w-0 items-center justify-between gap-3 px-3 py-3">
-          <div className="min-w-0">
-            <Title className="text-xl md:text-2xl font-bold tracking-tight">
-              Tiendita Glitter
-            </Title>
-            {isListingPage && (
-              <p className="text-xs text-muted-foreground hidden sm:block">
-                {isSupplies
-                  ? "El Mercadito de Insumos: todo para mejorar la presentación de tu stand"
-                  : "Descubrí la merch y las colecciones oficiales de Glitter"}
-              </p>
-            )}
-          </div>
+      <div className="sticky top-[calc(var(--app-header-height)+var(--top-chrome-extra,0px))] z-40 bg-background">
+        {/* Only the title strip steps aside in the installed app; the
+            category bar below it stays. */}
+        <div
+          data-installed-hidden={isListingPage ? undefined : ""}
+          className="border-b"
+        >
+          <div className="container flex min-w-0 items-center justify-between gap-3 px-3 py-3">
+            <div className="min-w-0">
+              <Title className="text-xl md:text-2xl font-bold tracking-tight">
+                Tiendita Glitter
+              </Title>
+              {isListingPage && (
+                <p className="text-xs text-muted-foreground hidden sm:block">
+                  {isSupplies
+                    ? "El Mercadito de Insumos: todo para mejorar la presentación de tu stand"
+                    : "Descubrí la merch y las colecciones oficiales de Glitter"}
+                </p>
+              )}
+            </div>
 
-          {showSearch && (
-            <Suspense fallback={null}>
-              <StoreSearch className="hidden w-72 shrink-0 md:flex lg:w-96" />
-            </Suspense>
-          )}
-
-          <div className="flex shrink-0 items-center gap-2">
             {showSearch && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="md:hidden"
-                aria-label="Buscar en la tiendita"
-                aria-expanded={searchOpen}
-                aria-controls="store-search-phone"
-                onClick={() => setSearchOpen((open) => !open)}
-              >
-                <SearchIcon className="w-4 h-4" />
-              </Button>
+              <Suspense fallback={null}>
+                <StoreSearch className="hidden w-72 shrink-0 md:flex lg:w-96" />
+              </Suspense>
             )}
-            <CartButton itemCount={itemCount} onOpen={openCart} />
+
+            <div className="flex shrink-0 items-center gap-2">
+              {showSearch && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="md:hidden"
+                  aria-label="Buscar en la tiendita"
+                  aria-expanded={searchOpen}
+                  aria-controls="store-search-phone"
+                  onClick={() => setSearchOpen((open) => !open)}
+                >
+                  <SearchIcon className="w-4 h-4" />
+                </Button>
+              )}
+              <CartButton itemCount={itemCount} onOpen={openCart} />
+            </div>
           </div>
+          {showSearch && searchOpen && (
+            <div
+              id="store-search-phone"
+              className="container px-3 pb-3 md:hidden"
+            >
+              <Suspense fallback={null}>
+                <StoreSearch autoFocus onSearch={() => setSearchOpen(false)} />
+              </Suspense>
+            </div>
+          )}
         </div>
-        {showSearch && searchOpen && (
-          <div
-            id="store-search-phone"
-            className="container px-3 pb-3 md:hidden"
-          >
-            <Suspense fallback={null}>
-              <StoreSearch autoFocus onSearch={() => setSearchOpen(false)} />
-            </Suspense>
-          </div>
-        )}
+        {categoryBar}
       </div>
     </>
   );

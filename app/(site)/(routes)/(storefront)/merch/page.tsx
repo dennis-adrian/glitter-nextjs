@@ -1,6 +1,5 @@
 import MerchStorefront from "@/app/components/organisms/store/merch-storefront";
 import StoreSectionGate from "@/app/components/organisms/store/store-section-gate";
-import { fetchPublicProductCategories } from "@/app/lib/product_categories/queries";
 import { fetchProducts } from "@/app/lib/products/queries";
 import { fetchMerchCollections } from "@/app/lib/merch/collections";
 import { fetchPublicBundles } from "@/app/lib/merch/bundles";
@@ -40,18 +39,15 @@ async function MerchCatalog({
       `${merchCollectionPath(collection.slug)}${filters.size ? `?${filters}` : ""}`,
     );
   }
-  const [products, categories, collections, bundles, eligibility] =
-    await Promise.all([
-      fetchProducts("default", { visibleOnly: true, storeCategory: "merch" }),
-      fetchPublicProductCategories("merch"),
-      fetchMerchCollections(),
-      fetchPublicBundles(),
-      getRentalEligibilityForCurrentUser().catch(() => null),
-    ]);
+  const [products, collections, bundles, eligibility] = await Promise.all([
+    fetchProducts("default", { visibleOnly: true, storeCategory: "merch" }),
+    fetchMerchCollections(),
+    fetchPublicBundles(),
+    getRentalEligibilityForCurrentUser().catch(() => null),
+  ]);
   return (
     <MerchStorefront
       products={products}
-      categories={categories}
       collections={collections}
       bundles={bundles}
       rentalEligible={eligibility?.eligible ?? false}

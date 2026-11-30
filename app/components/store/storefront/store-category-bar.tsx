@@ -7,10 +7,11 @@ import { resolveSectionClosure } from "@/app/lib/store_settings/closure";
 import { getCurrentUserProfile } from "@/app/lib/users/helpers";
 
 /**
- * The category bar of a store section, for the section's layout: it stays in
- * place while the pages under it change.
+ * The category bar of a store section, for the store's shared header: it
+ * stays in place while the pages under it change, and sticks with the header
+ * on scroll.
  *
- * A layout renders outside the pages' own gates, so the bar applies them
+ * The header renders outside the pages' own gates, so the bar applies them
  * itself. It shows nothing while the section is closed, nothing in Insumos
  * to anyone but a verified profile, and nothing while the section has no
  * category to offer, so a store without categories looks as it always did.
