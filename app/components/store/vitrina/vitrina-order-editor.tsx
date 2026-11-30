@@ -214,6 +214,9 @@ export default function VitrinaOrderEditor({
             tienda.
           </p>
           <DndContext
+            // A fixed id: dnd-kit's own counter differs between the server
+            // and the browser, which breaks hydration of `aria-describedby`.
+            id="vitrina-order"
             sensors={sensors}
             collisionDetection={closestCenter}
             onDragEnd={handleDragEnd}
