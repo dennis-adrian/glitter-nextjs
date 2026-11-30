@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2Icon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -73,8 +73,12 @@ export default function AdminProofEditor({
   // Saves and deletions in flight. While any runs the dialog stays open, so
   // its completion (which may close the dialog) belongs to this visit.
   const [busyCount, setBusyCount] = useState(0);
-  const trackBusy = (busy: boolean) =>
-    setBusyCount((count) => Math.max(0, count + (busy ? 1 : -1)));
+  // The same count, current inside async completions.
+  const busyRef = useRef(0);
+  const trackBusy = (busy: boolean) => {
+    busyRef.current = Math.max(0, busyRef.current + (busy ? 1 : -1));
+    setBusyCount(busyRef.current);
+  };
   const isDesktop = useMediaQuery("(min-width: 768px)");
 
   if (!proofType) return null;
@@ -154,6 +158,10 @@ export default function AdminProofEditor({
               notifyParticipant={notifyParticipant}
               onBusyChange={trackBusy}
               onSaved={() => {
+                // The save calling this is still counted. With an image
+                // upload or deletion also running, the dialog stays open
+                // for it to finish.
+                if (busyRef.current > 1) return;
                 setOpen(false);
                 setNotifyParticipant(false);
               }}

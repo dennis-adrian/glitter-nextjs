@@ -367,20 +367,22 @@ export async function isActiveInActivity(
 }
 
 /**
- * Locks the participation row until `tx` ends, so writers of its single text
- * proof (the participant's save and staff's) serialize: each finds the
- * other's row instead of both inserting one. Returns whether it exists.
+ * Locks the participation row until `tx` ends, so proof writers (the
+ * participant's save and staff's) serialize with each other and with a
+ * removal, which updates the row. Returns whether the participation is still
+ * there and active as of the lock: a check made before it may be stale.
  */
 export async function lockParticipation(
   tx: Tx,
   participationId: number,
-): Promise<boolean> {
+): Promise<"active" | "removed" | "missing"> {
   const [row] = await tx
-    .select({ id: festivalActivityParticipants.id })
+    .select({ removedAt: festivalActivityParticipants.removedAt })
     .from(festivalActivityParticipants)
     .where(eq(festivalActivityParticipants.id, participationId))
     .for("update");
-  return row !== undefined;
+  if (!row) return "missing";
+  return row.removedAt ? "removed" : "active";
 }
 
 /** The profile id that owns an activity participation, or null when there is none. */

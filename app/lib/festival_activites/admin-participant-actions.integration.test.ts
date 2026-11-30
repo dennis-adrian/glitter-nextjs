@@ -21,6 +21,7 @@ import {
   festivalActivityParticipantProofs,
   festivalActivityParticipants,
   festivals,
+  storageCleanupJobs,
   users,
 } from "@/db/schema";
 
@@ -262,11 +263,12 @@ describeDatabase("staff tools for activity participants", () => {
   it("emails nobody when the enrolment is refused", async () => {
     const { gastronomyVariant, participant } = fixture;
 
-    await actions.adminEnrollActivityParticipant(
+    const result = await actions.adminEnrollActivityParticipant(
       gastronomyVariant,
       participant.id,
     );
 
+    expect(result.success).toBe(false);
     expect(sendEmail).not.toHaveBeenCalled();
   });
 
@@ -284,7 +286,7 @@ describeDatabase("staff tools for activity participants", () => {
   });
 
   it("keeps the category, seat and one-participation rules", async () => {
-    const { variant, gastronomyVariant, participant } = fixture;
+    const { activityId, variant, gastronomyVariant, participant } = fixture;
 
     const wrongCategory = await actions.adminEnrollActivityParticipant(
       gastronomyVariant,
@@ -296,11 +298,19 @@ describeDatabase("staff tools for activity participants", () => {
       (await actions.adminEnrollActivityParticipant(variant, participant.id))
         .success,
     ).toBe(true);
+    // Another variant with room and the right category: refused only
+    // because the participant is already in the activity.
+    const [roomy] = await integrationDb!
+      .insert(festivalActivityDetails)
+      .values({ activityId, category: "illustration" })
+      .returning({ id: festivalActivityDetails.id });
     const again = await actions.adminEnrollActivityParticipant(
-      variant,
+      roomy.id,
       participant.id,
     );
     expect(again.success).toBe(false);
+    expect(again.message).toMatch(/ya está inscrito/);
+    expect(await participations(participant.id)).toHaveLength(1);
 
     const another = await createUser("another");
     const full = await actions.adminEnrollActivityParticipant(
@@ -472,17 +482,91 @@ describeDatabase("staff tools for activity participants", () => {
       upload,
     ]);
     expect(replay.success).toBe(false);
+    const freshUrl = "https://utfs.io/f/fresh-twice.png";
+    const fresh = {
+      imageUrl: freshUrl,
+      receipt: signUploadReceipt(
+        "festivalActivityParticipantProof",
+        admin.clerkId,
+        freshUrl,
+      ),
+    };
     const doubled = await actions.adminAddParticipantImageProofs(first.id, [
-      upload,
-      upload,
+      fresh,
+      fresh,
     ]);
     expect(doubled.success).toBe(false);
+    const freshRows = await integrationDb!
+      .select()
+      .from(festivalActivityParticipantProofs)
+      .where(eq(festivalActivityParticipantProofs.imageUrl, freshUrl));
+    expect(freshRows).toHaveLength(0);
 
     const rows = await integrationDb!
       .select()
       .from(festivalActivityParticipantProofs)
       .where(eq(festivalActivityParticipantProofs.imageUrl, imageUrl));
     expect(rows).toHaveLength(1);
+  });
+
+  it("refuses an image whose file is queued for deletion", async () => {
+    const { variant, participant, admin } = fixture;
+    const [participation] = await integrationDb!
+      .insert(festivalActivityParticipants)
+      .values({ detailsId: variant, userId: participant.id })
+      .returning();
+    const imageUrl = `https://utfs.io/f/deleted-${Date.now()}.png`;
+    // What deleting a proof leaves behind (the enqueue is mocked here).
+    const [job] = await integrationDb!
+      .insert(storageCleanupJobs)
+      .values({ entityType: "activity_proof", fileUrl: imageUrl })
+      .returning({ id: storageCleanupJobs.id });
+
+    try {
+      const result = await actions.adminAddParticipantImageProofs(
+        participation.id,
+        [
+          {
+            imageUrl,
+            receipt: signUploadReceipt(
+              "festivalActivityParticipantProof",
+              admin.clerkId,
+              imageUrl,
+            ),
+          },
+        ],
+      );
+      expect(result.success).toBe(false);
+    } finally {
+      await integrationDb!
+        .delete(storageCleanupJobs)
+        .where(eq(storageCleanupJobs.id, job.id));
+    }
+  });
+
+  it("refuses proof edits for a removed participant", async () => {
+    const { variant, participant } = fixture;
+    const [participation] = await integrationDb!
+      .insert(festivalActivityParticipants)
+      .values({
+        detailsId: variant,
+        userId: participant.id,
+        removedAt: new Date(),
+      })
+      .returning();
+
+    const result = await actions.adminSaveParticipantTextProof(
+      participation.id,
+      { promoDescription: "10%" },
+    );
+    expect(result.success).toBe(false);
+    const proofs = await integrationDb!
+      .select()
+      .from(festivalActivityParticipantProofs)
+      .where(
+        eq(festivalActivityParticipantProofs.participationId, participation.id),
+      );
+    expect(proofs).toHaveLength(0);
   });
 
   it("adds and deletes proof images after the deadline", async () => {
@@ -562,5 +646,27 @@ describeDatabase("staff tools for activity participants", () => {
       id: participant.id,
       participation: "active",
     });
+  });
+
+  it("finds by full name and matches wildcards literally", async () => {
+    const { activityId } = fixture;
+    const suffix = Math.random().toString(36).slice(2, 8);
+    const named = await createUser("apodo", {
+      firstName: `Ana${suffix}`,
+      lastName: "Pérez",
+    });
+
+    const byFullName = await actions.searchActivityEnrollmentCandidates(
+      activityId,
+      `Ana${suffix} Pérez`,
+    );
+    expect(byFullName.map((c) => c.id)).toEqual([named.id]);
+
+    // "_" would match any character if passed through as a wildcard.
+    const literal = await actions.searchActivityEnrollmentCandidates(
+      activityId,
+      `An_${suffix}`,
+    );
+    expect(literal).toHaveLength(0);
   });
 });

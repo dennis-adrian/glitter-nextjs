@@ -10,6 +10,7 @@ import {
   isNull,
   ne,
   or,
+  sql,
 } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
@@ -46,6 +47,7 @@ import {
   festivalActivityDetails,
   festivals,
   festivalActivityParticipantProofs,
+  storageCleanupJobs,
   festivalActivityParticipants,
   festivalActivityWaitlist,
   reservationParticipants,
@@ -149,7 +151,8 @@ export async function searchActivityEnrollmentCandidates(
   const parsed = searchSchema.safeParse({ activityId, query });
   if (!parsed.success) return [];
 
-  const pattern = `%${parsed.data.query}%`;
+  // The query is matched literally: `_` and `%` are common in emails.
+  const pattern = `%${parsed.data.query.replace(/[\\%_]/g, "\\$&")}%`;
   const candidates = await db
     .select({
       id: users.id,
@@ -169,6 +172,11 @@ export async function searchActivityEnrollmentCandidates(
           ilike(users.displayName, pattern),
           ilike(users.firstName, pattern),
           ilike(users.lastName, pattern),
+          // "Ana Pérez" finds Ana Pérez whatever her display name is.
+          ilike(
+            sql`concat_ws(' ', ${users.firstName}, ${users.lastName})`,
+            pattern,
+          ),
           ilike(users.email, pattern),
         ),
       ),
@@ -464,6 +472,7 @@ async function sendProofUpdatedEmail(
         festivalName: festival.name,
         festivalType: festival.festivalType,
         materialLabel: material.label,
+        materialArticle: material.article,
         materialPastParticiple: material.pastParticiple,
         ...details,
       }),
@@ -541,6 +550,15 @@ type LoadedParticipation =
         Awaited<ReturnType<typeof findParticipationWithActivity>>
       >["activityDetail"]["festivalActivity"];
     };
+
+/** The participation was removed (or deleted) while staff edited it. */
+class ParticipationChangedError extends Error {
+  constructor() {
+    super(
+      "El participante fue removido. Restauralo antes de editar su prueba.",
+    );
+  }
+}
 
 /** An active participation with its activity, or an error to show staff. */
 async function loadEditableParticipation(
@@ -632,7 +650,9 @@ export async function adminSaveParticipantTextProof(
     // Under the participation's lock, shared with the participant's own
     // save, so two first saves cannot each insert a text proof.
     const existing = await db.transaction(async (tx) => {
-      await lockParticipation(tx, participationId);
+      if ((await lockParticipation(tx, participationId)) !== "active") {
+        throw new ParticipationChangedError();
+      }
       // Text proofs are the participation's proof rows without an image.
       const [found] = await tx
         .select({ id: festivalActivityParticipantProofs.id })
@@ -677,6 +697,9 @@ export async function adminSaveParticipantTextProof(
     });
     return withEmailOutcome(result, sent);
   } catch (error) {
+    if (error instanceof ParticipationChangedError) {
+      return { success: false, message: error.message };
+    }
     console.error("Error saving a text proof as staff", error);
     return { success: false, message: "No se pudo guardar la promoción" };
   }
@@ -734,41 +757,59 @@ export async function adminAddParticipantImageProofs(
       };
     }
 
-    // One stored file per proof row: deleting a row deletes its file, so a
-    // file already on another proof (a replayed upload) would vanish from it.
-    const reused = await db
-      .select({ id: festivalActivityParticipantProofs.id })
-      .from(festivalActivityParticipantProofs)
-      .where(inArray(festivalActivityParticipantProofs.imageUrl, urls))
-      .limit(1);
-    if (reused.length > 0) {
+    const outcome = await db.transaction(async (tx) => {
+      if ((await lockParticipation(tx, participationId)) !== "active") {
+        throw new ParticipationChangedError();
+      }
+      // One stored file per proof row: deleting a row deletes its file. The
+      // URL locks serialize concurrent saves of the same upload, so a
+      // replayed receipt can neither share a file another proof shows nor
+      // bring back one already queued for deletion.
+      for (const url of [...urls].sort()) {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${url}))`);
+      }
+      const [reused] = await tx
+        .select({ id: festivalActivityParticipantProofs.id })
+        .from(festivalActivityParticipantProofs)
+        .where(inArray(festivalActivityParticipantProofs.imageUrl, urls))
+        .limit(1);
+      const [deleted] = await tx
+        .select({ id: storageCleanupJobs.id })
+        .from(storageCleanupJobs)
+        .where(inArray(storageCleanupJobs.fileUrl, urls))
+        .limit(1);
+      if (reused || deleted) return { reused: true as const };
+
+      const [hadImage] = await tx
+        .select({ id: festivalActivityParticipantProofs.id })
+        .from(festivalActivityParticipantProofs)
+        .where(
+          and(
+            eq(
+              festivalActivityParticipantProofs.participationId,
+              participationId,
+            ),
+            isNotNull(festivalActivityParticipantProofs.imageUrl),
+          ),
+        )
+        .limit(1);
+
+      await tx.insert(festivalActivityParticipantProofs).values(
+        urls.map((imageUrl) => ({
+          participationId,
+          imageUrl,
+          proofStatus: "approved" as const,
+        })),
+      );
+      return { reused: false as const, hadImage: hadImage != null };
+    });
+    if (outcome.reused) {
       return {
         success: false,
-        message: "Esa imagen ya está en otra prueba. Subila de nuevo.",
+        message: "Esa imagen ya se usó en otra prueba. Subila de nuevo.",
       };
     }
-
-    const [hadImage] = await db
-      .select({ id: festivalActivityParticipantProofs.id })
-      .from(festivalActivityParticipantProofs)
-      .where(
-        and(
-          eq(
-            festivalActivityParticipantProofs.participationId,
-            participationId,
-          ),
-          isNotNull(festivalActivityParticipantProofs.imageUrl),
-        ),
-      )
-      .limit(1);
-
-    await db.insert(festivalActivityParticipantProofs).values(
-      urls.map((imageUrl) => ({
-        participationId,
-        imageUrl,
-        proofStatus: "approved" as const,
-      })),
-    );
+    const hadImage = outcome.hadImage;
 
     revalidateActivityScreens(activity.festivalId, activity.id);
     const result: ActionResult = {
@@ -785,6 +826,9 @@ export async function adminAddParticipantImageProofs(
     });
     return withEmailOutcome(result, sent);
   } catch (error) {
+    if (error instanceof ParticipationChangedError) {
+      return { success: false, message: error.message };
+    }
     console.error("Error adding image proofs as staff", error);
     return { success: false, message: "No se pudo guardar la imagen" };
   }
@@ -816,6 +860,9 @@ export async function adminDeleteParticipantImageProof(
 
     let cleanupJobId: number | undefined;
     await db.transaction(async (tx) => {
+      if ((await lockParticipation(tx, proof.participationId)) !== "active") {
+        throw new ParticipationChangedError();
+      }
       const deleted = await tx
         .delete(festivalActivityParticipantProofs)
         .where(eq(festivalActivityParticipantProofs.id, proofId))
@@ -853,6 +900,9 @@ export async function adminDeleteParticipantImageProof(
     revalidateActivityScreens(activity.festivalId, activity.id);
     return { success: true, message: "Imagen eliminada" };
   } catch (error) {
+    if (error instanceof ParticipationChangedError) {
+      return { success: false, message: error.message };
+    }
     console.error("Error deleting an image proof as staff", error);
     return { success: false, message: "No se pudo eliminar la imagen" };
   }

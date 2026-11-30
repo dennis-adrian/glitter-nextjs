@@ -29,6 +29,7 @@ type ActivityProofUpdatedByStaffEmailProps = {
   /** "added" when the participant had none of this proof before. */
   change: "added" | "updated";
   materialLabel: string;
+  materialArticle: "el" | "la";
   materialPastParticiple: "aprobado" | "aprobada";
   /** The promotion text as saved, for text proofs. */
   promo?: {
@@ -53,6 +54,7 @@ export default function ActivityProofUpdatedByStaffEmail({
   festivalType = "glitter",
   change,
   materialLabel,
+  materialArticle,
   materialPastParticiple,
   promo,
   imageCount = 0,
@@ -76,8 +78,9 @@ export default function ActivityProofUpdatedByStaffEmail({
             <Text style={styles.text}>
               El equipo de Glitter {verb} tu {materialLabel} para la actividad{" "}
               <strong>{activityName}</strong> del festival{" "}
-              <strong>{festivalName}</strong>. Ya está {materialPastParticiple}{" "}
-              y no necesitás hacer nada más.
+              <strong>{festivalName}</strong> y{" "}
+              {materialArticle === "la" ? "la" : "lo"} guardó como{" "}
+              {materialPastParticiple}.
             </Text>
             {promo && (
               <Text style={styles.standoutText}>
@@ -125,6 +128,7 @@ ActivityProofUpdatedByStaffEmail.PreviewProps = {
   festivalType: "glitter",
   change: "updated",
   materialLabel: "promoción",
+  materialArticle: "la",
   materialPastParticiple: "aprobada",
   promo: {
     highlight: "2x1",

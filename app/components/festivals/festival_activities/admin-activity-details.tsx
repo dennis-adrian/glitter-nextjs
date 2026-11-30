@@ -60,12 +60,18 @@ export default function ActivityDetails({ activity }: ActivityDetailsProps) {
       label: variantLabel(index, detail.description),
       category: detail.category,
       activeCount: activeCountOf(detail),
-      // Seats open waitlist invitations hold, as the server counts them.
-      reservedUserIds: activity.waitlistEntries.flatMap((entry) =>
+      // Seats open waitlist invitations hold, as the server counts them; the
+      // dialog drops each one as it expires.
+      reservations: activity.waitlistEntries.flatMap((entry) =>
         entry.notifiedForDetailId === detail.id &&
         entry.expiresAt != null &&
         new Date(entry.expiresAt) > now
-          ? [entry.userId]
+          ? [
+              {
+                userId: entry.userId,
+                expiresAt: new Date(entry.expiresAt).getTime(),
+              },
+            ]
           : [],
       ),
       participationLimit: detail.participationLimit,

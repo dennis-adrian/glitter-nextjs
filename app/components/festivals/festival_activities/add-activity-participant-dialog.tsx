@@ -2,7 +2,7 @@
 
 import { Loader2Icon, SearchIcon, UserPlusIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useDebouncedCallback } from "use-debounce";
 
@@ -35,8 +35,8 @@ export type AddParticipantVariant = {
   label: string;
   category: ActivityEnrollmentCandidate["category"] | null;
   activeCount: number;
-  /** Who holds an open waitlist invitation to this variant. */
-  reservedUserIds: number[];
+  /** Waitlist invitations to this variant open at render: who, and until when (ms). */
+  reservations: { userId: number; expiresAt: number }[];
   participationLimit: number | null;
 };
 
@@ -70,12 +70,14 @@ function candidateBlocker(candidate: ActivityEnrollmentCandidate) {
 function variantFullReason(
   variant: AddParticipantVariant,
   candidate: ActivityEnrollmentCandidate,
+  now: number,
 ): string | null {
   const limit = variant.participationLimit;
   if (limit == null || limit <= 0) return null;
   if (variant.activeCount >= limit) return "Sin cupos";
-  const reserved = variant.reservedUserIds.filter(
-    (id) => id !== candidate.id,
+  // An invitation that lapsed since the page loaded holds nothing any more.
+  const reserved = variant.reservations.filter(
+    (r) => r.userId !== candidate.id && r.expiresAt > now,
   ).length;
   return variant.activeCount + reserved >= limit
     ? "Cupos reservados para la lista de espera"
@@ -115,6 +117,15 @@ export default function AddActivityParticipantDialog({
   const [detailId, setDetailId] = useState<number | null>(null);
   const [pending, startTransition] = useTransition();
   const searchRun = useRef(0);
+  // The instant seat availability was last judged at: on opening, on picking
+  // someone, and every 30 seconds while a pick is on screen, so invitations
+  // lapse from the count as they expire.
+  const [checkedAt, setCheckedAt] = useState(0);
+  useEffect(() => {
+    if (!open || !target) return;
+    const timer = setInterval(() => setCheckedAt(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [open, target]);
 
   function reset() {
     searchRun.current += 1;
@@ -145,12 +156,14 @@ export default function AddActivityParticipantDialog({
   }, 300);
 
   function choose(candidate: ActivityEnrollmentCandidate) {
+    const now = Date.now();
+    setCheckedAt(now);
     setTarget(candidate);
     // Preselect the only compatible variant, but only when it has room.
     const compatible = variants.filter((v) => variantAccepts(v, candidate));
     setDetailId(
       compatible.length === 1 &&
-        variantFullReason(compatible[0], candidate) == null
+        variantFullReason(compatible[0], candidate, now) == null
         ? compatible[0].id
         : null,
     );
@@ -161,7 +174,7 @@ export default function AddActivityParticipantDialog({
     target != null &&
     selectedVariant != null &&
     variantAccepts(selectedVariant, target) &&
-    variantFullReason(selectedVariant, target) == null;
+    variantFullReason(selectedVariant, target, checkedAt) == null;
 
   function confirm() {
     if (!target || detailId == null || !canConfirm) return;
@@ -195,7 +208,10 @@ export default function AddActivityParticipantDialog({
         type="button"
         variant="outline"
         size="sm"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setCheckedAt(Date.now());
+          setOpen(true);
+        }}
       >
         <UserPlusIcon className="w-4 h-4 mr-1" />
         Agregar participante
@@ -251,6 +267,7 @@ export default function AddActivityParticipantDialog({
                 variants={variants}
                 candidate={target}
                 selectedId={detailId}
+                now={checkedAt}
                 disabled={pending}
                 onSelect={setDetailId}
               />
@@ -315,12 +332,14 @@ function VariantPicker({
   variants,
   candidate,
   selectedId,
+  now,
   disabled,
   onSelect,
 }: {
   variants: AddParticipantVariant[];
   candidate: ActivityEnrollmentCandidate;
   selectedId: number | null;
+  now: number;
   disabled: boolean;
   onSelect: (id: number) => void;
 }) {
@@ -338,7 +357,7 @@ function VariantPicker({
       <legend className="mb-1 text-sm font-medium">Variante</legend>
       {variants.map((variant) => {
         const accepts = variantAccepts(variant, candidate);
-        const fullReason = variantFullReason(variant, candidate);
+        const fullReason = variantFullReason(variant, candidate, now);
         const full = fullReason != null;
         const seats = variant.participationLimit
           ? `${variant.activeCount}/${variant.participationLimit} inscritos`

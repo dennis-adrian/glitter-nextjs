@@ -649,7 +649,10 @@ export async function upsertActivityParticipantProof(
     // Under the participation's lock, so a concurrent first save (the
     // participant's or staff's) cannot insert a second text proof.
     const refused = await db.transaction(async (tx) => {
-      await lockParticipation(tx, participationId);
+      // A removal since the ownership check above bars the save.
+      if ((await lockParticipation(tx, participationId)) !== "active") {
+        return "No se encontró la inscripción o no tienes permisos";
+      }
       const [existingProof] = await tx
         .select({
           id: festivalActivityParticipantProofs.id,

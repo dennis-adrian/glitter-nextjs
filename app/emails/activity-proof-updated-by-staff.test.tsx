@@ -22,12 +22,13 @@ describe("ActivityProofUpdatedByStaffEmail", () => {
     expect(html).toContain("2x1");
     expect(html).toContain("en stickers y llaveros");
     expect(html).toContain("hasta agotar stock");
-    expect(html).toContain("Ya está aprobada");
+    expect(html).toContain("la guardó como aprobada");
   });
 
   it("follows the material's gender", () => {
     const html = render({
       materialLabel: "diseño del sticker",
+      materialArticle: "el",
       materialPastParticiple: "aprobado",
       promo: null,
       imageCount: 2,
@@ -35,7 +36,8 @@ describe("ActivityProofUpdatedByStaffEmail", () => {
     });
 
     expect(html).toContain("agregó tu diseño del sticker");
-    expect(html).toContain("Ya está aprobado");
+    expect(html).toContain("lo guardó como aprobado");
+    expect(html).not.toContain("no necesitás hacer nada");
     expect(html).toContain("Se agregaron 2 imágenes");
   });
 });
