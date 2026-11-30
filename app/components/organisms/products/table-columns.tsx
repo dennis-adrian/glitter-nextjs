@@ -6,6 +6,16 @@ import { Button } from "@/app/components/ui/button";
 import { Input } from "@/app/components/ui/input";
 import { Switch } from "@/app/components/ui/switch";
 import { DataTableColumnHeader } from "@/app/components/ui/data_table/column-header";
+import { formatMoney } from "@/app/lib/formatters";
+import {
+  formatDiscount,
+  formatDiscountWindow,
+  matchesCollection,
+  matchesProductCategory,
+  matchesStockState,
+  PRODUCT_STATUS_LABELS,
+  type ProductListRow,
+} from "@/app/lib/products/bulk-edit";
 import { BaseProductWithImages } from "@/app/lib/products/definitions";
 import {
   toggleProductVisibility,
@@ -26,17 +36,17 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { toastActionError } from "@/app/lib/errors/action-error";
 
-const STATUS_LABELS: Record<string, string> = {
-  available: "Disponible",
-  presale: "Preventa",
-  sale: "En oferta",
-};
+const STATUS_LABELS: Record<string, string> = PRODUCT_STATUS_LABELS;
 
 export const columnTitles = {
   image: "Imagen",
   name: "Nombre",
-  storeCategory: "Categoría",
+  // "Categoría" is the product's kind; the store section is the "Tienda".
+  storeCategory: "Tienda",
+  productCategory: "Categoría",
+  collections: "Colecciones",
   price: "Precio",
+  discount: "Descuento",
   stock: "Stock",
   status: "Estado",
   isFeatured: "Destacado",
@@ -212,7 +222,43 @@ function ActionsCell({ product }: { product: BaseProductWithImages }) {
   );
 }
 
-export const columns: ColumnDef<BaseProductWithImages>[] = [
+function DiscountCell({ product }: { product: ProductListRow }) {
+  const discount = product.discount ?? 0;
+  if (discount <= 0)
+    return (
+      <span className="text-muted-foreground">
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">Sin descuento</span>
+      </span>
+    );
+
+  const ended =
+    product.discountEndsAt != null && product.discountEndsAt <= new Date();
+  const window = formatDiscountWindow(
+    product.discountStartsAt,
+    product.discountEndsAt,
+  );
+  return (
+    <div className="flex min-w-32 flex-col gap-0.5">
+      <span
+        className={cn(
+          "font-medium tabular-nums",
+          ended && "text-muted-foreground line-through",
+        )}
+      >
+        {formatDiscount(discount, product.discountUnit)}
+      </span>
+      {window && (
+        <span className="whitespace-normal text-xs text-muted-foreground">
+          {ended ? "Ya terminó. " : ""}
+          {window}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export const columns: ColumnDef<ProductListRow>[] = [
   {
     accessorKey: "image",
     header: () => <span>{columnTitles.image}</span>,
@@ -259,13 +305,56 @@ export const columns: ColumnDef<BaseProductWithImages>[] = [
     ),
   },
   {
+    id: "productCategory",
+    accessorFn: (row) => row.productCategoryName ?? "",
+    header: ({ column }) => (
+      <DataTableColumnHeader
+        column={column}
+        title={columnTitles.productCategory}
+      />
+    ),
+    cell: ({ row }) =>
+      row.original.productCategoryName ? (
+        <span className="break-words">{row.original.productCategoryName}</span>
+      ) : (
+        <span className="text-muted-foreground">Sin categoría</span>
+      ),
+    filterFn: (row, _columnId, filterValue: string[]) =>
+      matchesProductCategory(row.original, filterValue),
+  },
+  {
+    // Hidden unless the admin turns it on; it exists so the list can be
+    // filtered by collection.
+    id: "collections",
+    accessorFn: (row) => row.collectionNames.join(", "),
+    header: () => <span>{columnTitles.collections}</span>,
+    cell: ({ row }) =>
+      row.original.collectionNames.length > 0 ? (
+        <span className="break-words">
+          {row.original.collectionNames.join(", ")}
+        </span>
+      ) : (
+        <span className="text-muted-foreground">Ninguna</span>
+      ),
+    filterFn: (row, _columnId, filterValue: string[]) =>
+      matchesCollection(row.original, filterValue),
+    enableSorting: false,
+  },
+  {
     accessorKey: "price",
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title={columnTitles.price} />
     ),
     cell: ({ row }) => (
-      <span className="tabular-nums">Bs {row.original.price.toFixed(2)}</span>
+      <span className="tabular-nums">{formatMoney(row.original.price)}</span>
     ),
+  },
+  {
+    accessorKey: "discount",
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title={columnTitles.discount} />
+    ),
+    cell: ({ row }) => <DiscountCell product={row.original} />,
   },
   {
     accessorKey: "stock",
@@ -273,6 +362,8 @@ export const columns: ColumnDef<BaseProductWithImages>[] = [
       <DataTableColumnHeader column={column} title={columnTitles.stock} />
     ),
     cell: ({ row }) => <StockCell product={row.original} />,
+    filterFn: (row, _columnId, filterValue: string[]) =>
+      matchesStockState(row.original, filterValue),
   },
   {
     accessorKey: "status",
