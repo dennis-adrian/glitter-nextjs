@@ -71,19 +71,35 @@ export async function saveProductCategory(
     }
 
     // The section is fixed once created: its products belong to that section,
-    // and moving the category would strand them in the other store.
-    const [updated] = await db
-      .update(productCategories)
-      .set(values)
-      .where(eq(productCategories.id, id))
-      .returning({ id: productCategories.id });
-    if (!updated)
+    // and moving the category would leave them filed under the other store.
+    // The foreign key only matches the id, so this is the guard.
+    const outcome = await db.transaction(async (tx) => {
+      const [current] = await tx
+        .select({ storeCategory: productCategories.storeCategory })
+        .from(productCategories)
+        .where(eq(productCategories.id, id))
+        .for("update");
+      if (!current) return "missing" as const;
+      if (current.storeCategory !== data.storeCategory) return "moved" as const;
+      await tx
+        .update(productCategories)
+        .set(values)
+        .where(eq(productCategories.id, id));
+      return "saved" as const;
+    });
+    if (outcome === "missing")
       return { success: false, message: "La categoría ya no existe." };
+    if (outcome === "moved")
+      return {
+        success: false,
+        message:
+          "Una categoría no se puede mover de tienda. Creá una nueva en la otra tienda.",
+      };
     revalidateCategorySurfaces();
     return {
       success: true,
       message: "Categoría guardada.",
-      categoryId: updated.id,
+      categoryId: id,
     };
   } catch (error) {
     if (

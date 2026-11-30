@@ -40,16 +40,34 @@ import {
   fetchPublicProductCategoryBySlug,
 } from "./queries";
 
+// Only ever the disposable database `test:integration` names. `@/db` is
+// mocked above, before anything imports it, so no code under test can reach
+// the database `.env.local` points at.
 const connectionString = process.env.TEST_DATABASE_URL;
-if (connectionString && !/(test|ci)/.test(new URL(connectionString).pathname))
-  throw new Error("Refusing a database whose name lacks test/ci");
+
+function isSafeTestDatabase(url: string): boolean {
+  try {
+    const databaseName = decodeURIComponent(new URL(url).pathname.slice(1));
+    return /(^|[_-])(test|ci)([_-]|$)/i.test(databaseName);
+  } catch {
+    return false;
+  }
+}
+
+if (connectionString && !isSafeTestDatabase(connectionString)) {
+  throw new Error(
+    "TEST_DATABASE_URL must target a database whose name contains 'test' or 'ci'.",
+  );
+}
 
 // Rows this file creates carry the prefix, so it only ever removes its own.
 const PREFIX = `pcat-${process.pid}-`;
 const { productCategories, products } = schema;
 
 describe.skipIf(!connectionString)("product categories", () => {
-  const pool = new Pool({ connectionString });
+  // No pool without the opt-in: a bare `new Pool()` would fall back to the
+  // PG* environment.
+  const pool = connectionString ? new Pool({ connectionString }) : null;
 
   async function cleanup() {
     await state.db.delete(products).where(like(products.slug, `${PREFIX}%`));
@@ -100,7 +118,7 @@ describe.skipIf(!connectionString)("product categories", () => {
     );
 
   beforeAll(() => {
-    state.db = drizzle(pool, { schema });
+    state.db = drizzle(pool!, { schema });
   });
   beforeEach(async () => {
     state.role = "admin";
@@ -108,7 +126,7 @@ describe.skipIf(!connectionString)("product categories", () => {
   });
   afterAll(async () => {
     await cleanup();
-    await pool.end();
+    await pool?.end();
   });
 
   it("refuses anyone who is not an admin", async () => {
@@ -146,6 +164,36 @@ describe.skipIf(!connectionString)("product categories", () => {
       success: false,
       message: "Ya hay una categoría con esa URL en esta tienda.",
     });
+  });
+
+  it("refuses to move a category to the other store, and keeps its products", async () => {
+    const id = await create("totebags");
+    const productId = await addProduct("bolso", id);
+
+    const moved = await saveProductCategory({
+      id,
+      name: "Renombrada",
+      slug: slug("totebags"),
+      storeCategory: "supplies",
+      imageUrl: "",
+      isVisible: true,
+    });
+    expect(moved.success).toBe(false);
+
+    const [category] = await state.db
+      .select()
+      .from(productCategories)
+      .where(eq(productCategories.id, id));
+    // Nothing of the rejected edit is saved, the new name included.
+    expect(category).toMatchObject({
+      storeCategory: "merch",
+      name: "totebags",
+    });
+    const [product] = await state.db
+      .select({ productCategoryId: products.productCategoryId })
+      .from(products)
+      .where(eq(products.id, productId));
+    expect(product.productCategoryId).toBe(id);
   });
 
   it("saves a new order and rejects one built from a stale list", async () => {

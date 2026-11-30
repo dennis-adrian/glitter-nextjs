@@ -66,7 +66,9 @@ export default function ProductCategoryList({
         >
           <div className="min-w-0 flex-1 basis-48">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="break-words font-medium">{category.name}</h3>
+              <h3 className="min-w-0 wrap-anywhere font-medium">
+                {category.name}
+              </h3>
               {category.isVisible ? null : (
                 <Badge variant="outline">Oculta</Badge>
               )}
