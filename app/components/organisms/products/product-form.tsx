@@ -28,7 +28,15 @@ import { useUploadThing } from "@/app/vendors/uploadthing";
 import { createProduct, updateProduct } from "@/app/lib/products/actions";
 import { deleteProductImage } from "@/app/lib/products/image-actions";
 import { BaseProductWithImages } from "@/app/lib/products/definitions";
+import {
+  DISCOUNT_WINDOW_INVALID_DATE,
+  DISCOUNT_WINDOW_ORDER_ERROR,
+  isDiscountWindowOrdered,
+  parseDiscountWindowBound,
+} from "@/app/lib/products/discount-window";
 import { DEFAULT_LOW_STOCK_THRESHOLD } from "@/app/lib/products/low-stock";
+import type { ProductCategory } from "@/app/lib/product_categories/definitions";
+import { toStoreDateTimeLocal } from "@/app/lib/schedule-time";
 import { validateProductRentalSettings } from "@/app/lib/rentals/validation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PlusIcon, StarIcon, Trash2Icon, XIcon } from "lucide-react";
@@ -42,6 +50,8 @@ import type { CollectionOption } from "@/app/lib/merch/definitions";
 import { toastActionError } from "@/app/lib/errors/action-error";
 
 const VARIANT_KEY_SEPARATOR = "\u001f";
+/** Radix selects cannot hold an empty value, so "Sin categoría" needs its own. */
+const NO_PRODUCT_CATEGORY = "__none__";
 
 const VariantOptionValueFormSchema = z.object({
   id: z.number().optional(),
@@ -76,9 +86,13 @@ const FormSchema = z
     stock: z.string().trim().min(1, "El stock es requerido"),
     lowStockThreshold: z.string().trim().optional(),
     storeCategory: z.enum(["merch", "supplies"]),
+    productCategoryId: z.string(),
     status: z.enum(["available", "presale", "sale"]),
     discount: z.string().trim().optional(),
     discountUnit: z.enum(["percentage", "amount"]),
+    /** `datetime-local` values on Bolivia's clock; empty leaves the side open. */
+    discountStartsAt: z.string().trim(),
+    discountEndsAt: z.string().trim(),
     availableDate: z.string().optional().nullable(),
     isFeatured: z.boolean(),
     isNew: z.boolean(),
@@ -132,6 +146,34 @@ const FormSchema = z
         code: z.ZodIssueCode.custom,
         message: "El descuento debe ser mayor o igual a 0",
         path: ["discount"],
+      });
+    }
+
+    const discountStartsAt = parseDiscountWindowBound(values.discountStartsAt);
+    const discountEndsAt = parseDiscountWindowBound(values.discountEndsAt);
+    if (!discountStartsAt.ok) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: DISCOUNT_WINDOW_INVALID_DATE,
+        path: ["discountStartsAt"],
+      });
+    }
+    if (!discountEndsAt.ok) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: DISCOUNT_WINDOW_INVALID_DATE,
+        path: ["discountEndsAt"],
+      });
+    }
+    if (
+      discountStartsAt.ok &&
+      discountEndsAt.ok &&
+      !isDiscountWindowOrdered(discountStartsAt.value, discountEndsAt.value)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: DISCOUNT_WINDOW_ORDER_ERROR,
+        path: ["discountEndsAt"],
       });
     }
 
@@ -347,6 +389,8 @@ type ProductFormProps = {
   product?: BaseProductWithImages;
   collectionOptions?: CollectionOption[];
   initialCollectionIds?: number[];
+  /** Product categories of both store sections; the form shows one section's. */
+  productCategories?: ProductCategory[];
 };
 
 type ProductFormValues = z.infer<typeof FormSchema>;
@@ -468,9 +512,19 @@ function buildProductFormValues(
         ? String(product?.lowStockThreshold ?? DEFAULT_LOW_STOCK_THRESHOLD)
         : "",
     storeCategory: product?.storeCategory ?? "merch",
+    productCategoryId:
+      product?.productCategoryId != null
+        ? String(product.productCategoryId)
+        : NO_PRODUCT_CATEGORY,
     status: product?.status ?? "available",
     discount: product?.discount !== undefined ? String(product.discount) : "0",
     discountUnit: product?.discountUnit ?? "percentage",
+    discountStartsAt: product?.discountStartsAt
+      ? toStoreDateTimeLocal(new Date(product.discountStartsAt))
+      : "",
+    discountEndsAt: product?.discountEndsAt
+      ? toStoreDateTimeLocal(new Date(product.discountEndsAt))
+      : "",
     availableDate: toLocalDateString(product?.availableDate ?? null),
     isFeatured: product?.isFeatured ?? false,
     isNew: product?.isNew ?? true,
@@ -492,6 +546,7 @@ export default function ProductForm({
   product,
   collectionOptions = [],
   initialCollectionIds = [],
+  productCategories = [],
 }: ProductFormProps) {
   const [collectionIds, setCollectionIds] = useState(initialCollectionIds);
   const hasCollectionChanges =
@@ -564,6 +619,29 @@ export default function ProductForm({
   });
 
   const status = form.watch("status");
+  const storeCategory = form.watch("storeCategory");
+  const sectionProductCategories = useMemo(
+    () =>
+      productCategories.filter(
+        (category) => category.storeCategory === storeCategory,
+      ),
+    [productCategories, storeCategory],
+  );
+  // A category belongs to one store section, so moving the product to the
+  // other section leaves it without one.
+  useEffect(() => {
+    const selected = form.getValues("productCategoryId");
+    if (
+      selected !== NO_PRODUCT_CATEGORY &&
+      !sectionProductCategories.some(
+        (category) => String(category.id) === selected,
+      )
+    ) {
+      form.setValue("productCategoryId", NO_PRODUCT_CATEGORY, {
+        shouldDirty: true,
+      });
+    }
+  }, [form, sectionProductCategories]);
   const hasVariants = form.watch("hasVariants");
   const variantOptions = form.watch("variantOptions");
   const variants = form.watch("variants");
@@ -775,10 +853,18 @@ export default function ProductForm({
         ? Number(data.lowStockThreshold)
         : null,
       storeCategory: data.storeCategory,
+      productCategoryId: sectionProductCategories.some(
+        (category) => String(category.id) === data.productCategoryId,
+      )
+        ? Number(data.productCategoryId)
+        : null,
       collectionIds: data.storeCategory === "merch" ? collectionIds : [],
       status: data.status,
       discount: data.discount?.trim() ? Number(data.discount) : 0,
       discountUnit: data.discountUnit,
+      // Sent as typed; the server reads them as Bolivia time.
+      discountStartsAt: data.discountStartsAt || null,
+      discountEndsAt: data.discountEndsAt || null,
       availableDate:
         data.status === "presale" && data.availableDate
           ? data.availableDate
@@ -1380,6 +1466,30 @@ export default function ProductForm({
               />
             </div>
 
+            <fieldset className="grid min-w-0 gap-3">
+              <legend className="text-sm font-medium">
+                Vigencia del descuento
+              </legend>
+              <p className="text-xs text-muted-foreground break-words">
+                Opcional. Sin fechas, el descuento vale hasta que lo quités. Las
+                horas son de Bolivia (UTC-4) y el descuento se corta justo a la
+                hora de fin: para que valga todo el domingo, poné el lunes a las
+                00:00.
+              </p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextInput
+                  label="Empieza"
+                  name="discountStartsAt"
+                  type="datetime-local"
+                />
+                <TextInput
+                  label="Termina"
+                  name="discountEndsAt"
+                  type="datetime-local"
+                />
+              </div>
+            </fieldset>
+
             <div className="rounded-lg border p-4 space-y-4">
               <h3 className="text-sm font-medium">Alquiler</h3>
               <FormField
@@ -1565,6 +1675,27 @@ export default function ProductForm({
                   { value: "supplies", label: "Mercadito de Insumos" },
                 ]}
               />
+              <div className="grid min-w-0 gap-2">
+                <SelectInput
+                  formControl={form.control}
+                  label="Categoría de producto"
+                  name="productCategoryId"
+                  disabled={sectionProductCategories.length === 0}
+                  options={[
+                    { value: NO_PRODUCT_CATEGORY, label: "Sin categoría" },
+                    ...sectionProductCategories.map((category) => ({
+                      value: String(category.id),
+                      label: category.name,
+                    })),
+                  ]}
+                />
+                {sectionProductCategories.length === 0 && (
+                  <p className="text-xs text-muted-foreground break-words">
+                    Todavía no hay categorías de producto en esta sección de la
+                    tienda.
+                  </p>
+                )}
+              </div>
               <div className="flex items-center gap-3">
                 <Switch
                   id="isFeatured"

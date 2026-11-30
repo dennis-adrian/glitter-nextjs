@@ -1,6 +1,6 @@
 "use server";
 
-import { eq, max } from "drizzle-orm";
+import { count, eq, max } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
 import { db } from "@/db";
@@ -8,6 +8,7 @@ import { productCategories } from "@/db/schema";
 import { isUniqueViolationOn } from "@/app/lib/errors/postgres";
 import { getCurrentUserProfile } from "@/app/lib/users/helpers";
 import {
+  MAX_PRODUCT_CATEGORIES_PER_SECTION,
   productCategoryInputSchema,
   productCategoryOrderSchema,
   type ProductCategoryInput,
@@ -53,9 +54,16 @@ export async function saveProductCategory(
       // A new category goes last in its section.
       const categoryId = await db.transaction(async (tx) => {
         const [last] = await tx
-          .select({ value: max(productCategories.sortOrder) })
+          .select({
+            value: max(productCategories.sortOrder),
+            total: count(),
+          })
           .from(productCategories)
           .where(eq(productCategories.storeCategory, data.storeCategory));
+        // A reorder carries at most this many, so a longer list could never
+        // be reordered.
+        if ((last?.total ?? 0) >= MAX_PRODUCT_CATEGORIES_PER_SECTION)
+          return null;
         const [created] = await tx
           .insert(productCategories)
           .values({
@@ -66,6 +74,11 @@ export async function saveProductCategory(
           .returning({ id: productCategories.id });
         return created.id;
       });
+      if (categoryId === null)
+        return {
+          success: false,
+          message: `Esta tienda ya tiene ${MAX_PRODUCT_CATEGORIES_PER_SECTION} categorías, el máximo. Eliminá una para crear otra.`,
+        };
       revalidateCategorySurfaces();
       return { success: true, message: "Categoría creada.", categoryId };
     }

@@ -3,16 +3,18 @@
 import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import * as schema from "@/db/schema";
-import {
-  orderEvents,
-  orderItems,
-  orders,
-  products,
-  users,
-} from "@/db/schema";
+import { orderEvents, orderItems, orders, products, users } from "@/db/schema";
 
 vi.mock("server-only", () => ({}));
 
@@ -130,9 +132,8 @@ describeDatabase("order creation category snapshots", () => {
     process.env.RESEND_API_KEY ??= "integration-test";
     process.env.UPLOADTHING_TOKEN ??= "integration-test";
 
-    ({ createGuestOrderInTx, createOrderInTx } = await import(
-      "@/app/lib/orders/create-order"
-    ));
+    ({ createGuestOrderInTx, createOrderInTx } =
+      await import("@/app/lib/orders/create-order"));
 
     const result = await pool!.query<{ orders: string | null }>(
       "select to_regclass('public.orders')::text as orders",
@@ -189,6 +190,56 @@ describeDatabase("order creation category snapshots", () => {
       [fixture.merchProductId]: "merch",
       [fixture.supplyProductId]: "supplies",
     });
+  });
+
+  it("charges the price of the moment the order is created, not of when the page loaded", async () => {
+    const fixture = await createFixture();
+    const order = async () => {
+      const result = await integrationDb!.transaction((tx) =>
+        createOrderInTx(
+          tx as OrderTx,
+          [
+            {
+              productId: fixture.merchProductId,
+              productVariantId: null,
+              quantity: 1,
+            },
+          ],
+          fixture.userId,
+          "integration@example.test",
+          "Integration Buyer",
+        ),
+      );
+      fixture.orderIds.push(result.orderId);
+      const [line] = await integrationDb!
+        .select()
+        .from(orderItems)
+        .where(eq(orderItems.orderId, result.orderId));
+      return line.priceAtPurchase;
+    };
+    const minute = 60_000;
+    const setWindow = (startsAt: Date | null, endsAt: Date | null) =>
+      integrationDb!
+        .update(products)
+        .set({
+          discount: 20,
+          discountUnit: "percentage",
+          discountStartsAt: startsAt,
+          discountEndsAt: endsAt,
+        })
+        .where(eq(products.id, fixture.merchProductId));
+
+    // Still inside the window: 20% off the fixture's 20.
+    await setWindow(null, new Date(Date.now() + minute));
+    expect(await order()).toBe(16);
+
+    // The window closed a minute ago; a cart loaded before that pays in full.
+    await setWindow(null, new Date(Date.now() - minute));
+    expect(await order()).toBe(20);
+
+    // And one that has not opened yet does not apply either.
+    await setWindow(new Date(Date.now() + minute), null);
+    expect(await order()).toBe(20);
   });
 
   it("keeps snapshots after the product is reclassified", async () => {
