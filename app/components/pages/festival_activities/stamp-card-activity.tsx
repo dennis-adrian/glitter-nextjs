@@ -3,6 +3,7 @@ import Image from "next/image";
 import { BaseProfile } from "@/app/api/users/definitions";
 import Heading from "@/app/components/atoms/heading";
 import EnrollRedirectButton from "@/app/components/festivals/festival_activities/enroll-redirect-button";
+import VariantImagesDisplay from "@/app/components/pages/festival_activities/variant-images-display";
 import {
   FestivalActivityWithDetailsAndParticipants,
   FestivalBase,
@@ -41,6 +42,8 @@ export default function StampCardActivityPage({
   const participationLimit = isCapped
     ? activity.details.reduce((sum, d) => sum + (d.participationLimit ?? 0), 0)
     : null;
+
+  const hasVariantImages = activity.details.some((d) => d.imageUrl);
 
   const dateTimeFormat = {
     month: "long",
@@ -119,6 +122,25 @@ export default function StampCardActivityPage({
             <div className="clear-both" />
           </div>
         </div>
+
+        {hasVariantImages && (
+          <div className="flex flex-col gap-2">
+            <Heading level={3}>
+              {activity.details.filter((d) => d.imageUrl).length === 1
+                ? "Diseño de la tarjeta"
+                : "Diseños de la tarjeta"}
+            </Heading>
+            <VariantImagesDisplay
+              details={activity.details}
+              fallbackAlt="Diseño de la tarjeta de sellos"
+              fit="natural"
+            />
+            <p className="text-xs text-muted-foreground italic">
+              * Las imágenes son solo ilustrativas y la versión final puede
+              variar.
+            </p>
+          </div>
+        )}
 
         {activity.activityPrizeUrl && (
           <div className="flex flex-col gap-2 w-full items-center my-3">
