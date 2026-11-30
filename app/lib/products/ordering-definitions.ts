@@ -8,7 +8,7 @@ import {
 } from "@/app/lib/store/category";
 
 /**
- * Manual product order for the storefront ("Vitrina"). Client-safe: never
+ * Manual product order for the storefront, "Vitrina" in the admin. Client-safe: never
  * import `db/schema` here.
  *
  * A product has one position per place it is listed: `products.sort_order`
@@ -16,7 +16,7 @@ import {
  * store section), and `merch_collection_products.sort_order` inside each
  * collection it belongs to.
  */
-export type VitrinaContext =
+export type ShowcaseContext =
   | {
       kind: "category";
       storeCategory: StoreCategory;
@@ -25,7 +25,7 @@ export type VitrinaContext =
     }
   | { kind: "collection"; collectionId: number };
 
-export type VitrinaProduct = {
+export type ShowcaseProduct = {
   id: number;
   name: string;
   imageUrl: string | null;
@@ -33,42 +33,42 @@ export type VitrinaProduct = {
   outOfStock: boolean;
 };
 
-export type VitrinaContextOption = {
-  context: VitrinaContext;
+export type ShowcaseContextOption = {
+  context: ShowcaseContext;
   label: string;
   productCount: number;
 };
 
-export type VitrinaContextGroup = {
+export type ShowcaseContextGroup = {
   label: string;
-  options: VitrinaContextOption[];
+  options: ShowcaseContextOption[];
 };
 
-/** Query param for a collection on the Vitrina page. */
-export const VITRINA_COLLECTION_PARAM = "coleccion";
+/** Query param for a collection on the Showcase page. */
+export const SHOWCASE_COLLECTION_PARAM = "collection";
 /** `tipo` value for the products of a section that have no category. */
-export const VITRINA_UNCATEGORIZED_VALUE = "sin-categoria";
+export const SHOWCASE_UNCATEGORIZED_VALUE = "uncategorized";
 
-export function vitrinaContextKey(context: VitrinaContext): string {
+export function showcaseContextKey(context: ShowcaseContext): string {
   return context.kind === "collection"
     ? `collection:${context.collectionId}`
     : `category:${context.storeCategory}:${context.productCategoryId ?? "none"}`;
 }
 
-export function vitrinaContextHref(context: VitrinaContext): string {
+export function showcaseContextHref(context: ShowcaseContext): string {
   const params = new URLSearchParams();
   if (context.kind === "collection") {
-    params.set(VITRINA_COLLECTION_PARAM, String(context.collectionId));
+    params.set(SHOWCASE_COLLECTION_PARAM, String(context.collectionId));
   } else {
     params.set(STORE_CATEGORY_SCOPE_PARAM, context.storeCategory);
     params.set(
       PRODUCT_CATEGORY_PARAM,
       context.productCategoryId === null
-        ? VITRINA_UNCATEGORIZED_VALUE
+        ? SHOWCASE_UNCATEGORIZED_VALUE
         : String(context.productCategoryId),
     );
   }
-  return `/dashboard/store/vitrina?${params}`;
+  return `/dashboard/store/showcase?${params}`;
 }
 
 /** Every product of the context, in its new order. */
@@ -98,7 +98,7 @@ export type ProductOrderResult = {
   stale?: boolean;
 };
 
-type VitrinaSearchParams = Record<string, string | string[] | undefined>;
+type ShowcaseSearchParams = Record<string, string | string[] | undefined>;
 
 function firstValue(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
@@ -111,16 +111,16 @@ function toPositiveInt(value: string | undefined): number | null {
 }
 
 /**
- * The context the URL asks for, when it is one the Vitrina offers; otherwise
+ * The context the URL asks for, when it is one the Showcase offers; otherwise
  * the first one. Null only when there is nothing to offer.
  */
-export function resolveVitrinaContext(
-  searchParams: VitrinaSearchParams,
-  groups: VitrinaContextGroup[],
-): VitrinaContext | null {
+export function resolveShowcaseContext(
+  searchParams: ShowcaseSearchParams,
+  groups: ShowcaseContextGroup[],
+): ShowcaseContext | null {
   const options = groups.flatMap((group) => group.options);
   const collectionId = toPositiveInt(
-    firstValue(searchParams[VITRINA_COLLECTION_PARAM]),
+    firstValue(searchParams[SHOWCASE_COLLECTION_PARAM]),
   );
   const type = firstValue(searchParams[PRODUCT_CATEGORY_PARAM]);
   const section = storeCategorySchema.safeParse(
@@ -134,7 +134,7 @@ export function resolveVitrinaContext(
         context.kind === "collection" && context.collectionId === collectionId
       );
     if (context.kind !== "category") return false;
-    if (type === VITRINA_UNCATEGORIZED_VALUE)
+    if (type === SHOWCASE_UNCATEGORIZED_VALUE)
       return (
         context.productCategoryId === null &&
         context.storeCategory === (section.success ? section.data : "merch")

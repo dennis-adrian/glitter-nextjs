@@ -11,18 +11,18 @@ import {
   AlertDialogTitle,
 } from "@/app/components/ui/alert-dialog";
 
-type VitrinaDiscardDialogProps = {
+type ShowcaseDiscardDialogProps = {
   open: boolean;
   onCancel: () => void;
   onDiscard: () => void;
 };
 
 /** Asked before leaving a grid whose order has not been saved. */
-export default function VitrinaDiscardDialog({
+export default function ShowcaseDiscardDialog({
   open,
   onCancel,
   onDiscard,
-}: VitrinaDiscardDialogProps) {
+}: ShowcaseDiscardDialogProps) {
   return (
     <AlertDialog
       open={open}

@@ -13,24 +13,24 @@ import {
   SelectValue,
 } from "@/app/components/ui/select";
 import {
-  vitrinaContextKey,
-  type VitrinaContext,
-  type VitrinaContextGroup,
+  showcaseContextKey,
+  type ShowcaseContext,
+  type ShowcaseContextGroup,
 } from "@/app/lib/products/ordering-definitions";
 
-type VitrinaContextPickerProps = {
-  groups: VitrinaContextGroup[];
-  active: VitrinaContext;
+type ShowcaseContextPickerProps = {
+  groups: ShowcaseContextGroup[];
+  active: ShowcaseContext;
   disabled?: boolean;
-  onSelect: (context: VitrinaContext) => void;
+  onSelect: (context: ShowcaseContext) => void;
 };
 
-export default function VitrinaContextPicker({
+export default function ShowcaseContextPicker({
   groups,
   active,
   disabled,
   onSelect,
-}: VitrinaContextPickerProps) {
+}: ShowcaseContextPickerProps) {
   const id = useId();
   const options = groups.flatMap((group) => group.options);
 
@@ -38,11 +38,11 @@ export default function VitrinaContextPicker({
     <div className="w-full min-w-0 space-y-1.5 sm:max-w-sm">
       <Label htmlFor={id}>Qué ordenar</Label>
       <Select
-        value={vitrinaContextKey(active)}
+        value={showcaseContextKey(active)}
         disabled={disabled}
         onValueChange={(key) => {
           const option = options.find(
-            (item) => vitrinaContextKey(item.context) === key,
+            (item) => showcaseContextKey(item.context) === key,
           );
           if (option) onSelect(option.context);
         }}
@@ -56,8 +56,8 @@ export default function VitrinaContextPicker({
               <SelectLabel>{group.label}</SelectLabel>
               {group.options.map((option) => (
                 <SelectItem
-                  key={vitrinaContextKey(option.context)}
-                  value={vitrinaContextKey(option.context)}
+                  key={showcaseContextKey(option.context)}
+                  value={showcaseContextKey(option.context)}
                   className="break-words"
                 >
                   {option.label} ({option.productCount})

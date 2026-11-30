@@ -25,19 +25,19 @@ vi.mock("sonner", () => ({
 }));
 
 import type {
-  VitrinaContext,
-  VitrinaContextGroup,
-  VitrinaProduct,
+  ShowcaseContext,
+  ShowcaseContextGroup,
+  ShowcaseProduct,
 } from "@/app/lib/products/ordering-definitions";
-import VitrinaOrderEditor from "./vitrina-order-editor";
+import ShowcaseOrderEditor from "./showcase-order-editor";
 
-const category: VitrinaContext = {
+const category: ShowcaseContext = {
   kind: "category",
   storeCategory: "merch",
   productCategoryId: 7,
 };
-const collection: VitrinaContext = { kind: "collection", collectionId: 3 };
-const groups: VitrinaContextGroup[] = [
+const collection: ShowcaseContext = { kind: "collection", collectionId: 3 };
+const groups: ShowcaseContextGroup[] = [
   {
     label: "Tiendita",
     options: [{ context: category, label: "Totebags", productCount: 3 }],
@@ -47,7 +47,7 @@ const groups: VitrinaContextGroup[] = [
     options: [{ context: collection, label: "Clásicos", productCount: 3 }],
   },
 ];
-const products: VitrinaProduct[] = [
+const products: ShowcaseProduct[] = [
   {
     id: 1,
     name: "Tote azul",
@@ -94,7 +94,7 @@ afterEach(() => {
 
 it("lists the products in order with their position and state notes", () => {
   render(
-    <VitrinaOrderEditor
+    <ShowcaseOrderEditor
       groups={groups}
       context={category}
       products={products}
@@ -126,7 +126,7 @@ it("lists the products in order with their position and state notes", () => {
 
 it("moves a product to either end, announces it, and undoes the change", () => {
   render(
-    <VitrinaOrderEditor
+    <ShowcaseOrderEditor
       groups={groups}
       context={category}
       products={products}
@@ -168,7 +168,7 @@ it("moves a product to either end, announces it, and undoes the change", () => {
 it("saves a category's order with every id in its new position", async () => {
   saveCategory.mockResolvedValue({ success: true, message: "Orden guardado." });
   render(
-    <VitrinaOrderEditor
+    <ShowcaseOrderEditor
       groups={groups}
       context={category}
       products={products}
@@ -198,7 +198,7 @@ it("saves a collection through its own action", async () => {
     message: "Orden guardado.",
   });
   render(
-    <VitrinaOrderEditor
+    <ShowcaseOrderEditor
       groups={groups}
       context={collection}
       products={products}
@@ -223,7 +223,7 @@ it("blocks saving and offers a reload when the products changed meanwhile", asyn
     message: "Los productos cambiaron. Recargá la página y probá de nuevo.",
   });
   render(
-    <VitrinaOrderEditor
+    <ShowcaseOrderEditor
       groups={groups}
       context={category}
       products={products}
@@ -254,7 +254,7 @@ it("blocks saving and offers a reload when the products changed meanwhile", asyn
 
 it("warns before the tab closes only while the order is unsaved", () => {
   render(
-    <VitrinaOrderEditor
+    <ShowcaseOrderEditor
       groups={groups}
       context={category}
       products={products}
@@ -274,7 +274,7 @@ it("warns before the tab closes only while the order is unsaved", () => {
 
 it("explains an empty list instead of showing an empty grid", () => {
   render(
-    <VitrinaOrderEditor groups={groups} context={category} products={[]} />,
+    <ShowcaseOrderEditor groups={groups} context={category} products={[]} />,
   );
   expect(
     screen.getByText("Esta lista todavía no tiene productos para ordenar."),

@@ -129,7 +129,12 @@ export async function attachImportedProductImages(
     ? input.images.map((image) => String(image?.fileName ?? ""))
     : [];
   if (!(await isAdmin())) {
-    return { success: false, message: NO_PERMISSION, attached: 0, failed: names };
+    return {
+      success: false,
+      message: NO_PERMISSION,
+      attached: 0,
+      failed: names,
+    };
   }
   const parsed = attachImagesInputSchema.safeParse(input);
   if (!parsed.success) {
@@ -159,7 +164,11 @@ export async function attachImportedProductImages(
 /** Copies each row's `imagen_url` into our storage, a few at a time. */
 export async function copyImportedProductImageUrls(
   input: CopyImageUrlsInput,
-): Promise<{ success: boolean; message?: string; results: CopyImageUrlResult[] }> {
+): Promise<{
+  success: boolean;
+  message?: string;
+  results: CopyImageUrlResult[];
+}> {
   if (!(await isAdmin())) {
     return { success: false, message: NO_PERMISSION, results: [] };
   }

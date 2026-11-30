@@ -68,7 +68,7 @@ export function filterMerchCatalog(
  *
  * Inside a collection the default is the collection's own order instead:
  * `collectionOrder` is its `productIds`, which arrive in the order an admin
- * saved in Vitrina (a product's position in its category says nothing about
+ * saved in Showcase (a product's position in its category says nothing about
  * where it belongs in a collection).
  */
 export function storefrontSort(sort: string, collectionOrder?: number[]) {

@@ -62,9 +62,7 @@ export const attachImagesInputSchema = z.object({
   /** The slugs this import wrote, as the import action returned them. */
   slugs: z.array(z.string().min(1).max(200)).min(1).max(MAX_IMPORT_ROWS),
   images: z
-    .array(
-      z.object({ imageId: z.number().int().positive(), fileName }),
-    )
+    .array(z.object({ imageId: z.number().int().positive(), fileName }))
     .min(1)
     .max(10)
     .refine(

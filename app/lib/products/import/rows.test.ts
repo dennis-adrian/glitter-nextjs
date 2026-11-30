@@ -50,10 +50,7 @@ function context(existing: ExistingProduct[] = []): ImportContext {
   };
 }
 
-function row(
-  values: ImportRowInput["values"],
-  line = 2,
-): ImportRowInput {
+function row(values: ImportRowInput["values"], line = 2): ImportRowInput {
   return { line, values };
 }
 
@@ -198,7 +195,12 @@ describe("reviewRows: new products", () => {
       [
         row({ nombre: "A", precio: "1", categoria: "PAPELERIA" }, 2),
         row(
-          { nombre: "B", precio: "1", tienda: "insumos", categoria: "papelería" },
+          {
+            nombre: "B",
+            precio: "1",
+            tienda: "insumos",
+            categoria: "papelería",
+          },
           3,
         ),
       ],
@@ -251,7 +253,14 @@ describe("reviewRows: new products", () => {
 
   it("refuses a category name two categories share", () => {
     const [entry] = reviewRows(
-      [row({ nombre: "A", precio: "1", tienda: "insumos", categoria: "Doble" })],
+      [
+        row({
+          nombre: "A",
+          precio: "1",
+          tienda: "insumos",
+          categoria: "Doble",
+        }),
+      ],
       context(),
       defaults,
     );
@@ -400,9 +409,22 @@ describe("reviewRows: existing slugs", () => {
 
   it("looks the category up in the existing product's store", () => {
     const [entry] = reviewRows(
-      [row({ nombre: "Kraft", slug: "kraft", precio: "5", categoria: "papeleria" })],
+      [
+        row({
+          nombre: "Kraft",
+          slug: "kraft",
+          precio: "5",
+          categoria: "papeleria",
+        }),
+      ],
       context([
-        existingProduct({ id: 20, slug: "kraft", name: "Kraft", price: 5, storeCategory: "supplies" }),
+        existingProduct({
+          id: 20,
+          slug: "kraft",
+          name: "Kraft",
+          price: 5,
+          storeCategory: "supplies",
+        }),
       ]),
       update,
     );

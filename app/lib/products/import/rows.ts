@@ -144,7 +144,8 @@ export function parseAmount(raw: string, decimals = 2): Parsed<number> {
     const mark = lastDot >= 0 ? "." : ",";
     const parts = text.split(mark);
     if (parts.length > 2) {
-      if (!isGrouped(text, mark)) return { ok: false, reason: "no es un número" };
+      if (!isGrouped(text, mark))
+        return { ok: false, reason: "no es un número" };
       integerPart = parts.join("");
     } else if (parts[1].length === 3 && parts[0] !== "0" && parts[0] !== "") {
       return {
@@ -325,7 +326,8 @@ export function reviewRows(
     const slugResult = slugs[index];
     const slug = slugResult.ok ? slugResult.value : null;
     // Without a name there is nothing to derive from: one error is enough.
-    if (!slugResult.ok && (name || cell("slug"))) errors.push(slugResult.reason);
+    if (!slugResult.ok && (name || cell("slug")))
+      errors.push(slugResult.reason);
     const sharedWith = slug ? (linesBySlug.get(slug) ?? []) : [];
     if (slug && sharedWith.length > 1) {
       errors.push(

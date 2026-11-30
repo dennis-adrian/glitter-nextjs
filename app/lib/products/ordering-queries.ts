@@ -17,9 +17,9 @@ import {
 } from "@/app/lib/store/category";
 import { getCurrentUserProfile } from "@/app/lib/users/helpers";
 import type {
-  VitrinaContext,
-  VitrinaContextGroup,
-  VitrinaProduct,
+  ShowcaseContext,
+  ShowcaseContextGroup,
+  ShowcaseProduct,
 } from "./ordering-definitions";
 
 /**
@@ -38,9 +38,9 @@ async function assertAdmin() {
   if (profile?.role !== "admin") throw new Error("Unauthorized");
 }
 
-/** Everything the Vitrina can order: each section's categories, then collections. */
-export async function fetchVitrinaContextGroups(): Promise<
-  VitrinaContextGroup[]
+/** Everything the Showcase can order: each section's categories, then collections. */
+export async function fetchShowcaseContextGroups(): Promise<
+  ShowcaseContextGroup[]
 > {
   await assertAdmin();
   const [categories, uncategorized, collections] = await Promise.all([
@@ -65,7 +65,7 @@ export async function fetchVitrinaContextGroups(): Promise<
       .orderBy(asc(merchCollections.sortOrder), desc(merchCollections.id)),
   ]);
 
-  const groups: VitrinaContextGroup[] = STORE_CATEGORIES.map(
+  const groups: ShowcaseContextGroup[] = STORE_CATEGORIES.map(
     (storeCategory: StoreCategory) => ({
       label: STORE_CATEGORY_BADGE_LABELS[storeCategory],
       options: [
@@ -110,9 +110,9 @@ export async function fetchVitrinaContextGroups(): Promise<
  * Every product of the context in its effective order, hidden and sold-out
  * ones included: they keep a position for when they come back.
  */
-export async function fetchVitrinaProducts(
-  context: VitrinaContext,
-): Promise<VitrinaProduct[]> {
+export async function fetchShowcaseProducts(
+  context: ShowcaseContext,
+): Promise<ShowcaseProduct[]> {
   await assertAdmin();
 
   const orderedIds =

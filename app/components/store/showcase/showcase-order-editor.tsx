@@ -20,14 +20,14 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import {
-  buildVitrinaAnnouncements,
+  buildShowcaseAnnouncements,
   positionMessage,
-  vitrinaScreenReaderInstructions,
-} from "@/app/components/store/vitrina/announcements";
-import VitrinaContextPicker from "@/app/components/store/vitrina/vitrina-context-picker";
-import VitrinaDiscardDialog from "@/app/components/store/vitrina/vitrina-discard-dialog";
-import VitrinaProductCard from "@/app/components/store/vitrina/vitrina-product-card";
-import VitrinaSaveBar from "@/app/components/store/vitrina/vitrina-save-bar";
+  showcaseScreenReaderInstructions,
+} from "@/app/components/store/showcase/announcements";
+import ShowcaseContextPicker from "@/app/components/store/showcase/showcase-context-picker";
+import ShowcaseDiscardDialog from "@/app/components/store/showcase/showcase-discard-dialog";
+import ShowcaseProductCard from "@/app/components/store/showcase/showcase-product-card";
+import ShowcaseSaveBar from "@/app/components/store/showcase/showcase-save-bar";
 import { Alert, AlertDescription, AlertTitle } from "@/app/components/ui/alert";
 import { Button } from "@/app/components/ui/button";
 import { toastActionError } from "@/app/lib/errors/action-error";
@@ -36,34 +36,34 @@ import {
   saveCollectionProductOrder,
 } from "@/app/lib/products/ordering";
 import {
-  vitrinaContextHref,
-  type VitrinaContext,
-  type VitrinaContextGroup,
-  type VitrinaProduct,
+  showcaseContextHref,
+  type ShowcaseContext,
+  type ShowcaseContextGroup,
+  type ShowcaseProduct,
 } from "@/app/lib/products/ordering-definitions";
 
-type VitrinaOrderEditorProps = {
-  groups: VitrinaContextGroup[];
-  context: VitrinaContext;
+type ShowcaseOrderEditorProps = {
+  groups: ShowcaseContextGroup[];
+  context: ShowcaseContext;
   /** The context's products in their saved order. */
-  products: VitrinaProduct[];
+  products: ShowcaseProduct[];
 };
 
 /** Past this many cards the save bar is repeated under the grid. */
 const LONG_GRID = 8;
 
-export default function VitrinaOrderEditor({
+export default function ShowcaseOrderEditor({
   groups,
   context,
   products,
-}: VitrinaOrderEditorProps) {
+}: ShowcaseOrderEditorProps) {
   const router = useRouter();
   const [items, setItems] = useState(products);
   const [saved, setSaved] = useState(products);
   const [previousProducts, setPreviousProducts] = useState(products);
   const [stale, setStale] = useState(false);
   const [announcement, setAnnouncement] = useState("");
-  const [pendingContext, setPendingContext] = useState<VitrinaContext | null>(
+  const [pendingContext, setPendingContext] = useState<ShowcaseContext | null>(
     null,
   );
   const [saving, startSaving] = useTransition();
@@ -97,7 +97,7 @@ export default function VitrinaOrderEditor({
     }),
   );
   const announcements = useMemo(
-    () => buildVitrinaAnnouncements(items),
+    () => buildShowcaseAnnouncements(items),
     [items],
   );
 
@@ -109,16 +109,16 @@ export default function VitrinaOrderEditor({
     setItems(arrayMove(items, from, to));
   }
 
-  function moveTo(product: VitrinaProduct, to: number) {
+  function moveTo(product: ShowcaseProduct, to: number) {
     const from = items.findIndex((item) => item.id === product.id);
     if (from < 0 || from === to) return;
     setItems(arrayMove(items, from, to));
     setAnnouncement(positionMessage(product.name, to + 1, items.length));
   }
 
-  function goTo(next: VitrinaContext) {
+  function goTo(next: ShowcaseContext) {
     startNavigating(() => {
-      router.push(vitrinaContextHref(next));
+      router.push(showcaseContextHref(next));
     });
   }
 
@@ -154,7 +154,7 @@ export default function VitrinaOrderEditor({
   }
 
   const saveBar = (
-    <VitrinaSaveBar
+    <ShowcaseSaveBar
       dirty={dirty}
       saving={saving}
       blockedReason={
@@ -170,7 +170,7 @@ export default function VitrinaOrderEditor({
 
   return (
     <div className="space-y-4">
-      <VitrinaContextPicker
+      <ShowcaseContextPicker
         groups={groups}
         active={context}
         disabled={saving || navigating}
@@ -216,13 +216,13 @@ export default function VitrinaOrderEditor({
           <DndContext
             // A fixed id: dnd-kit's own counter differs between the server
             // and the browser, which breaks hydration of `aria-describedby`.
-            id="vitrina-order"
+            id="showcase-order"
             sensors={sensors}
             collisionDetection={closestCenter}
             onDragEnd={handleDragEnd}
             accessibility={{
               announcements,
-              screenReaderInstructions: vitrinaScreenReaderInstructions,
+              screenReaderInstructions: showcaseScreenReaderInstructions,
             }}
           >
             <SortableContext
@@ -231,7 +231,7 @@ export default function VitrinaOrderEditor({
             >
               <ol className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
                 {items.map((product, index) => (
-                  <VitrinaProductCard
+                  <ShowcaseProductCard
                     key={product.id}
                     product={product}
                     position={index + 1}
@@ -252,7 +252,7 @@ export default function VitrinaOrderEditor({
         {announcement}
       </p>
 
-      <VitrinaDiscardDialog
+      <ShowcaseDiscardDialog
         open={pendingContext !== null}
         onCancel={() => setPendingContext(null)}
         onDiscard={() => {

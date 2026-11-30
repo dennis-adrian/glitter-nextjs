@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
-import VitrinaOrderEditor from "@/app/components/store/vitrina/vitrina-order-editor";
+import ShowcaseOrderEditor from "@/app/components/store/showcase/showcase-order-editor";
 import {
-  resolveVitrinaContext,
-  vitrinaContextKey,
+  resolveShowcaseContext,
+  showcaseContextKey,
 } from "@/app/lib/products/ordering-definitions";
 import {
-  fetchVitrinaContextGroups,
-  fetchVitrinaProducts,
+  fetchShowcaseContextGroups,
+  fetchShowcaseProducts,
 } from "@/app/lib/products/ordering-queries";
 import { getCurrentUserProfile } from "@/app/lib/users/helpers";
 
@@ -18,15 +18,15 @@ type Props = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 };
 
-export default async function VitrinaPage({ searchParams }: Props) {
+export default async function ShowcasePage({ searchParams }: Props) {
   const profile = await getCurrentUserProfile();
   if (profile?.role !== "admin") redirect("/dashboard/store");
 
   const [params, groups] = await Promise.all([
     searchParams,
-    fetchVitrinaContextGroups(),
+    fetchShowcaseContextGroups(),
   ]);
-  const context = resolveVitrinaContext(params, groups);
+  const context = resolveShowcaseContext(params, groups);
 
   return (
     <div className="space-y-6">
@@ -40,13 +40,13 @@ export default async function VitrinaPage({ searchParams }: Props) {
         </p>
       </div>
       {context ? (
-        <VitrinaOrderEditor
+        <ShowcaseOrderEditor
           // A different list is a different editor: its unsaved order must
           // not leak into the next one.
-          key={vitrinaContextKey(context)}
+          key={showcaseContextKey(context)}
           groups={groups}
           context={context}
-          products={await fetchVitrinaProducts(context)}
+          products={await fetchShowcaseProducts(context)}
         />
       ) : null}
     </div>

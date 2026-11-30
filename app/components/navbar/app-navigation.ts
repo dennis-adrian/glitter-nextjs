@@ -628,10 +628,10 @@ const STORE_ADMIN: NavSection = {
       icon: GiftIcon,
     },
     {
-      key: "admin-store-vitrina",
+      key: "admin-store-showcase",
       label: "Vitrina",
       description: "El orden de los productos en la tienda",
-      href: "/dashboard/store/vitrina",
+      href: "/dashboard/store/showcase",
       icon: LayoutGridIcon,
     },
     {

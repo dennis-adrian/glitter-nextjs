@@ -10,11 +10,11 @@ import {
 import Image from "next/image";
 
 import MediaPlaceholder from "@/app/components/atoms/media-placeholder";
-import type { VitrinaProduct } from "@/app/lib/products/ordering-definitions";
+import type { ShowcaseProduct } from "@/app/lib/products/ordering-definitions";
 import { cn } from "@/app/lib/utils";
 
-type VitrinaProductCardProps = {
-  product: VitrinaProduct;
+type ShowcaseProductCardProps = {
+  product: ShowcaseProduct;
   position: number;
   total: number;
   disabled: boolean;
@@ -25,14 +25,14 @@ type VitrinaProductCardProps = {
 const controlClasses =
   "flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground";
 
-export default function VitrinaProductCard({
+export default function ShowcaseProductCard({
   product,
   position,
   total,
   disabled,
   onMoveFirst,
   onMoveLast,
-}: VitrinaProductCardProps) {
+}: ShowcaseProductCardProps) {
   const {
     attributes,
     listeners,

@@ -23,7 +23,7 @@ import {
 } from "@/db/schema";
 
 /**
- * The Vitrina's manual product order against a real database: one position
+ * The Showcase's manual product order against a real database: one position
  * per product inside its category, one per collection it belongs to, a save
  * refused when the set on screen is no longer the set stored, and positions
  * that survive saving the collection or the product again.
@@ -73,8 +73,8 @@ vi.mock("@/app/lib/users/helpers", () => ({
 
 let saveCategoryProductOrder: (typeof import("./ordering"))["saveCategoryProductOrder"];
 let saveCollectionProductOrder: (typeof import("./ordering"))["saveCollectionProductOrder"];
-let fetchVitrinaProducts: (typeof import("./ordering-queries"))["fetchVitrinaProducts"];
-let fetchVitrinaContextGroups: (typeof import("./ordering-queries"))["fetchVitrinaContextGroups"];
+let fetchShowcaseProducts: (typeof import("./ordering-queries"))["fetchShowcaseProducts"];
+let fetchShowcaseContextGroups: (typeof import("./ordering-queries"))["fetchShowcaseContextGroups"];
 let fetchMerchCollections: (typeof import("@/app/lib/merch/collections"))["fetchMerchCollections"];
 let syncMerchCollections: (typeof import("@/app/lib/merch/collections"))["syncMerchCollections"];
 let saveMerchCollection: (typeof import("@/app/lib/merch/actions"))["saveMerchCollection"];
@@ -159,7 +159,7 @@ describeDatabase("manual product order (Vitrina)", () => {
   beforeAll(async () => {
     ({ saveCategoryProductOrder, saveCollectionProductOrder } =
       await import("./ordering"));
-    ({ fetchVitrinaProducts, fetchVitrinaContextGroups } =
+    ({ fetchShowcaseProducts, fetchShowcaseContextGroups } =
       await import("./ordering-queries"));
     ({ fetchMerchCollections, syncMerchCollections } =
       await import("@/app/lib/merch/collections"));
@@ -230,7 +230,7 @@ describeDatabase("manual product order (Vitrina)", () => {
 
   it("shows an unordered category newest first and saves positions 0..n-1", async () => {
     expect(
-      (await fetchVitrinaProducts(categoryContext())).map((item) => item.id),
+      (await fetchShowcaseProducts(categoryContext())).map((item) => item.id),
     ).toEqual([c, b, a]);
 
     const result = await saveCategoryProductOrder({
@@ -245,7 +245,7 @@ describeDatabase("manual product order (Vitrina)", () => {
       [a, 2],
     ]);
     expect(
-      (await fetchVitrinaProducts(categoryContext())).map((item) => item.id),
+      (await fetchShowcaseProducts(categoryContext())).map((item) => item.id),
     ).toEqual([b, c, a]);
     // The other category is not touched.
     expect(await categoryPositions(otherCategoryId)).toEqual([[other, 0]]);
@@ -256,7 +256,7 @@ describeDatabase("manual product order (Vitrina)", () => {
       .update(products)
       .set({ isVisible: false, stock: 0 })
       .where(eq(products.id, b));
-    const items = await fetchVitrinaProducts(categoryContext());
+    const items = await fetchShowcaseProducts(categoryContext());
     expect(items.find((item) => item.id === b)).toMatchObject({
       isVisible: false,
       outOfStock: true,
@@ -266,7 +266,7 @@ describeDatabase("manual product order (Vitrina)", () => {
       outOfStock: false,
     });
 
-    const options = (await fetchVitrinaContextGroups()).flatMap(
+    const options = (await fetchShowcaseContextGroups()).flatMap(
       (group) => group.options,
     );
     expect(
@@ -299,7 +299,7 @@ describeDatabase("manual product order (Vitrina)", () => {
       storeCategory: "merch" as const,
       productCategoryId: null,
     };
-    const ids = (await fetchVitrinaProducts(uncategorised)).map(
+    const ids = (await fetchShowcaseProducts(uncategorised)).map(
       (item) => item.id,
     );
     expect(ids).toContain(d);
@@ -316,7 +316,7 @@ describeDatabase("manual product order (Vitrina)", () => {
       ).success,
     ).toBe(true);
     expect(
-      (await fetchVitrinaProducts(uncategorised)).map((item) => item.id),
+      (await fetchShowcaseProducts(uncategorised)).map((item) => item.id),
     ).toEqual(reordered);
     expect(await categoryPositions(categoryId)).toEqual([
       [a, 0],
@@ -379,7 +379,7 @@ describeDatabase("manual product order (Vitrina)", () => {
     ]);
     expect(await publicCollectionProductIds()).toEqual([b, a, c]);
     expect(
-      (await fetchVitrinaProducts({ kind: "collection", collectionId })).map(
+      (await fetchShowcaseProducts({ kind: "collection", collectionId })).map(
         (item) => item.id,
       ),
     ).toEqual([b, a, c]);
@@ -544,7 +544,7 @@ describeDatabase("manual product order (Vitrina)", () => {
     expect(
       await saveCollectionProductOrder({ collectionId, orderedIds: [b, c, a] }),
     ).toMatchObject({ success: false });
-    await expect(fetchVitrinaProducts(categoryContext())).rejects.toThrow(
+    await expect(fetchShowcaseProducts(categoryContext())).rejects.toThrow(
       "Unauthorized",
     );
     expect(await categoryPositions(categoryId)).toEqual([

@@ -2,7 +2,7 @@
 
 import { Button } from "@/app/components/ui/button";
 
-type VitrinaSaveBarProps = {
+type ShowcaseSaveBarProps = {
   dirty: boolean;
   saving: boolean;
   /** Why saving is off even with changes on screen. */
@@ -11,13 +11,13 @@ type VitrinaSaveBarProps = {
   onReset: () => void;
 };
 
-export default function VitrinaSaveBar({
+export default function ShowcaseSaveBar({
   dirty,
   saving,
   blockedReason,
   onSave,
   onReset,
-}: VitrinaSaveBarProps) {
+}: ShowcaseSaveBarProps) {
   const status = blockedReason
     ? blockedReason
     : dirty

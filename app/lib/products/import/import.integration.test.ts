@@ -151,7 +151,11 @@ describeDatabase("product import", () => {
     const created = await db()
       .insert(productCategories)
       .values([
-        { name: `${tag} Papelería`, slug: `${tag}-papeleria`, storeCategory: "merch" },
+        {
+          name: `${tag} Papelería`,
+          slug: `${tag}-papeleria`,
+          storeCategory: "merch",
+        },
         {
           name: `${tag} Papelería`,
           slug: `${tag}-papeleria`,
@@ -163,7 +167,9 @@ describeDatabase("product import", () => {
         storeCategory: productCategories.storeCategory,
       });
     merchCategoryId = created.find((c) => c.storeCategory === "merch")!.id;
-    suppliesCategoryId = created.find((c) => c.storeCategory === "supplies")!.id;
+    suppliesCategoryId = created.find(
+      (c) => c.storeCategory === "supplies",
+    )!.id;
   });
 
   afterEach(async () => {
@@ -248,7 +254,12 @@ describeDatabase("product import", () => {
     ];
 
     const reviewed = await review(rows);
-    expect(reviewed.counts).toEqual({ new: 2, update: 0, unchanged: 0, error: 2 });
+    expect(reviewed.counts).toEqual({
+      new: 2,
+      update: 0,
+      unchanged: 0,
+      error: 2,
+    });
 
     const result = await importRows(rows);
     expect(result).toMatchObject({ success: true, created: 2, updated: 0 });
@@ -285,7 +296,9 @@ describeDatabase("product import", () => {
       updateExisting: false,
     });
     expect(result).toMatchObject({ success: true, created: 1 });
-    expect(await fetchProduct("pin-de-gato")).toMatchObject({ isVisible: true });
+    expect(await fetchProduct("pin-de-gato")).toMatchObject({
+      isVisible: true,
+    });
   });
 
   it("treats an existing slug as an error unless updating is on", async () => {
@@ -313,11 +326,21 @@ describeDatabase("product import", () => {
     const before = await fetchProduct("pin");
 
     const rows = [
-      row(2, { nombre: "Pin dorado", slug: slug("pin"), precio: "12", stock: "8" }),
+      row(2, {
+        nombre: "Pin dorado",
+        slug: slug("pin"),
+        precio: "12",
+        stock: "8",
+      }),
       row(3, { nombre: "Nuevo", slug: slug("nuevo"), precio: "1" }),
     ];
     const reviewed = await review(rows, updating);
-    expect(reviewed.counts).toEqual({ new: 1, update: 1, unchanged: 0, error: 0 });
+    expect(reviewed.counts).toEqual({
+      new: 1,
+      update: 1,
+      unchanged: 0,
+      error: 0,
+    });
     expect(reviewed.rows[0].changes).toEqual([
       "Nombre: «Pin» → «Pin dorado»",
       "Precio: Bs10 → Bs12",
@@ -351,7 +374,9 @@ describeDatabase("product import", () => {
   });
 
   it("writes nothing when a write fails midway", async () => {
-    await importRows([row(2, { nombre: "Pin", slug: slug("pin"), precio: "10" })]);
+    await importRows([
+      row(2, { nombre: "Pin", slug: slug("pin"), precio: "10" }),
+    ]);
 
     // The new rows are inserted first; this makes the update after them fail.
     await db().execute(sql`
@@ -412,7 +437,11 @@ describeDatabase("product import", () => {
 
   it("refuses more than 500 rows", async () => {
     const rows = Array.from({ length: 501 }, (_, index) =>
-      row(index + 2, { nombre: `N${index}`, slug: slug(`n${index}`), precio: "1" }),
+      row(index + 2, {
+        nombre: `N${index}`,
+        slug: slug(`n${index}`),
+        precio: "1",
+      }),
     );
     const result = await actions.reviewProductImport({ rows, options: hidden });
     expect(result).toMatchObject({ success: false });
@@ -505,7 +534,11 @@ describeDatabase("product import", () => {
 
     storage.fetchPublicImage.mockImplementation(async (url: string) => {
       if (url.includes("rota")) throw new Error("not an image");
-      return { body: Buffer.from([1, 2, 3]), type: "image/jpeg", extension: "jpg" };
+      return {
+        body: Buffer.from([1, 2, 3]),
+        type: "image/jpeg",
+        extension: "jpg",
+      };
     });
     storage.uploadFiles.mockResolvedValue({
       data: { ufsUrl: `https://utfs.io/f/${tag}-copied` },

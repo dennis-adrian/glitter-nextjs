@@ -71,7 +71,7 @@ export async function saveMerchCollection(input: CollectionInput) {
               .returning({ id: merchCollections.id });
       if (!saved) throw new Error("La colección ya no existe.");
       // Products that stay keep their row, and with it the position set in
-      // the Vitrina; new ones go to the end. A collection with nothing kept
+      // the Showcase; new ones go to the end. A collection with nothing kept
       // starts unordered (every position 0), which reads as the default order.
       const current = await tx
         .select({

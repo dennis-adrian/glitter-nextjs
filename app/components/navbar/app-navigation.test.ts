@@ -198,7 +198,7 @@ describe("buildAppNavigation groups", () => {
       "/dashboard/store/categories",
       "/dashboard/store/collections",
       "/dashboard/store/bundles",
-      "/dashboard/store/vitrina",
+      "/dashboard/store/showcase",
       "/dashboard/store/settings",
     ]);
     expect(hrefs(operation.items)).not.toContain("/dashboard/store/analytics");

@@ -213,7 +213,8 @@ export async function runProductImport(input: {
           .insert(products)
           .values(creates.map((plan) => ({ ...plan.values, slug: plan.slug })))
           .returning({ id: products.id, slug: products.slug });
-        for (const product of inserted) createdIds.set(product.slug, product.id);
+        for (const product of inserted)
+          createdIds.set(product.slug, product.id);
       }
 
       const now = new Date();
@@ -332,7 +333,10 @@ export async function attachImportImages(input: {
             eq(productImages.uploadStatus, "pending"),
           ),
         )
-        .returning({ id: productImages.id, productId: productImages.productId });
+        .returning({
+          id: productImages.id,
+          productId: productImages.productId,
+        });
       if (updated.length === 0) {
         failed.push(match.fileName);
         continue;

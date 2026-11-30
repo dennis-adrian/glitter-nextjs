@@ -17,7 +17,7 @@ type ProductTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
  * A collection's products in page order: the manual position set in the
- * Vitrina, then what the storefront showed before there was one, so a
+ * Showcase, then what the storefront showed before there was one, so a
  * collection nobody has ordered reads as it always did.
  */
 export const collectionProductOrder = [

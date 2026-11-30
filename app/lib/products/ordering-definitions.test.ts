@@ -1,52 +1,52 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  resolveVitrinaContext,
-  vitrinaContextHref,
-  vitrinaContextKey,
-  type VitrinaContext,
-  type VitrinaContextGroup,
+  resolveShowcaseContext,
+  showcaseContextHref,
+  showcaseContextKey,
+  type ShowcaseContext,
+  type ShowcaseContextGroup,
 } from "./ordering-definitions";
 
-const totes: VitrinaContext = {
+const totes: ShowcaseContext = {
   kind: "category",
   storeCategory: "merch",
   productCategoryId: 7,
 };
-const merchLoose: VitrinaContext = {
+const merchLoose: ShowcaseContext = {
   kind: "category",
   storeCategory: "merch",
   productCategoryId: null,
 };
-const paper: VitrinaContext = {
+const paper: ShowcaseContext = {
   kind: "category",
   storeCategory: "supplies",
   productCategoryId: 9,
 };
-const suppliesLoose: VitrinaContext = {
+const suppliesLoose: ShowcaseContext = {
   kind: "category",
   storeCategory: "supplies",
   productCategoryId: null,
 };
-const classics: VitrinaContext = { kind: "collection", collectionId: 3 };
+const classics: ShowcaseContext = { kind: "collection", collectionId: 3 };
 
-const option = (context: VitrinaContext) => ({
+const option = (context: ShowcaseContext) => ({
   context,
-  label: vitrinaContextKey(context),
+  label: showcaseContextKey(context),
   productCount: 0,
 });
-const groups: VitrinaContextGroup[] = [
+const groups: ShowcaseContextGroup[] = [
   { label: "Tiendita", options: [option(totes), option(merchLoose)] },
   { label: "Insumos", options: [option(paper), option(suppliesLoose)] },
   { label: "Colecciones", options: [option(classics)] },
 ];
 
-function fromHref(context: VitrinaContext) {
-  const url = new URL(vitrinaContextHref(context), "https://example.test");
-  return resolveVitrinaContext(Object.fromEntries(url.searchParams), groups);
+function fromHref(context: ShowcaseContext) {
+  const url = new URL(showcaseContextHref(context), "https://example.test");
+  return resolveShowcaseContext(Object.fromEntries(url.searchParams), groups);
 }
 
-describe("resolveVitrinaContext", () => {
+describe("resolveShowcaseContext", () => {
   it("round-trips every context through its own link", () => {
     for (const context of [totes, merchLoose, paper, suppliesLoose, classics]) {
       expect(fromHref(context)).toEqual(context);
@@ -54,9 +54,9 @@ describe("resolveVitrinaContext", () => {
   });
 
   it("finds a category by id alone, whatever its section", () => {
-    expect(resolveVitrinaContext({ tipo: "9" }, groups)).toEqual(paper);
+    expect(resolveShowcaseContext({ tipo: "9" }, groups)).toEqual(paper);
     expect(
-      resolveVitrinaContext({ tipo: "9", category: "merch" }, groups),
+      resolveShowcaseContext({ tipo: "9", category: "merch" }, groups),
     ).toEqual(paper);
   });
 
@@ -66,18 +66,21 @@ describe("resolveVitrinaContext", () => {
       { tipo: "404" },
       { tipo: "abc" },
       { tipo: "-7" },
-      { coleccion: "404" },
-      { coleccion: ["x", "3"] },
+      { collection: "404" },
+      { collection: ["x", "3"] },
       { category: "supplies" },
     ]) {
-      expect(resolveVitrinaContext(params, groups)).toEqual(totes);
+      expect(resolveShowcaseContext(params, groups)).toEqual(totes);
     }
     expect(
-      resolveVitrinaContext({ tipo: "sin-categoria", category: "all" }, groups),
+      resolveShowcaseContext(
+        { tipo: "uncategorized", category: "all" },
+        groups,
+      ),
     ).toEqual(merchLoose);
   });
 
   it("has nothing to resolve without options", () => {
-    expect(resolveVitrinaContext({}, [])).toBeNull();
+    expect(resolveShowcaseContext({}, [])).toBeNull();
   });
 });
