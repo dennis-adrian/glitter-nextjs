@@ -158,7 +158,11 @@ export async function fetchProducts(
       orderBy:
         sort === "updatedAt"
           ? [desc(products.updatedAt)]
-          : [desc(products.isFeatured), desc(products.createdAt)],
+          : [
+              asc(products.sortOrder),
+              desc(products.isFeatured),
+              desc(products.createdAt),
+            ],
     });
     const rows = visibleOnly ? fetched.map(toStorefrontProduct) : fetched;
 
@@ -166,7 +170,13 @@ export async function fetchProducts(
       return rows;
     }
 
+    // The admin's manual order leads. Until someone sets one every product
+    // sits at 0, and the list falls back to in stock first, newest first.
     return rows.sort((a, b) => {
+      if (a.sortOrder !== b.sortOrder) {
+        return a.sortOrder - b.sortOrder;
+      }
+
       const aInStock = getProductEffectiveStock(a) > 0 ? 0 : 1;
       const bInStock = getProductEffectiveStock(b) > 0 ? 0 : 1;
       if (aInStock !== bInStock) {

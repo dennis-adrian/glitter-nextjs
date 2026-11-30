@@ -21,11 +21,13 @@ const bannerCollection = vi.hoisted(() => ({
 }));
 vi.mock("@/app/lib/merch/collections", () => ({
   fetchPublicMerchCollection: async (slug: string) =>
-    [collection, bannerCollection].find((entry) => entry.slug === slug) ??
-    null,
+    [collection, bannerCollection].find((entry) => entry.slug === slug) ?? null,
   fetchMerchCollections: async () => [collection, bannerCollection],
 }));
 vi.mock("@/app/lib/products/queries", () => ({ fetchProducts: vi.fn() }));
+vi.mock("@/app/lib/product_categories/queries", () => ({
+  fetchPublicProductCategories: vi.fn().mockResolvedValue([]),
+}));
 vi.mock("@/app/lib/merch/bundles", () => ({
   fetchPublicBundles: async () => [],
 }));

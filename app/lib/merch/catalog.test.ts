@@ -19,6 +19,10 @@ const product = (
   isFeatured: false,
   isVisible: true,
   storeCategory: "merch",
+  productCategoryId: null,
+  sortOrder: 0,
+  discountStartsAt: null,
+  discountEndsAt: null,
   availableDate: null,
   discount: 0,
   discountUnit: "percentage",
@@ -156,6 +160,19 @@ describe("merch catalog", () => {
     expect(
       ids(filterMerchCatalog(items, [], { ...filters, sort: "newest" })),
     ).toEqual([2, 1]);
+  });
+  it("puts the admin's manual order ahead of featured and newest", () => {
+    const items = [
+      product(1, { isFeatured: true, sortOrder: 2 }),
+      product(2, { sortOrder: 1 }),
+      product(3, { sortOrder: 1, createdAt: new Date("2026-03-01") }),
+      product(4, { sortOrder: 1, isFeatured: true }),
+    ];
+    expect(ids(filterMerchCatalog(items, [], filters))).toEqual([4, 3, 2, 1]);
+    // Only "Destacados" follows it: the other orders say what they sort by.
+    expect(
+      ids(filterMerchCatalog(items, [], { ...filters, sort: "newest" })),
+    ).toEqual([3, 4, 2, 1]);
   });
   it("excludes rental-only merch from the purchase availability filter", () => {
     expect(

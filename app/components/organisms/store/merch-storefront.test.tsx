@@ -211,7 +211,7 @@ it("keeps the collection scope when filtering and clearing filters", () => {
     screen.getByRole("combobox", { name: "Ordenar productos" }),
     { key: "ArrowDown" },
   );
-  fireEvent.click(screen.getByRole("option", { name: "Menor precio" }));
+  fireEvent.click(screen.getByRole("option", { name: "Precio menor a mayor" }));
   expect(state.push).toHaveBeenCalledWith(
     "/merch/collections/clasicos?q=Producto&sort=price-asc#catalogo",
     { scroll: false },
@@ -281,4 +281,69 @@ it("shows only bundles on a collection page without products", () => {
   expect(
     screen.queryByRole("heading", { name: "Productos de la colección" }),
   ).toBeNull();
+});
+
+const category = {
+  id: 4,
+  name: "Totebags",
+  slug: "totebags",
+  storeCategory: "merch" as const,
+  imageUrl: null,
+  isVisible: true,
+  sortOrder: 0,
+  productCount: 1,
+};
+
+it("offers the categories as tiles with their product count on the home", () => {
+  render(
+    <MerchStorefront
+      products={products}
+      collections={[collection]}
+      categories={[
+        category,
+        {
+          ...category,
+          id: 5,
+          name: "Stickers",
+          slug: "stickers",
+          imageUrl: "/img/stickers.png",
+          productCount: 8,
+        },
+      ]}
+    />,
+  );
+  const section = screen.getByRole("region", { name: "Comprá por categoría" });
+  const links = [...section.querySelectorAll("a")];
+  expect(links.map((link) => link.getAttribute("href"))).toEqual([
+    "/merch/categoria/totebags",
+    "/merch/categoria/stickers",
+  ]);
+  expect(links[0].textContent).toContain("1 producto");
+  expect(links[0].querySelector("img")).toBeNull();
+  expect(links[1].textContent).toContain("8 productos");
+  expect(links[1].querySelector("img")?.getAttribute("src")).toContain(
+    "stickers.png",
+  );
+});
+
+it("leaves the home as it was while the store has no categories", () => {
+  render(<MerchStorefront products={products} collections={[collection]} />);
+  expect(
+    screen.queryByRole("region", { name: "Comprá por categoría" }),
+  ).toBeNull();
+});
+
+it("keeps categories off a collection's page and the search out of the catalog", () => {
+  render(
+    <MerchStorefront
+      products={products}
+      collections={[collection]}
+      collection={collection}
+      categories={[category]}
+    />,
+  );
+  expect(
+    screen.queryByRole("region", { name: "Comprá por categoría" }),
+  ).toBeNull();
+  expect(screen.queryByRole("search")).toBeNull();
 });
