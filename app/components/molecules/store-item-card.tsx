@@ -19,6 +19,7 @@ import { useCartContext } from "@/app/components/providers/cart-provider";
 import { addToCart } from "@/app/lib/cart/actions";
 import { buildCartLineKey, productLineCapNotice } from "@/app/lib/cart/utils";
 import {
+  getActiveDiscount,
   getProductPriceAtPurchase,
   getRentalPriceAtPurchase,
 } from "@/app/lib/orders/utils";
@@ -95,6 +96,8 @@ export default function StoreItemCard({
     showDualMode ||
     showIneligibleDualModal;
 
+  // Outside its window a discount is neither charged nor advertised.
+  const activeDiscount = getActiveDiscount(product);
   const purchasePrices = hasVariants
     ? variants.map((variant) => ({
         current: getProductPriceAtPurchase(product, variant),
@@ -252,8 +255,8 @@ export default function StoreItemCard({
           <div className="absolute top-3 left-3 z-10 flex flex-col gap-2">
             <ProductStatusBadge
               status={product.status}
-              discount={product.discount}
-              discountUnit={product.discountUnit}
+              discount={activeDiscount?.value ?? 0}
+              discountUnit={activeDiscount?.unit}
               stock={
                 purchaseInStock
                   ? getProductEffectiveStock(product)

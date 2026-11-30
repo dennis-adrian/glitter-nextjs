@@ -9,6 +9,7 @@ import StoreProductImages from "@/app/components/molecules/store-product-images"
 import { useCartContext } from "@/app/components/providers/cart-provider";
 import { formatDisplayDate } from "@/app/lib/formatters";
 import {
+  getActiveDiscount,
   getProductPriceAtPurchase,
   getRentalPriceAtPurchase,
 } from "@/app/lib/orders/utils";
@@ -64,7 +65,7 @@ export default function ProductDetailContent({
       : getLowestVisibleVariantPrice(product);
   const originalPrice =
     selectedVariant?.price == null &&
-    product.discount &&
+    getActiveDiscount(product) &&
     Math.abs(product.price - price) > 0.001
       ? product.price
       : null;
