@@ -60,13 +60,21 @@ async function loadContext(
     ),
   ];
 
-  const categories = await executor
+  const categoryQuery = executor
     .select({
       id: productCategories.id,
       name: productCategories.name,
       storeCategory: productCategories.storeCategory,
     })
     .from(productCategories);
+  // Categories before products, the order a category deletion takes its
+  // locks in, so the two cannot deadlock. Holding them also means a category
+  // the rows are about to reference cannot be deleted under the import: a
+  // deletion already in flight is waited for, and the category it removed is
+  // then simply not found, which turns up as a stale review.
+  const categories = await (lock
+    ? categoryQuery.for("key share")
+    : categoryQuery);
 
   const existing = new Map<string, ExistingProduct>();
   if (slugs.length === 0) return { categories, existing };

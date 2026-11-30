@@ -433,6 +433,57 @@ describeDatabase("product import", () => {
     expect(await fetchProduct("uno")).toMatchObject({ price: 7 });
   });
 
+  it("answers a stale review when a category is deleted while the import waits", async () => {
+    const [doomed] = await db()
+      .insert(productCategories)
+      .values({
+        name: `${tag} Efímera`,
+        slug: `${tag}-efimera`,
+        storeCategory: "merch",
+      })
+      .returning({ id: productCategories.id });
+    const rows = [
+      row(2, {
+        name: "Con categoría",
+        price: "10",
+        category: `${tag} efimera`,
+      }),
+    ];
+    const { counts } = await review(rows);
+    expect(counts.new).toBe(1);
+
+    // A deletion that has taken the category but not committed yet.
+    const deleter = await pool!.connect();
+    try {
+      await deleter.query("BEGIN");
+      await deleter.query("DELETE FROM product_categories WHERE id = $1", [
+        doomed.id,
+      ]);
+
+      const importing = actions.importProducts({
+        rows,
+        options: hidden,
+        imageFileNames: [],
+        expected: { create: counts.new, update: counts.update },
+      });
+      // The import is now waiting on the category, before any product.
+      const settled = await Promise.race([
+        importing.then(() => "done"),
+        new Promise((resolve) => setTimeout(() => resolve("waiting"), 400)),
+      ]);
+      expect(settled).toBe("waiting");
+
+      await deleter.query("COMMIT");
+      const result = await importing;
+      expect(result.success).toBe(false);
+      expect(result).toHaveProperty("review");
+      expect(await countTagged()).toBe(0);
+    } finally {
+      await deleter.query("ROLLBACK").catch(() => {});
+      deleter.release();
+    }
+  });
+
   it("refuses more than 500 rows", async () => {
     const rows = Array.from({ length: 501 }, (_, index) =>
       row(index + 2, {

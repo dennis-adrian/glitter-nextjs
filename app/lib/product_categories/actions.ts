@@ -1,10 +1,10 @@
 "use server";
 
-import { count, eq, max } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, max } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
 import { db } from "@/db";
-import { productCategories } from "@/db/schema";
+import { productCategories, products } from "@/db/schema";
 import { isUniqueViolationOn } from "@/app/lib/errors/postgres";
 import { getCurrentUserProfile } from "@/app/lib/users/helpers";
 import {
@@ -130,17 +130,61 @@ export async function saveProductCategory(
   }
 }
 
-/** Its products stay in the store, with no category. */
+/**
+ * Its products stay in the store, with no category. They join the end of
+ * their store's uncategorized products, in the order they had: a position
+ * only means something inside one list, so the ones they held in the deleted
+ * category are not carried into that one.
+ */
 export async function deleteProductCategory(id: number): Promise<ActionResult> {
   if (!(await isAdmin())) return NO_PERMISSION;
   if (!Number.isInteger(id) || id <= 0)
     return { success: false, message: "Categoría inválida." };
 
   try {
-    const [deleted] = await db
-      .delete(productCategories)
-      .where(eq(productCategories.id, id))
-      .returning({ id: productCategories.id });
+    const deleted = await db.transaction(async (tx) => {
+      // The category first, then its products: every writer that needs both
+      // takes them in this order.
+      const [category] = await tx
+        .select({ storeCategory: productCategories.storeCategory })
+        .from(productCategories)
+        .where(eq(productCategories.id, id))
+        .for("update");
+      if (!category) return false;
+
+      // In the order the storefront showed them.
+      const moving = await tx
+        .select({ id: products.id })
+        .from(products)
+        .where(eq(products.productCategoryId, id))
+        .orderBy(
+          asc(products.sortOrder),
+          desc(products.isFeatured),
+          desc(products.createdAt),
+          desc(products.id),
+        )
+        .for("update");
+      const [last] = await tx
+        .select({ value: max(products.sortOrder) })
+        .from(products)
+        .where(
+          and(
+            eq(products.storeCategory, category.storeCategory),
+            isNull(products.productCategoryId),
+          ),
+        );
+      const first = (last?.value ?? -1) + 1;
+
+      // The foreign key clears `product_category_id` on its products.
+      await tx.delete(productCategories).where(eq(productCategories.id, id));
+      for (const [offset, product] of moving.entries()) {
+        await tx
+          .update(products)
+          .set({ sortOrder: first + offset })
+          .where(eq(products.id, product.id));
+      }
+      return true;
+    });
     if (!deleted)
       return { success: false, message: "La categoría ya no existe." };
     revalidateCategorySurfaces();

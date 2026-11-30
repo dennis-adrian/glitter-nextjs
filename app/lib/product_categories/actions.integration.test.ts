@@ -255,6 +255,47 @@ describe.skipIf(!connectionString)("product categories", () => {
     ).toBeNull();
   });
 
+  it("puts a deleted category's products after the uncategorized ones, in the order they had", async () => {
+    const category = await create("temporal");
+    const position = async (
+      name: string,
+      sortOrder: number,
+      id: number | null,
+    ) => {
+      const [product] = await state.db
+        .insert(products)
+        .values({
+          name,
+          slug: `${PREFIX}${name}`,
+          price: 10,
+          productCategoryId: id,
+          sortOrder,
+        })
+        .returning({ id: products.id });
+      return product.id;
+    };
+    // Positions inside the category, which would land in the middle of the
+    // uncategorized list if they were kept.
+    const second = await position("segundo", 1, category);
+    const first = await position("primero", 0, category);
+    const looseA = await position("suelto-a", 0, null);
+    const looseB = await position("suelto-b", 1, null);
+
+    const result = await deleteProductCategory(category);
+    expect(result.success, result.message).toBe(true);
+
+    const rows = await state.db
+      .select({ id: products.id, sortOrder: products.sortOrder })
+      .from(products)
+      .where(inArray(products.id, [first, second, looseA, looseB]));
+    const at = (id: number) => rows.find((row) => row.id === id)!.sortOrder;
+    // The order already saved for uncategorized products is untouched.
+    expect([at(looseA), at(looseB)]).toEqual([0, 1]);
+    // The moved ones follow all of them, keeping their own order.
+    expect(at(first)).toBeGreaterThan(at(looseB));
+    expect(at(second)).toBe(at(first) + 1);
+  });
+
   it("leaves a deleted category's products in the store, uncategorized", async () => {
     const category = await create("temporal");
     const productId = await addProduct("huerfano", category);
