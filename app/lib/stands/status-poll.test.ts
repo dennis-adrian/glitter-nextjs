@@ -10,9 +10,9 @@ import {
 
 describe("authorizeStandStatusPoll", () => {
   it("rejects missing actors", () => {
-    expect(authorizeStandStatusPoll({ actor: null, enrolled: true })).toBe(
-      "unauthenticated",
-    );
+    expect(
+      authorizeStandStatusPoll({ actor: null, enrolled: true }),
+    ).toBe("unauthenticated");
   });
 
   it("allows admins without enrollment", () => {

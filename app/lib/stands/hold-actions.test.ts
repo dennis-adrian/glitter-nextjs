@@ -322,11 +322,9 @@ describe("stand hold authorization and eligibility wiring", () => {
       "holds",
       "eligibilityCheck",
     ]);
-    expect(lockParticipantsBeforeRegistryClaim).toHaveBeenCalledWith(
-      tx,
-      10,
-      [3],
-    );
+    expect(lockParticipantsBeforeRegistryClaim).toHaveBeenCalledWith(tx, 10, [
+      3,
+    ]);
   });
 
   it("starts the hold clock after the festival lock, not when the request arrived", async () => {
@@ -466,11 +464,9 @@ describe("stand hold authorization and eligibility wiring", () => {
       "stand",
       "eligibilityCheck",
     ]);
-    expect(lockParticipantsBeforeRegistryClaim).toHaveBeenCalledWith(
-      tx,
-      10,
-      [3, 4],
-    );
+    expect(lockParticipantsBeforeRegistryClaim).toHaveBeenCalledWith(tx, 10, [
+      3, 4,
+    ]);
     expect(lockParticipants).toHaveBeenCalledWith(tx, 10, [3, 4]);
     expect(lockParticipantEligibilityRows).toHaveBeenCalledWith(tx, 10, [3, 4]);
     expect(lockStandRows).toHaveBeenCalledWith(tx, [7]);
@@ -646,11 +642,9 @@ describe("stand hold authorization and eligibility wiring", () => {
       success: true,
       data: { reservationId: 88 },
     });
-    expect(lockParticipantsBeforeRegistryClaim).toHaveBeenCalledWith(
-      tx,
-      10,
-      [3, 4],
-    );
+    expect(lockParticipantsBeforeRegistryClaim).toHaveBeenCalledWith(tx, 10, [
+      3, 4,
+    ]);
     expect(denySelfServiceMock).not.toHaveBeenCalled();
   });
 

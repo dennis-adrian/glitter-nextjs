@@ -175,7 +175,9 @@ export function getPrunedGroupIds(
  * along the axis, so an overlay anchored to this stand lands on the corner of
  * the whole unit rather than somewhere along its middle.
  */
-function getJointGroupAnchor<T extends MapStandLike>(group: JointGroup<T>): T {
+function getJointGroupAnchor<T extends MapStandLike>(
+  group: JointGroup<T>,
+): T {
   return group.axis === "row"
     ? group.stands[group.stands.length - 1]
     : group.stands[0];
