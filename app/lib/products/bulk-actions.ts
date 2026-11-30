@@ -32,6 +32,10 @@ import {
   type SheetPatch,
   type SheetSaveResult,
 } from "@/app/lib/products/bulk-edit";
+import {
+  appendMovedProducts,
+  snapshotPlacements,
+} from "@/app/lib/products/category-position";
 import { getVariantLabel } from "@/app/lib/products/variants";
 import { getStoreCategoryBadgeLabel } from "@/app/lib/store/category";
 import { getCurrentUserProfile } from "@/app/lib/users/helpers";
@@ -269,18 +273,24 @@ export async function bulkSetProductCategory(
     input,
     "No se pudo cambiar la categoría.",
     async (tx, { ids, productCategoryId }) => {
+      // The category before the products: the order a category deletion
+      // takes its locks in, so the two cannot deadlock.
+      const [category] =
+        productCategoryId === null
+          ? []
+          : await tx
+              .select({
+                id: productCategories.id,
+                storeCategory: productCategories.storeCategory,
+              })
+              .from(productCategories)
+              .where(eq(productCategories.id, productCategoryId))
+              // Held until commit, so the category cannot be deleted under us.
+              .for("share");
+      if (productCategoryId !== null && !category)
+        throw new BulkAbort("Esa categoría ya no existe.");
       const rows = await lockProducts(tx, ids);
-      if (productCategoryId !== null) {
-        const [category] = await tx
-          .select({
-            id: productCategories.id,
-            storeCategory: productCategories.storeCategory,
-          })
-          .from(productCategories)
-          .where(eq(productCategories.id, productCategoryId))
-          // Held until commit, so the category cannot be deleted under us.
-          .for("share");
-        if (!category) throw new BulkAbort("Esa categoría ya no existe.");
+      if (category) {
         const foreign = rows.filter(
           (row) => row.storeCategory !== category.storeCategory,
         );
@@ -290,11 +300,14 @@ export async function bulkSetProductCategory(
           );
       }
 
+      const placements = await snapshotPlacements(tx, ids);
       const updated = await tx
         .update(products)
         .set({ productCategoryId, updatedAt: new Date() })
         .where(inArray(products.id, ids))
         .returning({ id: products.id });
+      // The ones that actually changed category go last in the new one.
+      await appendMovedProducts(tx, placements);
       return {
         changed: updated.length,
         message:
@@ -452,6 +465,24 @@ async function applySheetPatch(tx: Tx, patch: SheetPatch) {
       ...patch.variants.map((entry) => entry.productId),
     ]),
   ];
+  // Categories before products, the order a category deletion takes its
+  // locks in, so the two cannot deadlock. They are read again below, with
+  // the collections, once the products are held.
+  const assignedCategoryIds = [
+    ...new Set(
+      patch.products.flatMap((entry) =>
+        entry.productCategoryId != null ? [entry.productCategoryId] : [],
+      ),
+    ),
+  ];
+  if (assignedCategoryIds.length > 0)
+    await tx
+      .select({ id: productCategories.id })
+      .from(productCategories)
+      .where(inArray(productCategories.id, assignedCategoryIds))
+      .orderBy(asc(productCategories.id))
+      .for("share");
+
   const rows = await lockProducts(tx, productIds);
   const rowById = new Map(rows.map((row) => [row.id, row]));
 
@@ -540,6 +571,12 @@ async function applySheetPatch(tx: Tx, patch: SheetPatch) {
 
   const now = new Date();
   const written = new Set<number>();
+  const placements = await snapshotPlacements(
+    tx,
+    patch.products
+      .filter((entry) => entry.productCategoryId !== undefined)
+      .map((entry) => entry.id),
+  );
   for (const entry of patch.products) {
     await tx
       .update(products)
@@ -596,6 +633,9 @@ async function applySheetPatch(tx: Tx, patch: SheetPatch) {
       }
     }
   }
+
+  // Products whose category changed go last in their new category.
+  await appendMovedProducts(tx, placements);
 
   let variantsWritten = 0;
   for (const entry of patch.variants) {

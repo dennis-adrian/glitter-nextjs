@@ -3,6 +3,10 @@
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
+import {
+  appendMovedProducts,
+  snapshotPlacements,
+} from "@/app/lib/products/category-position";
 import { ensureUniqueSlug, slugifyName } from "@/app/lib/products/slug";
 import { syncMerchCollections } from "@/app/lib/merch/collections";
 import {
@@ -838,7 +842,10 @@ export async function updateProduct(id: number, data: NewProductData) {
         updateData.slug = nextSlug;
       }
 
+      const placement = await snapshotPlacements(tx, [id]);
       await tx.update(products).set(updateData).where(eq(products.id, id));
+      // A product that changed category or section goes last in its new list.
+      await appendMovedProducts(tx, placement);
       await syncMerchCollections(
         tx,
         id,

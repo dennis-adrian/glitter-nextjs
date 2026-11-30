@@ -1,5 +1,9 @@
 import "server-only";
 
+import {
+  appendMovedProducts,
+  snapshotPlacements,
+} from "@/app/lib/products/category-position";
 import { and, count, eq, inArray, isNull } from "drizzle-orm";
 import { UTFile } from "uploadthing/server";
 
@@ -226,6 +230,15 @@ export async function runProductImport(input: {
       }
 
       const now = new Date();
+      const placements = await snapshotPlacements(
+        tx,
+        planned.flatMap((entry) =>
+          entry.plan?.kind === "update" &&
+          entry.plan.patch.productCategoryId !== undefined
+            ? [entry.plan.productId]
+            : [],
+        ),
+      );
       for (const entry of planned) {
         const plan = entry.plan;
         if (plan?.kind !== "update") continue;
@@ -235,6 +248,8 @@ export async function runProductImport(input: {
           .set({ ...plan.patch, updatedAt: now })
           .where(eq(products.id, plan.productId));
       }
+      // Updated products that changed category go last in the new one.
+      await appendMovedProducts(tx, placements);
 
       const imported: ImportedProduct[] = planned.map((entry) => {
         const plan = entry.plan!;

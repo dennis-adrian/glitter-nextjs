@@ -256,7 +256,9 @@ describe.skipIf(!connectionString)("product categories", () => {
   });
 
   it("puts a deleted category's products after the uncategorized ones, in the order they had", async () => {
-    const category = await create("temporal");
+    // In Insumos: the ordering suite reorders every uncategorized Tiendita
+    // product and must not find these among them.
+    const category = await create("temporal", "supplies");
     const position = async (
       name: string,
       sortOrder: number,
@@ -270,6 +272,7 @@ describe.skipIf(!connectionString)("product categories", () => {
           price: 10,
           productCategoryId: id,
           sortOrder,
+          storeCategory: "supplies",
         })
         .returning({ id: products.id });
       return product.id;
