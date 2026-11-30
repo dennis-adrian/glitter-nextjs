@@ -750,6 +750,16 @@ export async function reviewActivityParticipantProof(
       if (!proof) throw new Error("Prueba no encontrada");
       if (proof.proofStatus !== "pending_review") return;
 
+      // Participation first, then the proof: the order every proof writer
+      // takes (see lockParticipation), so a removal here and a concurrent
+      // proof save cannot deadlock. The status is read again under it.
+      await lockParticipation(tx, proof.participationId);
+      const [current] = await tx
+        .select({ proofStatus: festivalActivityParticipantProofs.proofStatus })
+        .from(festivalActivityParticipantProofs)
+        .where(eq(festivalActivityParticipantProofs.id, proofId));
+      if (current?.proofStatus !== "pending_review") return;
+
       await tx
         .update(festivalActivityParticipantProofs)
         .set({

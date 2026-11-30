@@ -282,6 +282,14 @@ export async function adminEnrollActivityParticipant(
             "La actividad es un borrador. Publicala antes de agregar participantes.",
         };
       }
+      // Read now, not from before the locks: staff may have just turned the
+      // waitlist on or off.
+      const [settings] = await tx
+        .select({
+          waitlistWindowMinutes: festivalActivities.waitlistWindowMinutes,
+        })
+        .from(festivalActivities)
+        .where(eq(festivalActivities.id, activity.id));
 
       await lockProfileInActivity(tx, activity.id, profile.id);
       // The profile as it is now, held until the commit: staff may have
@@ -359,7 +367,7 @@ export async function adminEnrollActivityParticipant(
         // A free seat goes to the waitlist first, as with self-enrolment:
         // unless the profile holds an invitation to this variant, every
         // eligible waiter ahead of it must still find a seat.
-        if (activity.waitlistWindowMinutes) {
+        if (settings?.waitlistWindowMinutes) {
           const [invitation] = await tx
             .select({ id: festivalActivityWaitlist.id })
             .from(festivalActivityWaitlist)
@@ -410,7 +418,7 @@ export async function adminEnrollActivityParticipant(
               return {
                 success: false,
                 message:
-                  "Hay personas en la lista de espera con prioridad para los cupos libres. Se invitará a la siguiente; aumentá el límite para agregar a alguien más.",
+                  "Hay personas en la lista de espera con prioridad para los cupos libres. Invitalas desde la lista de espera, o aumentá el límite para agregar a alguien más.",
               };
             }
           }
@@ -495,8 +503,12 @@ async function sendEnrollmentEmail(
   detailId: number,
 ): Promise<boolean> {
   try {
-    const festival = await fetchFestivalForEmail(activity.festivalId);
-    if (!festival) return false;
+    // The address as it is now, in case it changed since the profile was read.
+    const [festival, recipient] = await Promise.all([
+      fetchFestivalForEmail(activity.festivalId),
+      db.query.users.findFirst({ where: eq(users.id, profile.id) }),
+    ]);
+    if (!festival || !recipient) return false;
     // Named as the dashboard names it, only when there is more than one.
     const variants = await db
       .select({
@@ -513,10 +525,10 @@ async function sendEnrollmentEmail(
         : null;
 
     return await emailParticipant(
-      profile.email,
+      recipient.email,
       `Te inscribimos en la actividad - ${activity.name}`,
       React.createElement(ActivityAdminEnrollmentEmail, {
-        profile,
+        profile: recipient,
         festivalId: activity.festivalId,
         activityId: activity.id,
         activityName: activity.name,
@@ -540,6 +552,12 @@ async function sendEnrollmentEmail(
   }
 }
 
+const IMAGE_MATERIAL = {
+  label: "imagen",
+  article: "la",
+  pastParticiple: "aprobada",
+} as const;
+
 /** Tells the participant staff added or edited their proof, when asked to. */
 async function sendProofUpdatedEmail(
   participation: { userId: number },
@@ -555,7 +573,12 @@ async function sendProofUpdatedEmail(
       fetchFestivalForEmail(activity.festivalId),
     ]);
     if (!profile || !festival) return false;
-    const material = getMaterialConfig(activity.type);
+    // An activity that takes text and images (the coupon book) names its
+    // material after the text ("promoción"); its images are named as such.
+    const material =
+      details.imageCount && activity.proofType === "both"
+        ? IMAGE_MATERIAL
+        : getMaterialConfig(activity.type);
     const verb = details.change === "added" ? "agregó" : "actualizó";
 
     return await emailParticipant(
@@ -816,8 +839,14 @@ export async function adminAddParticipantImageProofs(
   if (!staff) return NO_PERMISSION;
 
   const uploadList = Array.isArray(uploads) ? uploads : [];
-  if (uploadList.length === 0 || uploadList.length > 10) {
+  if (uploadList.length === 0) {
     return { success: false, message: "Subí al menos una imagen" };
+  }
+  if (uploadList.length > 10) {
+    return {
+      success: false,
+      message: "Podés subir hasta 10 imágenes a la vez",
+    };
   }
   const urls: string[] = [];
   for (const upload of uploadList) {

@@ -661,7 +661,19 @@ describeDatabase("staff tools for activity participants", () => {
     expect(sendEmail.mock.calls[0][0].react.props).toMatchObject({
       change: "added",
       imageCount: 1,
+      // The coupon book's material is its promotion; an image is named so.
+      materialLabel: "imagen",
     });
+    expect(sendEmail.mock.calls[0][0].subject).toMatch(/tu imagen/);
+
+    const tooMany = await actions.adminAddParticipantImageProofs(
+      participation.id,
+      Array.from({ length: 11 }, (_, i) => ({
+        imageUrl: `https://utfs.io/f/many-${i}.png`,
+        receipt: "x",
+      })),
+    );
+    expect(tooMany.message).toMatch(/hasta 10/);
 
     const [proof] = await integrationDb!
       .select()

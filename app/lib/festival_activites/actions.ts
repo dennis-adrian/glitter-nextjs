@@ -45,6 +45,7 @@ import {
   isActivityVisible,
   isProofImageInUse,
   isProofImageQueuedForDeletion,
+  lockParticipation,
   lockProfileInActivity,
   lockProofImageUrls,
   lockVariant,
@@ -72,6 +73,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 
 const PROOF_STATUS_CHANGED = "PROOF_STATUS_CHANGED";
+const PARTICIPATION_REMOVED = "PARTICIPATION_REMOVED";
 
 async function fetchVerifiedActivityProfile(profileId: number) {
   const currentProfile = await getCurrentUserProfile();
@@ -943,7 +945,12 @@ export async function addFestivalActivityParticipantProof(
   try {
     // Under the URL locks a deletion also takes, so a file queued for
     // deletion (a replayed upload) is never attached again.
+    // Participation first, then the URLs: the order every proof image writer
+    // and deleter takes, so none of them can deadlock another.
     const attached = await db.transaction(async (tx) => {
+      if ((await lockParticipation(tx, participationId)) !== "active") {
+        return "removed" as const;
+      }
       await lockProofImageUrls(tx, urls);
       if (await isProofImageQueuedForDeletion(tx, urls)) return false;
       await tx.insert(festivalActivityParticipantProofs).values(
@@ -954,6 +961,12 @@ export async function addFestivalActivityParticipantProof(
       );
       return true;
     });
+    if (attached === "removed") {
+      return {
+        success: false,
+        message: "No tenés permiso para subir diseños a esta inscripción",
+      };
+    }
     if (!attached) {
       return {
         success: false,
@@ -1063,6 +1076,14 @@ export async function deleteFestivalActivityParticipantProof(
     let cleanupJobId: number | undefined;
 
     await db.transaction(async (tx) => {
+      // Participation, then the URL, then the row: the order every proof
+      // image writer and deleter takes, so none of them can deadlock another.
+      if ((await lockParticipation(tx, activityParticipationId)) !== "active") {
+        throw new Error(PARTICIPATION_REMOVED);
+      }
+      if (proof.imageUrl) {
+        await lockProofImageUrls(tx, [proof.imageUrl]);
+      }
       const deletedProofs = await tx
         .delete(festivalActivityParticipantProofs)
         .where(
@@ -1087,9 +1108,6 @@ export async function deleteFestivalActivityParticipantProof(
       // imageUrl is null for text-only proofs — nothing to clean up in storage.
       // A file another proof still shows stays; the URL lock keeps a writer
       // from attaching it while this decides.
-      if (proof.imageUrl) {
-        await lockProofImageUrls(tx, [proof.imageUrl]);
-      }
       if (proof.imageUrl && !(await isProofImageInUse(tx, [proof.imageUrl]))) {
         const cleanupJob = await enqueueStorageCleanupJob(
           {
@@ -1123,6 +1141,12 @@ export async function deleteFestivalActivityParticipantProof(
       });
     }
   } catch (error) {
+    if (error instanceof Error && error.message === PARTICIPATION_REMOVED) {
+      return {
+        success: false,
+        message: "No tenés permiso para eliminar este diseño",
+      };
+    }
     if (error instanceof Error && error.message === PROOF_STATUS_CHANGED) {
       return {
         success: false,
