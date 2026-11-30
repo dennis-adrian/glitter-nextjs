@@ -3146,6 +3146,40 @@ export const rentalReturnConditionEnum = pgEnum("rental_return_condition", [
   "other",
 ]);
 
+/**
+ * What a product is (totebag, sticker, llavero). One per product: groupings
+ * that cut across products belong in `merch_collections`. Each category lives
+ * in one store section, and its slug is unique within that section.
+ *
+ * Not to be confused with `store_category` (the section itself) or with the
+ * participant categories of `/dashboard/categories`.
+ */
+export const productCategories = pgTable(
+  "product_categories",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    /** Public URL segment under the section's storefront. */
+    slug: text("slug").notNull(),
+    storeCategory: productStoreCategoryEnum("store_category")
+      .default("merch")
+      .notNull(),
+    /** Tile image for the storefront's category grid. */
+    imageUrl: text("image_url"),
+    isVisible: boolean("is_visible").default(true).notNull(),
+    /** Position in the storefront's category bar, ascending. */
+    sortOrder: integer("sort_order").default(0).notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("product_categories_section_slug_unique").on(
+      t.storeCategory,
+      t.slug,
+    ),
+  ],
+);
+
 export const products = pgTable(
   "products",
   {
@@ -3165,11 +3199,27 @@ export const products = pgTable(
     storeCategory: productStoreCategoryEnum("store_category")
       .default("merch")
       .notNull(),
+    /**
+     * Must belong to this product's `store_category`; enforced by the
+     * product actions, which also clear it when the section changes.
+     */
+    productCategoryId: integer("product_category_id").references(
+      () => productCategories.id,
+      { onDelete: "set null" },
+    ),
+    /** Manual position within its category on the storefront, ascending. */
+    sortOrder: integer("sort_order").default(0).notNull(),
     availableDate: timestamp("available_date"),
     discount: real("discount").default(0),
     discountUnit: discountUnitEnum("discount_unit")
       .default("percentage")
       .notNull(),
+    /**
+     * The window in which `discount` applies. Null on either side leaves that
+     * side open, so a discount with no dates applies until it is removed.
+     */
+    discountStartsAt: timestamp("discount_starts_at"),
+    discountEndsAt: timestamp("discount_ends_at"),
     status: productStatusEnum("status").default("available").notNull(),
     isPurchasable: boolean("is_purchasable").default(true).notNull(),
     isRentable: boolean("is_rentable").default(false).notNull(),
@@ -3190,9 +3240,24 @@ export const products = pgTable(
       "products_low_stock_threshold_nonnegative",
       sql`${t.lowStockThreshold} IS NULL OR ${t.lowStockThreshold} >= 0`,
     ),
+    check(
+      "products_discount_window_ordered",
+      sql`${t.discountStartsAt} IS NULL OR ${t.discountEndsAt} IS NULL OR ${t.discountEndsAt} > ${t.discountStartsAt}`,
+    ),
+    index("products_product_category_idx").on(t.productCategoryId),
   ],
 );
-export const productsRelations = relations(products, ({ many }) => ({
+export const productCategoriesRelations = relations(
+  productCategories,
+  ({ many }) => ({
+    products: many(products),
+  }),
+);
+export const productsRelations = relations(products, ({ one, many }) => ({
+  productCategory: one(productCategories, {
+    fields: [products.productCategoryId],
+    references: [productCategories.id],
+  }),
   options: many(productOptions),
   variants: many(productVariants),
   orderItems: many(orderItems),
@@ -3233,6 +3298,8 @@ export const merchCollectionProducts = pgTable(
     productId: integer("product_id")
       .notNull()
       .references(() => products.id, { onDelete: "cascade" }),
+    /** Manual position within the collection page, ascending. */
+    sortOrder: integer("sort_order").default(0).notNull(),
   },
   (t) => [
     uniqueIndex("merch_collection_products_unique").on(
