@@ -6,6 +6,9 @@ import { Button } from "@/app/components/ui/button";
 import { FestivalActivityWithDetailsAndParticipants } from "@/app/lib/festivals/definitions";
 import { getMaterialConfig } from "@/app/lib/festival_activites/helpers";
 import ActivityParticipantsTable from "./activity-participants-table";
+import AddActivityParticipantDialog, {
+  type AddParticipantVariant,
+} from "./add-activity-participant-dialog";
 import ActivityVisibilityButton from "./activity-visibility-button";
 import ActivityWaitlistTable from "./activity-waitlist-table";
 import type { MoveTargetVariant } from "./move-participant-variant-menu";
@@ -51,6 +54,30 @@ export default function ActivityDetails({ activity }: ActivityDetailsProps) {
     }),
   );
 
+  const addTargets: AddParticipantVariant[] = activity.details.map(
+    (detail, index) => ({
+      id: detail.id,
+      label: variantLabel(index, detail.description),
+      category: detail.category,
+      activeCount: activeCountOf(detail),
+      // Seats open waitlist invitations hold, as the server counts them; the
+      // dialog drops each one as it expires.
+      reservations: activity.waitlistEntries.flatMap((entry) =>
+        entry.notifiedForDetailId === detail.id &&
+        entry.expiresAt != null &&
+        new Date(entry.expiresAt) > now
+          ? [
+              {
+                userId: entry.userId,
+                expiresAt: new Date(entry.expiresAt).getTime(),
+              },
+            ]
+          : [],
+      ),
+      participationLimit: detail.participationLimit,
+    }),
+  );
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -64,6 +91,13 @@ export default function ActivityDetails({ activity }: ActivityDetailsProps) {
             festivalId={activity.festivalId}
             isVisible={activity.isVisible}
           />
+          {activity.isVisible && (
+            <AddActivityParticipantDialog
+              activityId={activity.id}
+              variants={addTargets}
+              exactCategory={activity.type === "best_stand"}
+            />
+          )}
           <Button asChild variant="outline" size="sm">
             <Link
               href={`/dashboard/festivals/${activity.festivalId}/festival_activities/${activity.id}/edit`}
@@ -118,6 +152,7 @@ export default function ActivityDetails({ activity }: ActivityDetailsProps) {
                 label={variantLabel(index, detail.description)}
                 participants={participants}
                 materialLabel={materialLabel}
+                proofType={activity.proofType}
                 variants={moveTargets}
               />
             </div>

@@ -22,9 +22,17 @@ export const section = {
   textAlign: "center" as const,
 };
 
+// Long unbroken names, emails and URLs wrap instead of widening the email
+// past a phone's screen.
+const wrapLongWords = {
+  overflowWrap: "anywhere" as const,
+  wordBreak: "break-word" as const,
+};
+
 export const text = {
   margin: "0 0 10px 0",
   textAlign: "left" as const,
+  ...wrapLongWords,
 };
 
 export const textSmall = {
@@ -113,6 +121,7 @@ export const standoutText = {
   backgroundColor: "#f2f3f3",
   borderRadius: "4px",
   textAlign: "left" as const,
+  ...wrapLongWords,
 };
 
 export const email = {
