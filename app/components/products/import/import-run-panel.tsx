@@ -62,7 +62,9 @@ export default function ImportRunPanel({
       <div className="space-y-2 rounded-xl border p-6">
         <h3 className="text-lg font-semibold">Importación terminada</h3>
         <ul className="space-y-1 text-sm">
-          <li>{plural(summary.created, "producto creado", "productos creados")}</li>
+          <li>
+            {plural(summary.created, "producto creado", "productos creados")}
+          </li>
           <li>
             {plural(
               summary.updated,

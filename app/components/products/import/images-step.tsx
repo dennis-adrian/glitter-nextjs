@@ -129,9 +129,8 @@ export default function ImagesStep({
       ) : null}
 
       <p className="text-sm break-words text-muted-foreground">
-        También vale una columna{" "}
-        <span className="font-mono">imagen_url</span> con enlaces: copiamos cada
-        imagen a nuestro almacenamiento al importar.
+        También vale una columna <span className="font-mono">imagen_url</span>{" "}
+        con enlaces: copiamos cada imagen a nuestro almacenamiento al importar.
         {urlCopies > 0
           ? ` En esta planilla hay ${plural(urlCopies, "enlace", "enlaces")} para copiar.`
           : ""}{" "}

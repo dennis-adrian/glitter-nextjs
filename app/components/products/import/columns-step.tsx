@@ -88,7 +88,10 @@ export default function ColumnsStep({
               <Select
                 value={field ?? IGNORE}
                 onValueChange={(value) =>
-                  onAssign(column, value === IGNORE ? null : (value as ImportField))
+                  onAssign(
+                    column,
+                    value === IGNORE ? null : (value as ImportField),
+                  )
                 }
               >
                 <SelectTrigger

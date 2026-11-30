@@ -23,17 +23,17 @@ export function normalizeHeader(header: string): string {
 }
 
 const HEADER_ALIASES: Record<ImportField, string[]> = {
-  nombre: ["nombre", "producto", "nombre_del_producto", "titulo", "name"],
+  name: ["nombre", "producto", "nombre_del_producto", "titulo", "name"],
   slug: ["slug", "url", "enlace", "identificador"],
-  descripcion: ["descripcion", "detalle", "description"],
-  precio: ["precio", "precio_bs", "precio_venta", "precio_de_venta", "price"],
-  costo: ["costo", "costo_bs", "costo_unitario", "coste", "cost", "unit_cost"],
+  description: ["descripcion", "detalle", "description"],
+  price: ["precio", "precio_bs", "precio_venta", "precio_de_venta", "price"],
+  cost: ["costo", "costo_bs", "costo_unitario", "coste", "cost", "unit_cost"],
   stock: ["stock", "cantidad", "existencias", "inventario", "unidades"],
-  tienda: ["tienda", "seccion", "store", "store_category"],
-  categoria: ["categoria", "tipo", "category", "categoria_de_producto"],
-  estado: ["estado", "status"],
+  store: ["tienda", "seccion", "store", "store_category"],
+  category: ["categoria", "tipo", "category", "categoria_de_producto"],
+  status: ["estado", "status"],
   visible: ["visible", "publicado", "visibilidad", "is_visible"],
-  imagen_url: [
+  imageUrl: [
     "imagen_url",
     "imagen",
     "url_imagen",

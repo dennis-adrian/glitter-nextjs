@@ -5,6 +5,7 @@ import { DownloadIcon, FileSpreadsheetIcon } from "lucide-react";
 import FileDropArea from "@/app/components/products/import/file-drop-area";
 import { Button } from "@/app/components/ui/button";
 import {
+  IMPORT_FIELD_HEADERS,
   IMPORT_FIELD_HELP,
   IMPORT_FIELDS,
   MAX_IMPORT_ROWS,
@@ -95,7 +96,9 @@ export default function SpreadsheetStep({
         <dl className="mt-3 space-y-2">
           {IMPORT_FIELDS.map((field) => (
             <div key={field} className="flex flex-wrap gap-x-2">
-              <dt className="font-mono font-medium">{field}</dt>
+              <dt className="font-mono font-medium">
+                {IMPORT_FIELD_HEADERS[field]}
+              </dt>
               <dd className="min-w-0 break-words text-muted-foreground">
                 {IMPORT_FIELD_HELP[field]}
               </dd>

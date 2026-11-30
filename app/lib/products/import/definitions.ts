@@ -6,52 +6,68 @@ import type { StoreCategory } from "@/app/lib/store/category";
  */
 
 export const IMPORT_FIELDS = [
-  "nombre",
+  "name",
   "slug",
-  "descripcion",
-  "precio",
-  "costo",
+  "description",
+  "price",
+  "cost",
   "stock",
-  "tienda",
-  "categoria",
-  "estado",
+  "store",
+  "category",
+  "status",
   "visible",
-  "imagen_url",
+  "imageUrl",
 ] as const;
 
 export type ImportField = (typeof IMPORT_FIELDS)[number];
 
-export const REQUIRED_IMPORT_FIELDS: readonly ImportField[] = [
-  "nombre",
-  "precio",
-];
+export const REQUIRED_IMPORT_FIELDS: readonly ImportField[] = ["name", "price"];
+
+/**
+ * The column header an admin writes for each field. These are what the
+ * example file carries and what the help lists; `columns.ts` accepts other
+ * spellings too.
+ */
+export const IMPORT_FIELD_HEADERS: Record<ImportField, string> = {
+  name: "nombre",
+  slug: "slug",
+  description: "descripcion",
+  price: "precio",
+  cost: "costo",
+  stock: "stock",
+  store: "tienda",
+  category: "categoria",
+  status: "estado",
+  visible: "visible",
+  imageUrl: "imagen_url",
+};
 
 export const IMPORT_FIELD_LABELS: Record<ImportField, string> = {
-  nombre: "Nombre",
+  name: "Nombre",
   slug: "Slug (URL)",
-  descripcion: "Descripción",
-  precio: "Precio",
-  costo: "Costo",
+  description: "Descripción",
+  price: "Precio",
+  cost: "Costo",
   stock: "Stock",
-  tienda: "Tienda",
-  categoria: "Categoría",
-  estado: "Estado",
+  store: "Tienda",
+  category: "Categoría",
+  status: "Estado",
   visible: "Visible",
-  imagen_url: "URL de imagen",
+  imageUrl: "URL de imagen",
 };
 
 export const IMPORT_FIELD_HELP: Record<ImportField, string> = {
-  nombre: "Obligatorio.",
+  name: "Obligatorio.",
   slug: "Opcional. Si queda vacío, sale del nombre.",
-  descripcion: "Opcional.",
-  precio: "Obligatorio. En bolivianos: 120 o 120,50.",
-  costo: "Opcional. Costo unitario en bolivianos.",
+  description: "Opcional.",
+  price: "Obligatorio. En bolivianos: 120 o 120,50.",
+  cost: "Opcional. Costo unitario en bolivianos.",
   stock: "Opcional. Número entero; vacío es 0.",
-  tienda: "tiendita o insumos. Vacío es tiendita.",
-  categoria: "Nombre de una categoría de esa tienda.",
-  estado: "disponible u oferta. Vacío es disponible.",
+  store: "tiendita o insumos. Vacío es tiendita.",
+  category: "Nombre de una categoría de esa tienda.",
+  status: "disponible u oferta. Vacío es disponible.",
   visible: "sí o no.",
-  imagen_url: "Enlace http o https a una imagen.",
+  imageUrl: "Enlace http o https a una imagen.",
 };
 
 /** A file larger than this is refused: nobody reviews 500 rows on screen. */

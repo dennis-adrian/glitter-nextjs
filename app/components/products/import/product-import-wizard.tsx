@@ -115,9 +115,7 @@ export default function ProductImportWizard({
       options: next.options ?? options,
       imageFileNames: (next.files ?? files).map((file) => file.name),
     };
-    if (
-      new Blob([JSON.stringify(payload)]).size > MAX_IMPORT_PAYLOAD_BYTES
-    ) {
+    if (new Blob([JSON.stringify(payload)]).size > MAX_IMPORT_PAYLOAD_BYTES) {
       setReviewError(
         "La planilla es demasiado pesada para revisarla de una vez. Partila en varios archivos o acortá las descripciones.",
       );

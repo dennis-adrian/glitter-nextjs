@@ -32,11 +32,15 @@ function confirmLabel(review: ImportReview): string {
   const { new: created, update: updated } = review.counts;
   const parts: string[] = [];
   if (created > 0) {
-    parts.push(created === 1 ? "crear 1 producto" : `crear ${created} productos`);
+    parts.push(
+      created === 1 ? "crear 1 producto" : `crear ${created} productos`,
+    );
   }
   if (updated > 0) {
     parts.push(
-      updated === 1 ? "actualizar 1 producto" : `actualizar ${updated} productos`,
+      updated === 1
+        ? "actualizar 1 producto"
+        : `actualizar ${updated} productos`,
     );
   }
   const text = parts.join(" y ");
@@ -89,8 +93,8 @@ export default function ReviewStep({
       <div className="space-y-1">
         <h3 className="text-lg font-semibold">Revisá antes de importar</h3>
         <p className="text-sm text-muted-foreground">
-          Las filas con errores no se importan; las demás sí. Se crean
-          productos simples, sin variantes, colecciones ni descuentos.
+          Las filas con errores no se importan; las demás sí. Se crean productos
+          simples, sin variantes, colecciones ni descuentos.
         </p>
       </div>
 

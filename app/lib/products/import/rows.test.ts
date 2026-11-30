@@ -137,22 +137,22 @@ describe("the smaller parsers", () => {
   });
 
   it("derives the slug from the name when the cell is empty", () => {
-    expect(resolveRowSlug({ nombre: "Totebag Negra" })).toEqual({
+    expect(resolveRowSlug({ name: "Totebag Negra" })).toEqual({
       ok: true,
       value: "totebag-negra",
     });
-    expect(resolveRowSlug({ nombre: "Tote", slug: "Mi Slug" })).toEqual({
+    expect(resolveRowSlug({ name: "Tote", slug: "Mi Slug" })).toEqual({
       ok: true,
       value: "mi-slug",
     });
-    expect(resolveRowSlug({ nombre: "!!!" }).ok).toBe(false);
+    expect(resolveRowSlug({ name: "!!!" }).ok).toBe(false);
   });
 });
 
 describe("reviewRows: new products", () => {
   it("plans a hidden simple product with the defaults", () => {
     const [entry] = reviewRows(
-      [row({ nombre: " Pin gato ", precio: "15" })],
+      [row({ name: " Pin gato ", price: "15" })],
       context(),
       defaults,
     );
@@ -178,7 +178,7 @@ describe("reviewRows: new products", () => {
   it("lets the visible cell decide when products are not created hidden", () => {
     const visibility = (visible: string | undefined, createHidden: boolean) => {
       const [entry] = reviewRows(
-        [row({ nombre: "Pin", precio: "1", visible })],
+        [row({ name: "Pin", price: "1", visible })],
         context(),
         { createHidden, updateExisting: false },
       );
@@ -193,13 +193,13 @@ describe("reviewRows: new products", () => {
   it("matches the category inside the row's own store, ignoring case and accents", () => {
     const entries = reviewRows(
       [
-        row({ nombre: "A", precio: "1", categoria: "PAPELERIA" }, 2),
+        row({ name: "A", price: "1", category: "PAPELERIA" }, 2),
         row(
           {
-            nombre: "B",
-            precio: "1",
-            tienda: "insumos",
-            categoria: "papelería",
+            name: "B",
+            price: "1",
+            store: "insumos",
+            category: "papelería",
           },
           3,
         ),
@@ -214,34 +214,34 @@ describe("reviewRows: new products", () => {
   });
 
   it.each([
-    [{ precio: "10" }, "Falta el nombre."],
-    [{ nombre: "A" }, "Falta el precio."],
-    [{ nombre: "A", precio: "diez" }, "El precio no es un número."],
-    [{ nombre: "A", precio: "-1" }, "El precio no puede ser negativo."],
-    [{ nombre: "A", precio: "1", costo: "x" }, "El costo no es un número."],
+    [{ price: "10" }, "Falta el nombre."],
+    [{ name: "A" }, "Falta el precio."],
+    [{ name: "A", price: "diez" }, "El precio no es un número."],
+    [{ name: "A", price: "-1" }, "El precio no puede ser negativo."],
+    [{ name: "A", price: "1", cost: "x" }, "El costo no es un número."],
     [
-      { nombre: "A", precio: "1", stock: "1,5" },
+      { name: "A", price: "1", stock: "1,5" },
       "El stock tiene que ser un número entero.",
     ],
     [
-      { nombre: "A", precio: "1", tienda: "bazar" },
+      { name: "A", price: "1", store: "bazar" },
       "La tienda tiene que ser tiendita o insumos.",
     ],
     [
-      { nombre: "A", precio: "1", categoria: "Tazas" },
+      { name: "A", price: "1", category: "Tazas" },
       "No existe la categoría «Tazas» en Tiendita.",
     ],
     [
       // Totebags exists, but in the other store.
-      { nombre: "A", precio: "1", tienda: "insumos", categoria: "Totebags" },
+      { name: "A", price: "1", store: "insumos", category: "Totebags" },
       "No existe la categoría «Totebags» en Insumos.",
     ],
     [
-      { nombre: "A", precio: "1", visible: "tal vez" },
+      { name: "A", price: "1", visible: "tal vez" },
       "Visible tiene que ser sí o no.",
     ],
     [
-      { nombre: "A", precio: "1", estado: "agotado" },
+      { name: "A", price: "1", status: "agotado" },
       "El estado tiene que ser disponible u oferta.",
     ],
   ])("refuses %o", (values, message) => {
@@ -255,10 +255,10 @@ describe("reviewRows: new products", () => {
     const [entry] = reviewRows(
       [
         row({
-          nombre: "A",
-          precio: "1",
-          tienda: "insumos",
-          categoria: "Doble",
+          name: "A",
+          price: "1",
+          store: "insumos",
+          category: "Doble",
         }),
       ],
       context(),
@@ -269,7 +269,7 @@ describe("reviewRows: new products", () => {
 
   it("reports every problem of a row at once", () => {
     const [entry] = reviewRows(
-      [row({ nombre: "", precio: "", stock: "x" })],
+      [row({ name: "", price: "", stock: "x" })],
       context(),
       defaults,
     );
@@ -283,9 +283,9 @@ describe("reviewRows: new products", () => {
   it("flags every row of a slug repeated inside the file", () => {
     const entries = reviewRows(
       [
-        row({ nombre: "Pin gato", precio: "1" }, 2),
-        row({ nombre: "Otro", slug: "pin-gato", precio: "1" }, 3),
-        row({ nombre: "Único", precio: "1" }, 4),
+        row({ name: "Pin gato", price: "1" }, 2),
+        row({ name: "Otro", slug: "pin-gato", price: "1" }, 3),
+        row({ name: "Único", price: "1" }, 4),
       ],
       context(),
       defaults,
@@ -302,7 +302,7 @@ describe("reviewRows: new products", () => {
 
   it("warns about an image address it cannot copy, without failing the row", () => {
     const [entry] = reviewRows(
-      [row({ nombre: "A", precio: "1", imagen_url: "ftp://x/a.jpg" })],
+      [row({ name: "A", price: "1", imageUrl: "ftp://x/a.jpg" })],
       context(),
       defaults,
     );
@@ -313,7 +313,7 @@ describe("reviewRows: new products", () => {
 
   it("copies imagen_url unless files were matched to the row", () => {
     const rows = [
-      row({ nombre: "A", precio: "1", imagen_url: "https://x.test/a.jpg" }),
+      row({ name: "A", price: "1", imageUrl: "https://x.test/a.jpg" }),
     ];
     const [withUrl] = reviewRows(rows, context(), defaults);
     expect(withUrl.imageUrl).toBe("https://x.test/a.jpg");
@@ -336,7 +336,7 @@ describe("reviewRows: existing slugs", () => {
 
   it("is an error unless updating is on", () => {
     const [entry] = reviewRows(
-      [row({ nombre: "Totebag negra", precio: "120" })],
+      [row({ name: "Totebag negra", price: "120" })],
       context([existingProduct()]),
       defaults,
     );
@@ -348,10 +348,10 @@ describe("reviewRows: existing slugs", () => {
     const [entry] = reviewRows(
       [
         row({
-          nombre: "Totebag negra",
-          precio: "120",
+          name: "Totebag negra",
+          price: "120",
           stock: "10",
-          categoria: "totebags",
+          category: "totebags",
           visible: "no",
         }),
       ],
@@ -380,7 +380,7 @@ describe("reviewRows: existing slugs", () => {
 
   it("keeps what the row leaves empty, and never hides an existing product", () => {
     const [entry] = reviewRows(
-      [row({ nombre: "Totebag negra", precio: "100", descripcion: "" })],
+      [row({ name: "Totebag negra", price: "100", description: "" })],
       context([existingProduct({ unitCost: 40 })]),
       update,
     );
@@ -390,7 +390,7 @@ describe("reviewRows: existing slugs", () => {
 
   it("does not see a float32 price as a change", () => {
     const [entry] = reviewRows(
-      [row({ nombre: "Totebag negra", precio: "19,99" })],
+      [row({ name: "Totebag negra", price: "19,99" })],
       context([existingProduct({ price: Math.fround(19.99) })]),
       update,
     );
@@ -399,7 +399,7 @@ describe("reviewRows: existing slugs", () => {
 
   it("does not move a product to the other store", () => {
     const [entry] = reviewRows(
-      [row({ nombre: "Totebag negra", precio: "100", tienda: "insumos" })],
+      [row({ name: "Totebag negra", price: "100", store: "insumos" })],
       context([existingProduct()]),
       update,
     );
@@ -411,10 +411,10 @@ describe("reviewRows: existing slugs", () => {
     const [entry] = reviewRows(
       [
         row({
-          nombre: "Kraft",
+          name: "Kraft",
           slug: "kraft",
-          precio: "5",
-          categoria: "papeleria",
+          price: "5",
+          category: "papeleria",
         }),
       ],
       context([
@@ -433,7 +433,7 @@ describe("reviewRows: existing slugs", () => {
 
   it("leaves the stock of a product with variants alone", () => {
     const [entry] = reviewRows(
-      [row({ nombre: "Totebag negra", precio: "100", stock: "50" })],
+      [row({ name: "Totebag negra", price: "100", stock: "50" })],
       context([existingProduct({ hasVariants: true })]),
       update,
     );
@@ -444,9 +444,9 @@ describe("reviewRows: existing slugs", () => {
   it("counts new photos as a change, and skips imagen_url when it has photos", () => {
     const rows = [
       row({
-        nombre: "Totebag negra",
-        precio: "100",
-        imagen_url: "https://x.test/a.jpg",
+        name: "Totebag negra",
+        price: "100",
+        imageUrl: "https://x.test/a.jpg",
       }),
     ];
     const [files] = reviewRows(

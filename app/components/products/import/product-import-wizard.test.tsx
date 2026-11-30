@@ -101,7 +101,9 @@ describe("ProductImportWizard", () => {
 
   it("blocks the columns step until nombre and precio are mapped", async () => {
     await loadSheet("Producto;Importe\nTote;120\n");
-    expect(await screen.findByText(/1 fila · 1 columna reconocida/)).toBeTruthy();
+    expect(
+      await screen.findByText(/1 fila · 1 columna reconocida/),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
     expect(
       await screen.findByText("Falta indicar qué columna es precio."),
@@ -151,8 +153,8 @@ describe("ProductImportWizard", () => {
     await waitFor(() =>
       expect(actions.reviewProductImport).toHaveBeenCalledWith({
         rows: [
-          { line: 2, values: { nombre: "Tote", precio: "120,50" } },
-          { line: 3, values: { nombre: "Sin precio", precio: "" } },
+          { line: 2, values: { name: "Tote", price: "120,50" } },
+          { line: 3, values: { name: "Sin precio", price: "" } },
         ],
         options: { createHidden: true, updateExisting: false },
         imageFileNames: [],
@@ -199,7 +201,10 @@ describe("ProductImportWizard", () => {
       .mockResolvedValueOnce({
         success: true,
         review: reviewOf([
-          reviewedRow({ outcome: "update", changes: ["Precio: Bs100 → Bs120"] }),
+          reviewedRow({
+            outcome: "update",
+            changes: ["Precio: Bs100 → Bs120"],
+          }),
         ]),
       });
 
@@ -211,7 +216,9 @@ describe("ProductImportWizard", () => {
     );
 
     // Nothing to import: the button is disabled and says why.
-    expect(await screen.findByText(/Ninguna fila se puede importar/)).toBeTruthy();
+    expect(
+      await screen.findByText(/Ninguna fila se puede importar/),
+    ).toBeTruthy();
     expect(
       (screen.getByRole("button", { name: "Importar" }) as HTMLButtonElement)
         .disabled,
@@ -241,7 +248,12 @@ describe("ProductImportWizard", () => {
     const review = reviewOf(
       [
         reviewedRow({ fileCount: 2 }),
-        reviewedRow({ line: 3, name: "Pin", slug: "pin", copiesImageUrl: true }),
+        reviewedRow({
+          line: 3,
+          name: "Pin",
+          slug: "pin",
+          copiesImageUrl: true,
+        }),
       ],
       images,
     );
@@ -300,7 +312,9 @@ describe("ProductImportWizard", () => {
       },
     });
 
-    expect(await screen.findByText(/enorme.jpg: pesa más de 4 MB/)).toBeTruthy();
+    expect(
+      await screen.findByText(/enorme.jpg: pesa más de 4 MB/),
+    ).toBeTruthy();
     expect(screen.getByText(/notas.txt: no es una imagen/)).toBeTruthy();
     expect(
       await screen.findByText(

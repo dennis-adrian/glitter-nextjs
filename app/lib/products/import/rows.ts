@@ -270,7 +270,7 @@ export function resolveRowSlug(
       ? { ok: true, value: slug }
       : { ok: false, reason: "El slug no tiene letras ni números." };
   }
-  const slug = slugifyName(values.nombre ?? "");
+  const slug = slugifyName(values.name ?? "");
   return slug
     ? { ok: true, value: slug }
     : {
@@ -317,7 +317,7 @@ export function reviewRows(
     const errors: string[] = [];
     const warnings: string[] = [];
 
-    const name = cell("nombre");
+    const name = cell("name");
     if (!name) errors.push("Falta el nombre.");
     else if (name.length > MAX_NAME_LENGTH) {
       errors.push(`El nombre pasa de ${MAX_NAME_LENGTH} caracteres.`);
@@ -343,16 +343,16 @@ export function reviewRows(
     }
 
     let price: number | null = null;
-    if (!cell("precio")) errors.push("Falta el precio.");
+    if (!cell("price")) errors.push("Falta el precio.");
     else {
-      const parsed = parseAmount(cell("precio"));
+      const parsed = parseAmount(cell("price"));
       if (parsed.ok) price = parsed.value;
       else errors.push(`El precio ${parsed.reason}.`);
     }
 
     let unitCost: number | null = null;
-    if (cell("costo")) {
-      const parsed = parseAmount(cell("costo"));
+    if (cell("cost")) {
+      const parsed = parseAmount(cell("cost"));
       if (parsed.ok) unitCost = parsed.value;
       else errors.push(`El costo ${parsed.reason}.`);
     }
@@ -365,8 +365,8 @@ export function reviewRows(
     }
 
     let storeFromFile: StoreCategory | null = null;
-    if (cell("tienda")) {
-      const parsed = parseStore(cell("tienda"));
+    if (cell("store")) {
+      const parsed = parseStore(cell("store"));
       if (parsed.ok) storeFromFile = parsed.value;
       else errors.push(`La tienda ${parsed.reason}.`);
     }
@@ -379,8 +379,8 @@ export function reviewRows(
       existing?.storeCategory ?? storeFromFile ?? "merch";
 
     let categoryId: number | null = null;
-    if (cell("categoria")) {
-      const wanted = normalizeText(cell("categoria"));
+    if (cell("category")) {
+      const wanted = normalizeText(cell("category"));
       const found = context.categories.filter(
         (category) =>
           category.storeCategory === storeCategory &&
@@ -390,18 +390,18 @@ export function reviewRows(
       if (found.length === 1) categoryId = found[0].id;
       else if (found.length === 0) {
         errors.push(
-          `No existe la categoría «${cell("categoria")}» en ${section}.`,
+          `No existe la categoría «${cell("category")}» en ${section}.`,
         );
       } else {
         errors.push(
-          `Hay más de una categoría «${cell("categoria")}» en ${section}: renombrá una para poder elegirla.`,
+          `Hay más de una categoría «${cell("category")}» en ${section}: renombrá una para poder elegirla.`,
         );
       }
     }
 
     let status: ProductStatus | null = null;
-    if (cell("estado")) {
-      const parsed = parseStatus(cell("estado"));
+    if (cell("status")) {
+      const parsed = parseStatus(cell("status"));
       if (parsed.ok) status = parsed.value;
       else errors.push(`El estado ${parsed.reason}.`);
     }
@@ -413,7 +413,7 @@ export function reviewRows(
       else errors.push(`Visible ${parsed.reason}.`);
     }
 
-    const description = cell("descripcion");
+    const description = cell("description");
     if (description.length > MAX_DESCRIPTION_LENGTH) {
       errors.push(
         `La descripción pasa de ${MAX_DESCRIPTION_LENGTH} caracteres.`,
@@ -422,8 +422,8 @@ export function reviewRows(
 
     const fileCount = slug ? (fileCounts.get(slug) ?? 0) : 0;
     let imageUrl: string | null = null;
-    if (cell("imagen_url")) {
-      const parsed = parseImageUrl(cell("imagen_url"));
+    if (cell("imageUrl")) {
+      const parsed = parseImageUrl(cell("imageUrl"));
       if (!parsed) {
         warnings.push(
           "imagen_url no es un enlace http o https: no se copia la imagen.",

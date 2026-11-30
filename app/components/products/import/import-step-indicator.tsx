@@ -36,14 +36,19 @@ export default function ImportStepIndicator({
               className={cn(
                 "flex w-full flex-col items-center gap-1 rounded-lg px-1 py-2 text-center text-xs sm:flex-row sm:justify-center sm:gap-2 sm:text-sm",
                 canOpen && "hover:bg-accent",
-                isCurrent ? "font-semibold text-primary" : "text-muted-foreground",
+                isCurrent
+                  ? "font-semibold text-primary"
+                  : "text-muted-foreground",
               )}
             >
               <span
                 className={cn(
                   "flex size-7 shrink-0 items-center justify-center rounded-full border text-xs",
-                  isCurrent && "border-primary bg-primary text-primary-foreground",
-                  !isCurrent && index < current && "border-primary text-primary",
+                  isCurrent &&
+                    "border-primary bg-primary text-primary-foreground",
+                  !isCurrent &&
+                    index < current &&
+                    "border-primary text-primary",
                 )}
               >
                 {index + 1}

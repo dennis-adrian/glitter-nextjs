@@ -12,18 +12,18 @@ import {
 describe("recognizeHeader", () => {
   it("ignores case, accents, spaces and punctuation", () => {
     expect(normalizeHeader("  Descripción  ")).toBe("descripcion");
-    expect(recognizeHeader("NOMBRE")).toBe("nombre");
-    expect(recognizeHeader("Categoría")).toBe("categoria");
-    expect(recognizeHeader("Imagen URL")).toBe("imagen_url");
-    expect(recognizeHeader("imagen-url")).toBe("imagen_url");
-    expect(recognizeHeader("Precio (Bs)")).toBe("precio");
+    expect(recognizeHeader("NOMBRE")).toBe("name");
+    expect(recognizeHeader("Categoría")).toBe("category");
+    expect(recognizeHeader("Imagen URL")).toBe("imageUrl");
+    expect(recognizeHeader("imagen-url")).toBe("imageUrl");
+    expect(recognizeHeader("Precio (Bs)")).toBe("price");
   });
 
   it("knows common synonyms", () => {
-    expect(recognizeHeader("Producto")).toBe("nombre");
+    expect(recognizeHeader("Producto")).toBe("name");
     expect(recognizeHeader("Cantidad")).toBe("stock");
-    expect(recognizeHeader("Costo unitario")).toBe("costo");
-    expect(recognizeHeader("Foto")).toBe("imagen_url");
+    expect(recognizeHeader("Costo unitario")).toBe("cost");
+    expect(recognizeHeader("Foto")).toBe("imageUrl");
   });
 
   it("answers null for a header it does not know", () => {
@@ -35,32 +35,29 @@ describe("recognizeHeader", () => {
 describe("recognizeHeaders", () => {
   it("gives a field to the first column that claims it", () => {
     expect(recognizeHeaders(["Nombre", "Producto", "Precio", "Notas"])).toEqual(
-      ["nombre", null, "precio", null],
+      ["name", null, "price", null],
     );
   });
 });
 
 describe("assignColumn", () => {
   it("moves a field from the column that had it", () => {
-    expect(assignColumn(["nombre", null, "precio"], 1, "nombre")).toEqual([
+    expect(assignColumn(["name", null, "price"], 1, "name")).toEqual([
       null,
-      "nombre",
-      "precio",
+      "name",
+      "price",
     ]);
   });
 
   it("ignores a column without touching the others", () => {
-    expect(assignColumn(["nombre", "precio"], 0, null)).toEqual([
-      null,
-      "precio",
-    ]);
+    expect(assignColumn(["name", "price"], 0, null)).toEqual([null, "price"]);
   });
 });
 
 describe("missingRequiredFields", () => {
   it("asks for nombre and precio", () => {
-    expect(missingRequiredFields(["nombre", "stock"])).toEqual(["precio"]);
-    expect(missingRequiredFields(["precio", "nombre"])).toEqual([]);
+    expect(missingRequiredFields(["name", "stock"])).toEqual(["price"]);
+    expect(missingRequiredFields(["price", "name"])).toEqual([]);
   });
 });
 
@@ -73,11 +70,11 @@ describe("buildImportRows", () => {
           ["Pin", "y"],
         ],
         [2, 5],
-        ["nombre", null, "precio"],
+        ["name", null, "price"],
       ),
     ).toEqual([
-      { line: 2, values: { nombre: "Tote", precio: "120" } },
-      { line: 5, values: { nombre: "Pin", precio: "" } },
+      { line: 2, values: { name: "Tote", price: "120" } },
+      { line: 5, values: { name: "Pin", price: "" } },
     ]);
   });
 });

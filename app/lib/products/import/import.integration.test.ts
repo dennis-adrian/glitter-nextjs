@@ -210,7 +210,7 @@ describeDatabase("product import", () => {
 
   it("refuses anyone who is not an admin", async () => {
     session.role = "user";
-    const rows = [row(2, { nombre: "Pin", slug: slug("pin"), precio: "10" })];
+    const rows = [row(2, { name: "Pin", slug: slug("pin"), price: "10" })];
     expect(
       await actions.reviewProductImport({ rows, options: hidden }),
     ).toMatchObject({ success: false });
@@ -227,29 +227,29 @@ describeDatabase("product import", () => {
   it("creates the rows without errors and leaves the others out", async () => {
     const rows = [
       row(2, {
-        nombre: "Totebag negra",
+        name: "Totebag negra",
         slug: slug("totebag"),
-        descripcion: "Bolsa de lona",
-        precio: "120,50",
-        costo: "45",
+        description: "Bolsa de lona",
+        price: "120,50",
+        cost: "45",
         stock: "30",
-        categoria: `${tag} papeleria`,
-        estado: "oferta",
+        category: `${tag} papeleria`,
+        status: "oferta",
         visible: "sí",
       }),
       row(3, {
-        nombre: "Kraft",
+        name: "Kraft",
         slug: slug("kraft"),
-        precio: "38",
-        tienda: "insumos",
-        categoria: `${tag} PAPELERÍA`,
+        price: "38",
+        store: "insumos",
+        category: `${tag} PAPELERÍA`,
       }),
-      row(4, { nombre: "Sin precio", slug: slug("sin-precio") }),
+      row(4, { name: "Sin precio", slug: slug("sin-precio") }),
       row(5, {
-        nombre: "Otra categoría",
+        name: "Otra categoría",
         slug: slug("otra"),
-        precio: "5",
-        categoria: "No existe",
+        price: "5",
+        category: "No existe",
       }),
     ];
 
@@ -290,7 +290,7 @@ describeDatabase("product import", () => {
   });
 
   it("derives the slug from the name and honours visible when not creating hidden", async () => {
-    const rows = [row(2, { nombre: `${tag} Pin de gato`, precio: "15" })];
+    const rows = [row(2, { name: `${tag} Pin de gato`, price: "15" })];
     const result = await importRows(rows, {
       createHidden: false,
       updateExisting: false,
@@ -302,7 +302,7 @@ describeDatabase("product import", () => {
   });
 
   it("treats an existing slug as an error unless updating is on", async () => {
-    const rows = [row(2, { nombre: "Pin", slug: slug("pin"), precio: "10" })];
+    const rows = [row(2, { name: "Pin", slug: slug("pin"), price: "10" })];
     expect(await importRows(rows)).toMatchObject({ success: true, created: 1 });
 
     const again = await review(rows);
@@ -314,25 +314,25 @@ describeDatabase("product import", () => {
   it("updates by slug, changing only what the row fills in", async () => {
     await importRows([
       row(2, {
-        nombre: "Pin",
+        name: "Pin",
         slug: slug("pin"),
-        descripcion: "Pin esmaltado",
-        precio: "10",
-        costo: "4",
+        description: "Pin esmaltado",
+        price: "10",
+        cost: "4",
         stock: "5",
-        categoria: `${tag} papelería`,
+        category: `${tag} papelería`,
       }),
     ]);
     const before = await fetchProduct("pin");
 
     const rows = [
       row(2, {
-        nombre: "Pin dorado",
+        name: "Pin dorado",
         slug: slug("pin"),
-        precio: "12",
+        price: "12",
         stock: "8",
       }),
-      row(3, { nombre: "Nuevo", slug: slug("nuevo"), precio: "1" }),
+      row(3, { name: "Nuevo", slug: slug("nuevo"), price: "1" }),
     ];
     const reviewed = await review(rows, updating);
     expect(reviewed.counts).toEqual({
@@ -374,9 +374,7 @@ describeDatabase("product import", () => {
   });
 
   it("writes nothing when a write fails midway", async () => {
-    await importRows([
-      row(2, { nombre: "Pin", slug: slug("pin"), precio: "10" }),
-    ]);
+    await importRows([row(2, { name: "Pin", slug: slug("pin"), price: "10" })]);
 
     // The new rows are inserted first; this makes the update after them fail.
     await db().execute(sql`
@@ -396,9 +394,9 @@ describeDatabase("product import", () => {
 
     const result = await importRows(
       [
-        row(2, { nombre: "Uno", slug: slug("uno"), precio: "1" }),
-        row(3, { nombre: "Dos", slug: slug("dos"), precio: "2" }),
-        row(4, { nombre: "Pin caro", slug: slug("pin"), precio: "99" }),
+        row(2, { name: "Uno", slug: slug("uno"), price: "1" }),
+        row(3, { name: "Dos", slug: slug("dos"), price: "2" }),
+        row(4, { name: "Pin caro", slug: slug("pin"), price: "99" }),
       ],
       updating,
     );
@@ -411,8 +409,8 @@ describeDatabase("product import", () => {
 
   it("writes nothing when the catalog changed after the review", async () => {
     const rows = [
-      row(2, { nombre: "Uno", slug: slug("uno"), precio: "1" }),
-      row(3, { nombre: "Dos", slug: slug("dos"), precio: "2" }),
+      row(2, { name: "Uno", slug: slug("uno"), price: "1" }),
+      row(3, { name: "Dos", slug: slug("dos"), price: "2" }),
     ];
     const { counts } = await review(rows, updating);
     expect(counts.new).toBe(2);
@@ -438,9 +436,9 @@ describeDatabase("product import", () => {
   it("refuses more than 500 rows", async () => {
     const rows = Array.from({ length: 501 }, (_, index) =>
       row(index + 2, {
-        nombre: `N${index}`,
+        name: `N${index}`,
         slug: slug(`n${index}`),
-        precio: "1",
+        price: "1",
       }),
     );
     const result = await actions.reviewProductImport({ rows, options: hidden });
@@ -451,8 +449,8 @@ describeDatabase("product import", () => {
   it("attaches uploaded files by name, the first as main, and never another product's image", async () => {
     const imported = await importRows(
       [
-        row(2, { nombre: "Tote", slug: slug("tote"), precio: "1" }),
-        row(3, { nombre: "Pin", slug: slug("pin"), precio: "1" }),
+        row(2, { name: "Tote", slug: slug("tote"), price: "1" }),
+        row(3, { name: "Pin", slug: slug("pin"), price: "1" }),
       ],
       hidden,
       [`${slug("tote")}-2.jpg`, `${slug("tote")}.jpg`, "suelta.jpg"],
@@ -516,16 +514,16 @@ describeDatabase("product import", () => {
   it("copies imagen_url after the import, and a failed copy keeps the product", async () => {
     const imported = await importRows([
       row(2, {
-        nombre: "Con foto",
+        name: "Con foto",
         slug: slug("con-foto"),
-        precio: "1",
-        imagen_url: "https://fotos.example/a.jpg",
+        price: "1",
+        imageUrl: "https://fotos.example/a.jpg",
       }),
       row(3, {
-        nombre: "Foto rota",
+        name: "Foto rota",
         slug: slug("foto-rota"),
-        precio: "1",
-        imagen_url: "https://fotos.example/rota.jpg",
+        price: "1",
+        imageUrl: "https://fotos.example/rota.jpg",
       }),
     ]);
     if (!imported.success) throw new Error(imported.message);

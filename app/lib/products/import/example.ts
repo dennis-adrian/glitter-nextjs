@@ -1,9 +1,9 @@
 import { toCsv } from "./csv";
-import { IMPORT_FIELDS } from "./definitions";
+import { IMPORT_FIELD_HEADERS, IMPORT_FIELDS } from "./definitions";
 
 /** The downloadable example: one row of each kind the import understands. */
 const EXAMPLE_ROWS: string[][] = [
-  [...IMPORT_FIELDS],
+  IMPORT_FIELDS.map((field) => IMPORT_FIELD_HEADERS[field]),
   [
     "Totebag negra",
     "totebag-negra",

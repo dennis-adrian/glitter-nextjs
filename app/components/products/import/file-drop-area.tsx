@@ -38,7 +38,8 @@ export default function FileDropArea({
         event.preventDefault();
         setIsDragging(false);
         const dropped = Array.from(event.dataTransfer.files);
-        if (dropped.length > 0) onFiles(multiple ? dropped : dropped.slice(0, 1));
+        if (dropped.length > 0)
+          onFiles(multiple ? dropped : dropped.slice(0, 1));
       }}
       className={cn(
         "flex flex-col items-center gap-3 rounded-xl border border-dashed p-6 text-center transition-colors",

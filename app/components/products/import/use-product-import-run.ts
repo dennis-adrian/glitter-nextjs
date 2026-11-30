@@ -132,7 +132,10 @@ export function useProductImportRun() {
           }
         } catch {
           for (const item of items) {
-            failed.set(item.productId, "No se pudo copiar la imagen del enlace.");
+            failed.set(
+              item.productId,
+              "No se pudo copiar la imagen del enlace.",
+            );
           }
         }
         for (const [productId, message] of failed) {
@@ -155,7 +158,11 @@ export function useProductImportRun() {
       let attachedFiles = 0;
       let filesDone = 0;
       for (const files of chunk(toUpload, UPLOAD_BATCH)) {
-        setProgress({ phase: "files", done: filesDone, total: toUpload.length });
+        setProgress({
+          phase: "files",
+          done: filesDone,
+          total: toUpload.length,
+        });
         const names = files.map((file) => file.name);
         try {
           const uploaded = await startUpload(files);
