@@ -37,6 +37,9 @@ const ALL = { email: true, inApp: true, push: true };
 const reminder: StandsAvailableReminderSummary = {
   campaignId: 4,
   audience: "terms_accepted",
+  trigger: "manual",
+  triggerDetail: null,
+  categories: null,
   createdAt: new Date("2026-11-22T15:00:00Z"),
   sentByName: "Ana Admin",
   channels: ALL,
@@ -101,6 +104,26 @@ describe("FestivalStandsAvailableReminder", () => {
     expect(
       screen.getByText(
         "Quienes aceptaron los términos · 35 participantes por correo, Glitter y push · 30/35 correos · 12/12 push",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("tells a stand-opened notice apart, with what prompted it", () => {
+    renderReminder({
+      reminders: [
+        {
+          ...reminder,
+          campaignId: 5,
+          trigger: "stand_opened",
+          triggerDetail: "Habilitó A12 · Cambió de categoría B3",
+          categories: ["entrepreneurship", "gastronomy"],
+        },
+      ],
+    });
+    expect(screen.getByText("Aviso de espacio habilitado")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Al guardar: Habilitó A12 · Cambió de categoría B3 · Para Emprendimiento y Gastronomía",
       ),
     ).toBeTruthy();
   });

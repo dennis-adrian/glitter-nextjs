@@ -20,7 +20,9 @@ import { isDeliverableEmail } from "@/app/lib/festivals/invitation-helpers";
 import {
   RESERVATIONS_OPEN_TEMPLATE_KEY,
   reservationsOpenBatchRenderer,
+  STAND_OPENED_TEMPLATE_KEY,
   STANDS_AVAILABLE_TEMPLATE_KEY,
+  standOpenedBatchRenderer,
   standsAvailableBatchRenderer,
 } from "@/app/lib/festivals/festival-notice-delivery";
 import { sendBatchEmails } from "@/app/vendors/resend";
@@ -121,6 +123,8 @@ export const BULK_EMAIL_RENDERERS: BulkEmailRenderers = {
   [RESERVATIONS_OPEN_TEMPLATE_KEY]: reservationsOpenBatchRenderer,
   // A festival's "stands still available" reminder.
   [STANDS_AVAILABLE_TEMPLATE_KEY]: standsAvailableBatchRenderer,
+  // Its opt-in "a stand of your category was just enabled" variant.
+  [STAND_OPENED_TEMPLATE_KEY]: standOpenedBatchRenderer,
 };
 
 /**

@@ -95,6 +95,8 @@ import MapElementIcon from "../map-element-icon";
 import TemplateExportDialog from "./template-export-dialog";
 import TemplateImportDialog from "./template-import-dialog";
 import { toastActionError } from "@/app/lib/errors/action-error";
+import { StandOpenedNoticeDialog } from "@/app/components/maps/admin/stand-opened-notice";
+import type { StandOpening } from "@/app/lib/stands/stand-openings";
 
 type StandPositionEditorProps = {
   festivalId: number;
@@ -303,6 +305,8 @@ export default function StandPositionEditor({
 
   // Edit stand dialog state
   const [editDialogOpen, setEditDialogOpen] = useState(false);
+  /** A save that opened reservable stands: the notice is offered. */
+  const [standOpening, setStandOpening] = useState<StandOpening | null>(null);
   const [editStandId, setEditStandId] = useState<number | null>(null);
   const [editLabel, setEditLabel] = useState("");
   const [editStandNumber, setEditStandNumber] = useState(1);
@@ -552,6 +556,7 @@ export default function StandPositionEditor({
 
     toast.success(result.message);
     setAddDialogOpen(false);
+    if (result.opening) setStandOpening(result.opening);
     setAddLabel("");
     setAddCount(1);
     setAddStartNumber(1);
@@ -973,6 +978,7 @@ export default function StandPositionEditor({
 
     toast.success(result.message);
     setEditDialogOpen(false);
+    if (result.opening) setStandOpening(result.opening);
   };
 
   const changedStandCount = Array.from(positions.entries()).filter(
@@ -2367,6 +2373,10 @@ export default function StandPositionEditor({
         sectors={sectors}
       />
 
+      <StandOpenedNoticeDialog
+        opening={standOpening}
+        onClose={() => setStandOpening(null)}
+      />
       <TemplateImportDialog
         open={importDialogOpen}
         onOpenChange={setImportDialogOpen}

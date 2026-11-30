@@ -2269,6 +2269,13 @@
       "when": 1795874285663,
       "tag": "0324_festival_activity_visibility",
       "breakpoints": true
+    },
+    {
+      "idx": 325,
+      "version": "7",
+      "when": 1796067633756,
+      "tag": "0325_stand_opened_notices",
+      "breakpoints": true
     }
   ]
 }

@@ -14,6 +14,7 @@ sb.mock("../app/lib/participations/admin-history-actions.ts");
 sb.mock("../app/lib/volunteers/actions.ts");
 sb.mock("../app/lib/volunteers/admin-actions.ts");
 sb.mock("../app/lib/credentials/actions.ts");
+sb.mock("../app/lib/festivals/stand-opened-notice-actions.ts");
 
 const preview: Preview = {
   globalTypes: {

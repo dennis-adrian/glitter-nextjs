@@ -17,6 +17,8 @@ vi.mock("@/app/lib/festivals/festival-notice-delivery", () => ({
   reservationsOpenBatchRenderer: {},
   STANDS_AVAILABLE_TEMPLATE_KEY: "festival_stands_available",
   standsAvailableBatchRenderer: {},
+  STAND_OPENED_TEMPLATE_KEY: "festival_stand_opened",
+  standOpenedBatchRenderer: {},
 }));
 
 import {

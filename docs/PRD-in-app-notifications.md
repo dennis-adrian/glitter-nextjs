@@ -460,3 +460,26 @@ PRs 2 and 3 merged on their own. PRs 4–8 shipped together in one pull request,
 - How many verified and paused participants there are today: an "all participants" list may already pass 3,000.
 - Whether the shared staging database holds real participants' addresses, since people picked by name on a preview get real email.
 - Glitter's monthly email volume outside comunicados, the account's request limit (both on Resend → Settings → Usage), and Resend's bounce and spam thresholds for the account.
+
+## 13. Festival reminders: "stands still available" and "a stand was just enabled"
+
+Neither is ever automatic. Both are the same campaign shape (one `notification_campaigns` row of type `stands_available`, one row in `festival_stands_available_reminders`, email on the bulk lane, push per send) and both show in the festival page's **Recordatorios** history.
+
+### Manual reminder (`festival_stands_available`)
+
+Sent by hand from the festival's page while it is active and its reservations are open. It reaches verified participants (role `user`) invitable for the festival, with no live reservation there, not turned down, and with at least one `available` stand they could reserve now (their category, with `new_artist` read as illustration; their participation type; a subcategory match when the stand is limited). The admin picks `terms_accepted` (default) or `all_eligible` and the channels, and sees the counts first. Copy: "Todavía hay espacios disponibles en {festival}". Code: `app/lib/festivals/stands-available-reminders.ts`, `stands-available-actions.ts`.
+
+### Opt-in notice when a save opens a stand (`festival_stand_opened`)
+
+When an admin **saves** a stand change that opens a reservable stand, the save dialog offers, unticked, to tell the participants who can now reserve it. Nothing is sent unless the admin ticks it, reviews the counts and confirms.
+
+- **What counts as opening** (`app/lib/stands/stand-openings.ts`): the stand ends the save `available`, in illustration, gastronomy or entrepreneurship, and the save enabled it (it was `disabled`), changed its category, created it, or loosened its subcategory limits (removed them all, or added one). A stand freed by a cancelled, expired or rejected reservation or hold is not an opening, and nothing is ever sent on its own.
+- **Where it is offered**: the stand edit dialog (in the same dialog), the stand table's quick status and bulk status/category actions, the map overview drawer's status change, the map editor's edit and "add stands", and the subcategory editor (per stand and bulk). Not offered on whole-map imports (map templates, festival import): those are setup, not a stand opening for a festival already taking reservations.
+- **When**: only if the festival is `active`, its reservations have opened, and the stand ends the save `available`. Otherwise the save simply closes. The notice's preview and send re-check all of this on the server.
+- **Audience**: the manual reminder's rule, narrowed to the opened stands (`StandsAvailableScope`): a person is told only if one of those stands is one they could reserve. A category change therefore tells the new category only; people with a live reservation are not told. One save is one campaign; each person gets one item, about their own category, however many opened stands match them. `terms_accepted` by default, `all_eligible` on request; channels as the festival's notice settings by default. With zero recipients the dialog says so and nothing is sent.
+- **Copy**: "Se habilitó un espacio de {categoría} en {festival}" (plural when the save opened several of that category), "Se acaba de habilitar un nuevo espacio de {categoría}. Si todavía no reservaste, entrá a ver si sigue libre: se asigna a quien reserve primero." It never promises the stand is still free.
+- **Repeat guard**: if any reminder of either kind told one of the same categories for this festival within the last **60 minutes**, the dialog warns ("Ya se avisó a Emprendimiento hace 10 minutos (Ana)") and lets the admin send anyway. A double submit is one send: the browser mints one request id per tick, used as the campaign's idempotency key, under the per-festival reminder lock.
+- **Ordering**: the stand write commits first, in its own locked transaction; only then is the offer computed. The notice is a separate action whose campaign is written in its own transaction and delivered `after` the response, so a failed notice never undoes the stand change and no notice exists for a change that did not commit.
+- **Taken before the send**: only stands still `available` at send time count. If some were reserved meanwhile, the rest are announced; if none is left, nothing is written and the admin is told "El espacio ya no está disponible".
+- **History**: recorded with `trigger = 'stand_opened'`, the categories told and what the save did (`trigger_detail`, e.g. "Habilitó A12 y A13 · Cambió de categoría B3"), shown as "Aviso de espacio habilitado" with who sent it. Manual reminders are `trigger = 'manual'` (migration `0325_stand_opened_notices`).
+- Code: `app/lib/festivals/stand-opened-notices.ts`, `stand-opened-notice-actions.ts`, `app/lib/stands/stand-opening-service.ts`, `app/components/maps/admin/stand-opened-notice.tsx`, `app/emails/stand-opened.tsx`.

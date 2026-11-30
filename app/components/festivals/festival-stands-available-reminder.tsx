@@ -183,6 +183,11 @@ export default function FestivalStandsAvailableReminder({
           términos y, si lo elegís, el resto de los participantes verificados
           que pueden reservar.
         </p>
+        <p className="text-sm text-muted-foreground">
+          Al habilitar un espacio o cambiarle la categoría, también podés
+          avisar solo a quienes pueden reservar ese espacio, desde el mismo
+          cuadro de guardar.
+        </p>
       </div>
 
       <p className="flex items-start gap-2 rounded-md border bg-muted/50 p-3 text-sm text-muted-foreground">
@@ -203,7 +208,12 @@ export default function FestivalStandsAvailableReminder({
           <ul className="divide-y rounded-md border text-sm">
             {reminders.map((reminder) => (
               <li key={reminder.campaignId} className="space-y-0.5 p-3">
-                <p className="font-medium">
+                {reminder.trigger === "stand_opened" ? (
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    Aviso de espacio habilitado
+                  </p>
+                ) : null}
+                <p className="font-medium break-words">
                   {reminder.sentByName
                     ? `Enviado por ${reminder.sentByName}`
                     : "Enviado"}
@@ -215,7 +225,21 @@ export default function FestivalStandsAvailableReminder({
                     )}
                   </span>
                 </p>
-                <p className="text-muted-foreground">
+                {reminder.trigger === "stand_opened" &&
+                reminder.triggerDetail ? (
+                  <p className="break-words text-muted-foreground">
+                    Al guardar: {reminder.triggerDetail}
+                    {reminder.categories && reminder.categories.length > 0
+                      ? ` · Para ${listJoin(
+                          reminder.categories.map(
+                            (category) =>
+                              STANDS_AVAILABLE_CATEGORY_LABELS[category],
+                          ),
+                        )}`
+                      : ""}
+                  </p>
+                ) : null}
+                <p className="break-words text-muted-foreground">
                   {AUDIENCE_LABELS[reminder.audience]}
                   {" · "}
                   {people(reminder.recipients, "participante", "participantes")}

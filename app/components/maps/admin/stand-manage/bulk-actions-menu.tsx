@@ -71,6 +71,7 @@ import {
   rowsBookedAsTable,
 } from "@/app/components/maps/admin/stand-manage/full-table";
 import { toastActionError } from "@/app/lib/errors/action-error";
+import type { StandOpening } from "@/app/lib/stands/stand-openings";
 
 type Props = {
   festivalId: number;
@@ -84,6 +85,11 @@ type Props = {
   onOptimisticStatus?: (ids: number[], status: StandStatus) => void;
   onOptimisticCategory?: (ids: number[], category: StandCategory) => void;
   onFailure?: () => void;
+  /**
+   * A save that opened reservable stands: the parent offers the notice, in
+   * a dialog that outlives this menu (it unmounts once the selection clears).
+   */
+  onStandOpening?: (opening: StandOpening) => void;
 };
 
 type DialogKey =
@@ -133,6 +139,7 @@ export default function StandBulkActionsMenu({
   onOptimisticStatus,
   onOptimisticCategory,
   onFailure,
+  onStandOpening,
 }: Props) {
   const [dialog, setDialog] = useState<DialogKey>(null);
   const [pending, setPending] = useState(false);
@@ -283,6 +290,7 @@ export default function StandBulkActionsMenu({
       success: boolean;
       message: string;
       problems?: string[];
+      opening?: StandOpening | null;
     }>,
     onSuccess?: () => void,
   ) {
@@ -295,6 +303,7 @@ export default function StandBulkActionsMenu({
         onSuccess?.();
         setDialog(null);
         onDone?.();
+        if (res.opening) onStandOpening?.(res.opening);
       } else {
         // Every refusal reason at once, so one fix pass is enough.
         toast.error(

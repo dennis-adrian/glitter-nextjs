@@ -1,5 +1,13 @@
 "use server";
 
+import {
+  offerStandOpening,
+  snapshotStands,
+} from "@/app/lib/stands/stand-opening-service";
+import {
+  openedStands,
+  type StandOpening,
+} from "@/app/lib/stands/stand-openings";
 import { Subcategory } from "@/app/lib/subcategories/definitions";
 import { requireAdminOrFestivalAdmin } from "@/app/lib/users/helpers";
 import { db } from "@/db";
@@ -10,6 +18,38 @@ import {
   subcategories,
 } from "@/db/schema";
 import { and, eq, inArray, asc } from "drizzle-orm";
+
+type SubcategoryEditResult = {
+  success: boolean;
+  message: string;
+  /** Set when the edit opened reservable stands: the notice may be offered. */
+  opening?: StandOpening | null;
+};
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Runs a subcategory edit in one transaction and returns, from the stands'
+ * state before and after it, the ones of `festivalId` it opened to more
+ * participants. Only an edit that commits is reported.
+ */
+async function editSubcategories(
+  standIds: number[],
+  festivalId: number,
+  edit: (tx: Tx) => Promise<void>,
+) {
+  const opened = await db.transaction(async (tx) => {
+    const before = await snapshotStands(tx, standIds);
+    await edit(tx);
+    const after = await snapshotStands(tx, standIds);
+    return openedStands(
+      before,
+      [...after.values()].filter((stand) => stand.festivalId === festivalId),
+    );
+  });
+  // Committed: whatever happens to the notice cannot undo the edit.
+  return offerStandOpening(festivalId, opened);
+}
 import { revalidatePath } from "next/cache";
 
 export type StandWithSubcategories = {
@@ -78,11 +118,12 @@ export async function addStandSubcategory(
   standId: number,
   subcategoryId: number,
   festivalId: number,
-): Promise<{ success: boolean; message: string }> {
+): Promise<SubcategoryEditResult> {
   if (!(await requireAdminOrFestivalAdmin())) {
     return { success: false, message: "No autorizado" };
   }
 
+  let opening: StandOpening | null = null;
   try {
     const existing = await db.query.standSubcategories.findFirst({
       where: and(
@@ -95,48 +136,53 @@ export async function addStandSubcategory(
       return { success: true, message: "Ya asignada" };
     }
 
-    await db.insert(standSubcategories).values({ standId, subcategoryId });
+    opening = await editSubcategories([standId], festivalId, async (tx) => {
+      await tx.insert(standSubcategories).values({ standId, subcategoryId });
+    });
   } catch (error) {
     console.error("Error adding stand subcategory", error);
     return { success: false, message: "Error al agregar la subcategoría" };
   }
 
   revalidatePath(`/dashboard/festivals/${festivalId}/stands/subcategories`);
-  return { success: true, message: "Subcategoría asignada" };
+  return { success: true, message: "Subcategoría asignada", opening };
 }
 
 export async function removeStandSubcategory(
   standId: number,
   subcategoryId: number,
   festivalId: number,
-): Promise<{ success: boolean; message: string }> {
+): Promise<SubcategoryEditResult> {
   if (!(await requireAdminOrFestivalAdmin())) {
     return { success: false, message: "No autorizado" };
   }
 
+  let opening: StandOpening | null = null;
   try {
-    await db
-      .delete(standSubcategories)
-      .where(
-        and(
-          eq(standSubcategories.standId, standId),
-          eq(standSubcategories.subcategoryId, subcategoryId),
-        ),
-      );
+    opening = await editSubcategories([standId], festivalId, async (tx) => {
+      await tx
+        .delete(standSubcategories)
+        .where(
+          and(
+            eq(standSubcategories.standId, standId),
+            eq(standSubcategories.subcategoryId, subcategoryId),
+          ),
+        );
+    });
   } catch (error) {
     console.error("Error removing stand subcategory", error);
     return { success: false, message: "Error al quitar la subcategoría" };
   }
 
   revalidatePath(`/dashboard/festivals/${festivalId}/stands/subcategories`);
-  return { success: true, message: "Subcategoría removida" };
+  return { success: true, message: "Subcategoría removida", opening };
 }
 
 export async function setStandSubcategoriesBulk(
   standIds: number[],
   subcategoryIds: number[],
   festivalId: number,
-): Promise<{ success: boolean; message: string }> {
+): Promise<SubcategoryEditResult> {
   if (!(await requireAdminOrFestivalAdmin())) {
     return { success: false, message: "No autorizado" };
   }
@@ -145,8 +191,9 @@ export async function setStandSubcategoriesBulk(
     return { success: false, message: "No se seleccionaron stands" };
   }
 
+  let opening: StandOpening | null = null;
   try {
-    await db.transaction(async (tx) => {
+    opening = await editSubcategories(standIds, festivalId, async (tx) => {
       await tx
         .delete(standSubcategories)
         .where(inArray(standSubcategories.standId, standIds));
@@ -168,7 +215,7 @@ export async function setStandSubcategoriesBulk(
   }
 
   revalidatePath(`/dashboard/festivals/${festivalId}/stands/subcategories`);
-  return { success: true, message: "Subcategorías actualizadas" };
+  return { success: true, message: "Subcategorías actualizadas", opening };
 }
 
 export async function fetchAllSubcategories(): Promise<Subcategory[]> {

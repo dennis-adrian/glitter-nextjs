@@ -110,6 +110,8 @@ export async function sendStandsAvailableReminder(
       case "invalid_channels":
         return { success: false, message: result.message };
       case "no_recipients":
+      // Only a stand-opened notice narrows to stands; listed for the switch.
+      case "none_available":
         return {
           success: false,
           message:

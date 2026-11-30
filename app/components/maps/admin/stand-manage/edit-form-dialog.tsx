@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -28,7 +28,9 @@ import {
   StandCategory,
   StandStatus,
 } from "@/app/components/maps/admin/stand-manage/shared";
+import { StandOpenedNoticePanel } from "@/app/components/maps/admin/stand-opened-notice";
 import { toastActionError } from "@/app/lib/errors/action-error";
+import type { StandOpening } from "@/app/lib/stands/stand-openings";
 
 const FormSchema = z.object({
   label: z.string().trim().min(1, "La etiqueta es requerida"),
@@ -63,10 +65,18 @@ type Props = {
 export default function StandEditFormDialog({
   stand,
   open,
-  onOpenChange,
+  onOpenChange: onOpenChangeProp,
   onSaved,
 }: Props) {
   const isDesktop = useMediaQuery("(min-width: 768px)");
+  /** Set after a save that opened the stand: the dialog offers the notice. */
+  const [savedOpening, setOpening] = useState<StandOpening | null>(null);
+  // Only for the dialog it was saved in: closing it drops the offer.
+  const opening = open ? savedOpening : null;
+  function onOpenChange(next: boolean) {
+    if (!next) setOpening(null);
+    onOpenChangeProp(next);
+  }
   const form = useForm<FormInput, unknown, FormOutput>({
     resolver: zodResolver(FormSchema),
     defaultValues: {
@@ -103,8 +113,10 @@ export default function StandEditFormDialog({
       });
       if (res.success) {
         toast.success(res.message);
-        onOpenChange(false);
         onSaved?.();
+        // Saved either way; the notice is a separate, optional step.
+        if (res.opening) setOpening(res.opening);
+        else onOpenChange(false);
       } else {
         toast.error(res.message);
       }
@@ -124,72 +136,82 @@ export default function StandEditFormDialog({
       <DrawerDialogContent className="sm:max-w-md" isDesktop={isDesktop}>
         <DrawerDialogHeader isDesktop={isDesktop}>
           <DrawerDialogTitle isDesktop={isDesktop}>
-            Editar espacio
+            {opening ? "Espacio guardado" : "Editar espacio"}
           </DrawerDialogTitle>
         </DrawerDialogHeader>
 
-        <div className={isDesktop ? "" : "px-4 pb-2"}>
-          <Form {...form}>
-            <form
-              onSubmit={form.handleSubmit(onSubmit)}
-              className="grid gap-4 pt-2"
-            >
-              <TextInput label="Etiqueta" name="label" required />
-              <div className="grid gap-4 sm:grid-cols-2">
-                <TextInput
-                  label="Número"
-                  name="standNumber"
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
+        {opening ? (
+          <StandOpenedNoticePanel
+            opening={opening}
+            onDone={() => onOpenChange(false)}
+            className={
+              isDesktop ? "" : "max-h-[70dvh] overflow-y-auto px-4 pb-4"
+            }
+          />
+        ) : (
+          <div className={isDesktop ? "" : "px-4 pb-2"}>
+            <Form {...form}>
+              <form
+                onSubmit={form.handleSubmit(onSubmit)}
+                className="grid gap-4 pt-2"
+              >
+                <TextInput label="Etiqueta" name="label" required />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <TextInput
+                    label="Número"
+                    name="standNumber"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                  />
+                  <TextInput
+                    label="Precio (Bs.)"
+                    name="price"
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step={1}
+                  />
+                </div>
+                <SelectInput
+                  formControl={form.control}
+                  label="Estado"
+                  name="status"
+                  options={STAND_STATUS_OPTIONS.map((o) => ({
+                    value: o.value,
+                    label: o.label,
+                  }))}
                 />
-                <TextInput
-                  label="Precio (Bs.)"
-                  name="price"
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  step={1}
+                <SelectInput
+                  formControl={form.control}
+                  label="Categoría"
+                  name="standCategory"
+                  options={CATEGORY_OPTIONS.map((o) => ({
+                    value: o.value,
+                    label: o.label,
+                  }))}
                 />
-              </div>
-              <SelectInput
-                formControl={form.control}
-                label="Estado"
-                name="status"
-                options={STAND_STATUS_OPTIONS.map((o) => ({
-                  value: o.value,
-                  label: o.label,
-                }))}
-              />
-              <SelectInput
-                formControl={form.control}
-                label="Categoría"
-                name="standCategory"
-                options={CATEGORY_OPTIONS.map((o) => ({
-                  value: o.value,
-                  label: o.label,
-                }))}
-              />
 
-              <div className="flex justify-end gap-2 pt-2">
-                {isDesktop && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => onOpenChange(false)}
-                  >
-                    Cancelar
+                <div className="flex justify-end gap-2 pt-2">
+                  {isDesktop && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => onOpenChange(false)}
+                    >
+                      Cancelar
+                    </Button>
+                  )}
+                  <Button type="submit" disabled={form.formState.isSubmitting}>
+                    {form.formState.isSubmitting ? "Guardando…" : "Guardar"}
                   </Button>
-                )}
-                <Button type="submit" disabled={form.formState.isSubmitting}>
-                  {form.formState.isSubmitting ? "Guardando…" : "Guardar"}
-                </Button>
-              </div>
-            </form>
-          </Form>
-        </div>
+                </div>
+              </form>
+            </Form>
+          </div>
+        )}
 
-        {!isDesktop && (
+        {!isDesktop && !opening && (
           <DrawerDialogFooter isDesktop={isDesktop} className="pt-2">
             <DrawerDialogClose isDesktop={isDesktop}>
               <Button variant="outline">Cancelar</Button>
