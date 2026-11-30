@@ -16,6 +16,7 @@ import {
 } from "@/app/components/ui/dialog";
 import { Button } from "@/app/components/ui/button";
 import { useCartContext } from "@/app/components/providers/cart-provider";
+import { useDiscountClock } from "@/app/hooks/use-discount-clock";
 import { addToCart } from "@/app/lib/cart/actions";
 import { buildCartLineKey, productLineCapNotice } from "@/app/lib/cart/utils";
 import {
@@ -96,16 +97,18 @@ export default function StoreItemCard({
     showDualMode ||
     showIneligibleDualModal;
 
-  // Outside its window a discount is neither charged nor advertised.
-  const activeDiscount = getActiveDiscount(product);
+  // Outside its window a discount is neither charged nor advertised. The
+  // clock moves when the window opens or closes, so an open page follows it.
+  const now = useDiscountClock(product);
+  const activeDiscount = getActiveDiscount(product, now);
   const purchasePrices = hasVariants
     ? variants.map((variant) => ({
-        current: getProductPriceAtPurchase(product, variant),
+        current: getProductPriceAtPurchase(product, variant, now),
         original: variant.price ?? product.price,
       }))
     : [
         {
-          current: getProductPriceAtPurchase(product),
+          current: getProductPriceAtPurchase(product, null, now),
           original: product.price,
         },
       ];

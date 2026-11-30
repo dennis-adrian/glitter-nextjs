@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { toStoreDateTimeLocal } from "@/app/lib/schedule-time";
 import {
   isDiscountWindowOrdered,
   parseDiscountWindowBound,
@@ -15,6 +16,16 @@ describe("parseDiscountWindowBound", () => {
       ok: true,
       value: new Date("2026-12-07T04:00:00.000Z"),
     });
+  });
+
+  it("round-trips: what was typed is what the form shows again", () => {
+    const parsed = parseDiscountWindowBound("2026-12-01T00:00");
+    expect(parsed).toEqual({
+      ok: true,
+      value: new Date("2026-12-01T04:00:00.000Z"),
+    });
+    if (!parsed.ok || !parsed.value) throw new Error("expected an instant");
+    expect(toStoreDateTimeLocal(parsed.value)).toBe("2026-12-01T00:00");
   });
 
   it("keeps open sides and untouched sides apart", () => {

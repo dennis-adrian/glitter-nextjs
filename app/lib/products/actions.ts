@@ -767,6 +767,15 @@ export async function updateProduct(id: number, data: NewProductData) {
 
   try {
     await db.transaction(async (tx) => {
+      // Locked before it is read: the category check and the stored side of
+      // the discount window below must hold until this update commits, so a
+      // concurrent edit cannot move the product to the other section in
+      // between.
+      await tx
+        .select({ id: products.id })
+        .from(products)
+        .where(eq(products.id, id))
+        .for("update");
       const existing = await tx.query.products.findFirst({
         where: eq(products.id, id),
       });

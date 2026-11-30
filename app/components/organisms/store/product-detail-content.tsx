@@ -7,6 +7,7 @@ import Heading from "@/app/components/atoms/heading";
 import StoreItemQuantityInput from "@/app/components/molecules/store-item-quantity-input";
 import StoreProductImages from "@/app/components/molecules/store-product-images";
 import { useCartContext } from "@/app/components/providers/cart-provider";
+import { useDiscountClock } from "@/app/hooks/use-discount-clock";
 import { formatDisplayDate } from "@/app/lib/formatters";
 import {
   getActiveDiscount,
@@ -29,14 +30,17 @@ type ProductDetailContentProps = {
   rentalContexts?: import("@/app/lib/rentals/types").RentalEligibilityContext[];
 };
 
-function getLowestVisibleVariantPrice(product: BaseProductWithImages) {
+function getLowestVisibleVariantPrice(
+  product: BaseProductWithImages,
+  now: Date,
+) {
   const prices = (product.variants ?? [])
     .filter((variant) => variant.isVisible)
-    .map((variant) => getProductPriceAtPurchase(product, variant));
+    .map((variant) => getProductPriceAtPurchase(product, variant, now));
 
   return prices.length > 0
     ? Math.min(...prices)
-    : getProductPriceAtPurchase(product);
+    : getProductPriceAtPurchase(product, null, now);
 }
 
 export default function ProductDetailContent({
@@ -45,6 +49,8 @@ export default function ProductDetailContent({
   rentalContexts = [],
 }: ProductDetailContentProps) {
   const { isAuthenticated } = useCartContext();
+  // Moves when the discount window opens or closes while the page is open.
+  const now = useDiscountClock(product);
   const visibleVariants = useMemo(
     () => (product.variants ?? []).filter((variant) => variant.isVisible),
     [product.variants],
@@ -61,11 +67,11 @@ export default function ProductDetailContent({
     null;
   const price =
     hasVariants && selectedVariant
-      ? getProductPriceAtPurchase(product, selectedVariant)
-      : getLowestVisibleVariantPrice(product);
+      ? getProductPriceAtPurchase(product, selectedVariant, now)
+      : getLowestVisibleVariantPrice(product, now);
   const originalPrice =
     selectedVariant?.price == null &&
-    getActiveDiscount(product) &&
+    getActiveDiscount(product, now) &&
     Math.abs(product.price - price) > 0.001
       ? product.price
       : null;

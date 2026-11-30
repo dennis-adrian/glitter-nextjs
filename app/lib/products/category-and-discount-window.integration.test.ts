@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import * as schema from "@/db/schema";
 import { productCategories, products } from "@/db/schema";
+import { toStoreDateTimeLocal } from "@/app/lib/schedule-time";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 
@@ -193,6 +194,11 @@ describeDatabase("product category and discount window", () => {
       "2026-12-01T04:00:00.000Z",
     );
     expect(row.discountEndsAt?.toISOString()).toBe("2026-12-07T04:00:00.000Z");
+    // What the edit form shows again is what was typed.
+    expect(toStoreDateTimeLocal(row.discountStartsAt!)).toBe(
+      "2026-12-01T00:00",
+    );
+    expect(toStoreDateTimeLocal(row.discountEndsAt!)).toBe("2026-12-07T00:00");
 
     const cleared = await updateProduct(id, {
       ...productInput("Vigencia"),
@@ -202,6 +208,62 @@ describeDatabase("product category and discount window", () => {
     row = await stored(id);
     expect(row.discountStartsAt).toBeNull();
     expect(row.discountEndsAt?.toISOString()).toBe("2026-12-07T04:00:00.000Z");
+  });
+
+  it("stops creating categories at what one reorder can carry", async () => {
+    const { saveProductCategory } =
+      await import("@/app/lib/product_categories/actions");
+    const { MAX_PRODUCT_CATEGORIES_PER_SECTION } =
+      await import("@/app/lib/product_categories/schema");
+    const existing = await db
+      .select({ id: productCategories.id })
+      .from(productCategories)
+      .where(eq(productCategories.storeCategory, "supplies"));
+    const missing = MAX_PRODUCT_CATEGORIES_PER_SECTION - existing.length;
+    const filler =
+      missing > 0
+        ? await db
+            .insert(productCategories)
+            .values(
+              Array.from({ length: missing }, (_, index) => ({
+                name: `Relleno ${index}`,
+                slug: `relleno-${suffix}-${index}`,
+                storeCategory: "supplies" as const,
+              })),
+            )
+            .returning({ id: productCategories.id })
+        : [];
+    const input = {
+      name: "Una más",
+      slug: `una-mas-${suffix.replace(/[^a-z0-9]/g, "")}`,
+      storeCategory: "supplies" as const,
+      imageUrl: "",
+      isVisible: true,
+    };
+    try {
+      const full = await saveProductCategory(input);
+      expect(full.success).toBe(false);
+      expect(full.message).toMatch(/máximo/);
+
+      // The other section has its own count.
+      const other = await saveProductCategory({
+        ...input,
+        storeCategory: "merch",
+      });
+      expect(other.success).toBe(true);
+      await db
+        .delete(productCategories)
+        .where(eq(productCategories.id, other.categoryId!));
+    } finally {
+      if (filler.length > 0) {
+        await db.delete(productCategories).where(
+          inArray(
+            productCategories.id,
+            filler.map((row) => row.id),
+          ),
+        );
+      }
+    }
   });
 
   it("rejects a window that ends before it starts", async () => {

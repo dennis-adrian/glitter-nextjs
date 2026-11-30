@@ -3,6 +3,13 @@ import { z } from "zod";
 import { isAllowedProgramArtworkUrl } from "@/app/lib/programs/artwork";
 import { storeCategorySchema } from "@/app/lib/store/category";
 
+/**
+ * How many categories one store section holds. Creating stops here and a
+ * reorder carries at most this many, so every list that can exist can be
+ * reordered.
+ */
+export const MAX_PRODUCT_CATEGORIES_PER_SECTION = 500;
+
 export const productCategoryInputSchema = z.object({
   id: z.number().int().positive().optional(),
   name: z.string().trim().min(1, "Escribí un nombre.").max(80),
@@ -32,7 +39,10 @@ export type ProductCategoryInput = z.infer<typeof productCategoryInputSchema>;
 export const productCategoryOrderSchema = z.object({
   storeCategory: storeCategorySchema,
   /** Every category of the section, in its new order. */
-  orderedIds: z.array(z.number().int().positive()).min(1).max(500),
+  orderedIds: z
+    .array(z.number().int().positive())
+    .min(1)
+    .max(MAX_PRODUCT_CATEGORIES_PER_SECTION),
 });
 
 export type ProductCategoryOrderInput = z.infer<
