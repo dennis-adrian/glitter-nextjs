@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { useState } from "react";
 import {
   Carousel,
   CarouselContent,
@@ -21,35 +22,65 @@ type VariantImagesDisplayProps = {
   fallbackAlt?: string;
   /**
    * "coupon" frames every image in the coupon book's landscape box, cropping
-   * to fill it. "natural" fits each image uncropped, at its own proportions,
-   * inside a fixed-height frame, for art that can come in any shape (e.g. a
-   * portrait stamp card).
+   * to fill it. "natural" fits each image uncropped, in a frame shaped like
+   * the art itself, for art that can come in any shape (e.g. a portrait stamp
+   * card).
    */
   fit?: "coupon" | "natural";
 };
+
+/**
+ * Height/width ratio the "natural" frame reserves before any image loads.
+ * Variants store no image dimensions, so it is a guess; a landscape 4:3 is
+ * close to the usual card art and keeps the correction on load small.
+ */
+const DEFAULT_NATURAL_RATIO = 3 / 4;
 
 export default function VariantImagesDisplay({
   details,
   fallbackAlt = "Versión de cuponera",
   fit = "coupon",
 }: VariantImagesDisplayProps) {
+  // Height/width of each loaded image, by variant id.
+  const [ratios, setRatios] = useState<Record<number, number>>({});
+
   const variants = details.filter((d) => d.imageUrl);
   if (variants.length === 0) return null;
 
+  // Every frame takes the tallest loaded art's ratio, so carousel slides and
+  // grid cells share one height and descriptions line up.
+  const loadedRatios = Object.values(ratios);
+  const frameRatio =
+    loadedRatios.length > 0 ? Math.max(...loadedRatios) : DEFAULT_NATURAL_RATIO;
+
   const renderImage = (variant: VariantImage, sizes: string) =>
     fit === "natural" ? (
-      // Variants store no image dimensions, so the frame's fixed height
-      // reserves the space before the image loads (no layout shift). fill +
-      // object-contain fits the art inside it at its own ratio, never cropped.
-      // It also gives every carousel slide the same height. No blur
-      // placeholder: it would fill the whole frame, not just the art.
-      <div className="relative w-full h-80 md:h-96">
+      // Variants store no image dimensions, so the frame reserves space at a
+      // default ratio and takes the art's real ratio once it loads: a fixed
+      // height would leave a band of empty frame around art of another shape.
+      // fill + object-contain keeps the art uncropped; max-h caps very tall
+      // art, which then centers in the frame. No blur placeholder: it would
+      // fill the whole frame, not just the art.
+      <div
+        className="relative w-full max-h-[480px]"
+        style={{ aspectRatio: `1 / ${frameRatio}` }}
+      >
         <Image
           src={variant.imageUrl!}
           alt={variant.description ?? fallbackAlt}
           fill
           sizes={sizes}
           className="object-contain"
+          onLoad={(event) => {
+            const { naturalWidth, naturalHeight } = event.currentTarget;
+            if (!naturalWidth || !naturalHeight) return;
+            const ratio = naturalHeight / naturalWidth;
+            setRatios((prev) =>
+              prev[variant.id] === ratio
+                ? prev
+                : { ...prev, [variant.id]: ratio },
+            );
+          }}
         />
       </div>
     ) : (
