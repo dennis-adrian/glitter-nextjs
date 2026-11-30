@@ -23,6 +23,7 @@ vi.mock("sonner", () => ({
 }));
 vi.mock("./proof-image-modal", () => ({ default: () => null }));
 vi.mock("./text-proof-modal", () => ({ default: () => null }));
+vi.mock("./admin-proof-editor", () => ({ default: () => null }));
 
 import type {
   ActivityDetailsWithParticipants,

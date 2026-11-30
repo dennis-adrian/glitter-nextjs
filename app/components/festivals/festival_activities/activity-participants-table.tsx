@@ -13,6 +13,8 @@ import {
 import { getCategoryLabel } from "@/app/lib/maps/helpers";
 import ProofImageModal from "./proof-image-modal";
 import TextProofModal from "./text-proof-modal";
+import AdminProofEditor from "./admin-proof-editor";
+import type { FestivalActivity } from "@/app/lib/festivals/definitions";
 import MoveParticipantVariantMenu, {
   takeUnclaimedFocusAfterMove,
   type MoveTargetVariant,
@@ -154,10 +156,32 @@ function ParticipantMoveMenu({
   );
 }
 
+function ParticipantProofEditor({
+  participant,
+  proofType,
+  materialLabel,
+}: {
+  participant: ParticipantWithDetail;
+  proofType: FestivalActivity["proofType"];
+  materialLabel: string;
+}) {
+  if (participant.removedAt != null || !proofType) return null;
+  return (
+    <AdminProofEditor
+      participationId={participant.id}
+      participantName={participant.user.displayName ?? "Participante"}
+      proofType={proofType}
+      materialLabel={materialLabel}
+      proofs={participant.proofs}
+    />
+  );
+}
+
 function buildColumns(
   materialLabel: string,
   activityId: number,
   variants: MoveTargetVariant[],
+  proofType: FestivalActivity["proofType"],
 ): ColumnDef<ParticipantWithDetail>[] {
   const columnTitleLabel = capitalize(materialLabel);
 
@@ -268,6 +292,11 @@ function buildColumns(
                 materialLabel={materialLabel}
               />
             )}
+            <ParticipantProofEditor
+              participant={row.original}
+              proofType={proofType}
+              materialLabel={materialLabel}
+            />
             <ParticipantMoveMenu
               activityId={activityId}
               participant={row.original}
@@ -288,6 +317,8 @@ type ActivityParticipantsTableProps = {
   label: string;
   participants: ParticipantWithDetail[];
   materialLabel: string;
+  /** The activity's proof type; staff can add or edit proofs when set. */
+  proofType?: FestivalActivity["proofType"];
   /** Every variant of the activity; with two or more, rows can be moved. */
   variants?: MoveTargetVariant[];
 };
@@ -298,9 +329,10 @@ export default function ActivityParticipantsTable({
   label,
   participants,
   materialLabel,
+  proofType = null,
   variants = [],
 }: ActivityParticipantsTableProps) {
-  const columns = buildColumns(materialLabel, activityId, variants);
+  const columns = buildColumns(materialLabel, activityId, variants, proofType);
   const columnTitleLabel = capitalize(materialLabel);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -338,6 +370,7 @@ export default function ActivityParticipantsTable({
           activityId={activityId}
           participants={participants}
           materialLabel={materialLabel}
+          proofType={proofType}
           variants={variants}
           columns={columns}
           columnTitleLabel={columnTitleLabel}
@@ -351,6 +384,7 @@ function ParticipantsList({
   activityId,
   participants,
   materialLabel,
+  proofType,
   variants,
   columns,
   columnTitleLabel,
@@ -358,6 +392,7 @@ function ParticipantsList({
   activityId: number;
   participants: ParticipantWithDetail[];
   materialLabel: string;
+  proofType: FestivalActivity["proofType"];
   variants: MoveTargetVariant[];
   columns: ColumnDef<ParticipantWithDetail>[];
   columnTitleLabel: string;
@@ -456,6 +491,11 @@ function ParticipantsList({
                     materialLabel={materialLabel}
                   />
                 )}
+                <ParticipantProofEditor
+                  participant={participant}
+                  proofType={proofType}
+                  materialLabel={materialLabel}
+                />
                 <ParticipantMoveMenu
                   activityId={activityId}
                   participant={participant}
