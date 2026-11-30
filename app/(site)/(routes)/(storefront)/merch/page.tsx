@@ -1,6 +1,5 @@
 import MerchStorefront from "@/app/components/organisms/store/merch-storefront";
 import StoreSectionGate from "@/app/components/organisms/store/store-section-gate";
-import CategoryBar from "@/app/components/store/storefront/category-bar";
 import { fetchPublicProductCategories } from "@/app/lib/product_categories/queries";
 import { fetchProducts } from "@/app/lib/products/queries";
 import { fetchMerchCollections } from "@/app/lib/merch/collections";
@@ -50,17 +49,14 @@ async function MerchCatalog({
       getRentalEligibilityForCurrentUser().catch(() => null),
     ]);
   return (
-    <>
-      <CategoryBar section="merch" categories={categories} currentSlug={null} />
-      <MerchStorefront
-        products={products}
-        categories={categories}
-        collections={collections}
-        bundles={bundles}
-        rentalEligible={eligibility?.eligible ?? false}
-        rentalContexts={eligibility?.eligible ? eligibility.contexts : []}
-      />
-    </>
+    <MerchStorefront
+      products={products}
+      categories={categories}
+      collections={collections}
+      bundles={bundles}
+      rentalEligible={eligibility?.eligible ?? false}
+      rentalContexts={eligibility?.eligible ? eligibility.contexts : []}
+    />
   );
 }
 

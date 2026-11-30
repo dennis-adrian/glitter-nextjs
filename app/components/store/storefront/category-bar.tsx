@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 
 import {
@@ -12,9 +13,25 @@ import type { StoreCategory } from "@/app/lib/store/category";
 type CategoryBarProps = {
   section: StoreCategory;
   categories: { slug: string; name: string }[];
-  /** The category whose page this is; `null` on the section's own page. */
-  currentSlug: string | null;
 };
+
+/**
+ * Which entry the path is on: `null` for the section's own page, a slug for a
+ * category page, and `undefined` anywhere else in the section (a collection,
+ * a combo), where the bar does not show.
+ */
+function currentEntry(section: StoreCategory, pathname: string) {
+  const base = STORE_SECTION_PATHS[section];
+  if (pathname === base) return null;
+  const prefix = `${base}/category/`;
+  if (!pathname.startsWith(prefix)) return undefined;
+  const segment = pathname.slice(prefix.length).split("/")[0];
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
 
 const linkClass =
   "inline-flex min-h-11 items-center whitespace-nowrap border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary aria-[current=page]:border-primary aria-[current=page]:text-foreground";
@@ -22,12 +39,13 @@ const linkClass =
 /**
  * The store's categories as one row of links. It scrolls sideways when they
  * do not fit, and starts with the current one in view.
+ *
+ * It lives in the section's layout and reads the current page from the path,
+ * so moving between categories swaps the page under it without the bar
+ * itself being replaced by a loading state.
  */
-export default function CategoryBar({
-  section,
-  categories,
-  currentSlug,
-}: CategoryBarProps) {
+export default function CategoryBar({ section, categories }: CategoryBarProps) {
+  const currentSlug = currentEntry(section, usePathname());
   const list = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
@@ -39,7 +57,7 @@ export default function CategoryBar({
       current.offsetLeft - (row.clientWidth - current.offsetWidth) / 2;
   }, [currentSlug]);
 
-  if (categories.length === 0) return null;
+  if (categories.length === 0 || currentSlug === undefined) return null;
 
   return (
     <nav aria-label="Categorías de la tienda" className="border-b">

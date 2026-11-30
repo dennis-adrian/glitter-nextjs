@@ -2,7 +2,6 @@ import { notFound } from "next/navigation";
 
 import { ScreenTitle } from "@/app/components/navbar/screen-bar";
 import CategoryCatalog from "@/app/components/store/storefront/category-catalog";
-import StoreCategoryBar from "@/app/components/store/storefront/store-category-bar";
 import { fetchMerchCollections } from "@/app/lib/merch/collections";
 import { fetchPublicProductCategoryBySlug } from "@/app/lib/product_categories/queries";
 import { fetchProducts } from "@/app/lib/products/queries";
@@ -30,7 +29,6 @@ export default async function StoreCategoryPage({
   return (
     <>
       <ScreenTitle title={category.name} />
-      <StoreCategoryBar section={section} currentSlug={category.slug} />
       <CategoryCatalog
         section={section}
         category={{ name: category.name, slug: category.slug }}
