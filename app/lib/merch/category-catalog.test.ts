@@ -131,9 +131,9 @@ describe("category page filters", () => {
 
   it("writes a shareable URL without the defaults, and reads it back", () => {
     const base = storeCategoryPath("merch", "totebags");
-    expect(base).toBe("/merch/categoria/totebags");
+    expect(base).toBe("/merch/category/totebags");
     expect(storeCategoryPath("supplies", "bolsas")).toBe(
-      "/supplies/categoria/bolsas",
+      "/supplies/category/bolsas",
     );
     expect(categoryFilterUrl(base, none)).toBe(base);
     const filters = {
@@ -144,7 +144,7 @@ describe("category page filters", () => {
     };
     const url = categoryFilterUrl(base, filters);
     expect(url).toBe(
-      "/merch/categoria/totebags?collection=festicker&available=1&sort=newest",
+      "/merch/category/totebags?collection=festicker&available=1&sort=newest",
     );
     expect(
       parseCategoryFilters(new URLSearchParams(url.split("?")[1])),

@@ -21,11 +21,7 @@ it("links the section and each category, marking the section's own page", () => 
   );
   expect(
     screen.getAllByRole("link").map((link) => link.getAttribute("href")),
-  ).toEqual([
-    "/merch",
-    "/merch/categoria/totebags",
-    "/merch/categoria/stickers",
-  ]);
+  ).toEqual(["/merch", "/merch/category/totebags", "/merch/category/stickers"]);
   expect(current()).toEqual(["Todo"]);
 });
 
@@ -39,7 +35,7 @@ it("marks the category whose page this is, in Insumos too", () => {
   );
   expect(
     screen.getByRole("link", { name: "Stickers" }).getAttribute("href"),
-  ).toBe("/supplies/categoria/stickers");
+  ).toBe("/supplies/category/stickers");
   expect(current()).toEqual(["Stickers"]);
 });
 

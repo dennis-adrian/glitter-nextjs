@@ -9,7 +9,7 @@ import { merchPrice, storefrontSort, storefrontSortKey } from "./catalog";
 import type { MerchCollection } from "./definitions";
 
 /*
- * Filters of a product category page (`/merch/categoria/[slug]` and its
+ * Filters of a product category page (`/merch/category/[slug]` and its
  * Insumos twin). Client-safe. Everything lives in the URL so a filtered page
  * can be shared.
  */
@@ -20,7 +20,7 @@ export const STORE_SECTION_PATHS: Record<StoreCategory, string> = {
 };
 
 export function storeCategoryPath(section: StoreCategory, slug: string) {
-  return `${STORE_SECTION_PATHS[section]}/categoria/${encodeURIComponent(slug)}`;
+  return `${STORE_SECTION_PATHS[section]}/category/${encodeURIComponent(slug)}`;
 }
 
 export type CategoryFilters = {

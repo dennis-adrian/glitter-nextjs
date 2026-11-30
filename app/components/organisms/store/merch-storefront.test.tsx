@@ -315,8 +315,8 @@ it("offers the categories as tiles with their product count on the home", () => 
   const section = screen.getByRole("region", { name: "Comprá por categoría" });
   const links = [...section.querySelectorAll("a")];
   expect(links.map((link) => link.getAttribute("href"))).toEqual([
-    "/merch/categoria/totebags",
-    "/merch/categoria/stickers",
+    "/merch/category/totebags",
+    "/merch/category/stickers",
   ]);
   expect(links[0].textContent).toContain("1 producto");
   expect(links[0].querySelector("img")).toBeNull();

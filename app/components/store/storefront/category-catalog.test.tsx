@@ -13,7 +13,7 @@ const state = vi.hoisted(() => ({ params: "", push: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(state.params),
   useRouter: () => ({ push: state.push }),
-  usePathname: () => "/merch/categoria/totebags",
+  usePathname: () => "/merch/category/totebags",
 }));
 vi.mock("@/app/components/navbar/page-breadcrumbs", () => ({
   default: ({ current }: { current?: string }) => (
@@ -124,14 +124,14 @@ it("puts a filter in the URL without scrolling away", () => {
     within(sidebar()).getByRole("checkbox", { name: /Con stock/ }),
   );
   expect(state.push).toHaveBeenCalledWith(
-    "/merch/categoria/totebags?available=1",
+    "/merch/category/totebags?available=1",
     { scroll: false },
   );
   fireEvent.click(
     within(sidebar()).getByRole("checkbox", { name: /Festicker/ }),
   );
   expect(state.push).toHaveBeenLastCalledWith(
-    "/merch/categoria/totebags?collection=festicker",
+    "/merch/category/totebags?collection=festicker",
     { scroll: false },
   );
 });
@@ -153,20 +153,20 @@ it("lists active filters as removable chips and keeps the order when clearing", 
     within(chips)
       .getByRole("link", { name: "Quitar filtro: Festicker" })
       .getAttribute("href"),
-  ).toBe("/merch/categoria/totebags?available=1&sort=price-asc");
+  ).toBe("/merch/category/totebags?available=1&sort=price-asc");
   expect(
     within(chips)
       .getByRole("link", { name: "Quitar filtro: Con stock" })
       .getAttribute("href"),
-  ).toBe("/merch/categoria/totebags?collection=festicker&sort=price-asc");
+  ).toBe("/merch/category/totebags?collection=festicker&sort=price-asc");
   expect(
     within(chips)
       .getByRole("link", { name: "Quitar filtros" })
       .getAttribute("href"),
-  ).toBe("/merch/categoria/totebags?sort=price-asc");
+  ).toBe("/merch/category/totebags?sort=price-asc");
   // The product page returns to the filtered view.
   expect(screen.getByText("Producto 1").getAttribute("data-return-to")).toBe(
-    "/merch/categoria/totebags?collection=festicker&available=1&sort=price-asc",
+    "/merch/category/totebags?collection=festicker&available=1&sort=price-asc",
   );
   // The phone's button says how many are on.
   expect(screen.getByRole("button", { name: "Filtros (2)" })).toBeTruthy();
@@ -220,7 +220,7 @@ it("has no collection filter in Insumos and uses the section's own paths", () =>
   fireEvent.click(
     within(sidebar()).getByRole("checkbox", { name: /Solo en oferta/ }),
   );
-  expect(state.push).toHaveBeenCalledWith("/supplies/categoria/bolsas?sale=1", {
+  expect(state.push).toHaveBeenCalledWith("/supplies/category/bolsas?sale=1", {
     scroll: false,
   });
   expect(screen.getByText("Producto 1").getAttribute("data-presentation")).toBe(

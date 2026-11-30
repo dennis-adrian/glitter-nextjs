@@ -207,8 +207,8 @@ export const SCREENS: Record<string, ScreenDef> = {
   "/public_profiles/[id]": { title: "Perfil", parent: "tab:festival" },
 
   // Tiendita
-  "/merch/categoria/[slug]": { title: "Categoría", parent: "/merch" },
-  "/supplies/categoria/[slug]": { title: "Categoría", parent: "/supplies" },
+  "/merch/category/[slug]": { title: "Categoría", parent: "/merch" },
+  "/supplies/category/[slug]": { title: "Categoría", parent: "/supplies" },
   "/merch/collections/[slug]": { title: "Colección", parent: "/merch" },
   "/merch/combos/[slug]": { title: "Combo", parent: "/merch" },
   "/store/products/[slug]": { title: "Producto", parent: "/merch" },
