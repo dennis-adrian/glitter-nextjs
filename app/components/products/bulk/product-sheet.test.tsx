@@ -28,7 +28,8 @@ const products: SheetProduct[] = [
     id: 1,
     name: "Totebag negra",
     storeCategory: "merch",
-    hasAvailableDate: false,
+    availableDate: "",
+    isFeatured: false,
     productCategoryId: null,
     price: 120,
     discount: 0,
@@ -47,7 +48,8 @@ const products: SheetProduct[] = [
     id: 2,
     name: "Papel kraft",
     storeCategory: "supplies",
-    hasAvailableDate: false,
+    availableDate: "",
+    isFeatured: false,
     productCategoryId: null,
     price: 20,
     discount: 0,
@@ -61,10 +63,20 @@ const products: SheetProduct[] = [
   },
 ];
 
-function renderSheet() {
+/** In presale, with its date already stored. */
+const poster: SheetProduct = {
+  ...products[1],
+  id: 3,
+  name: "Póster preventa",
+  storeCategory: "merch",
+  status: "presale",
+  availableDate: "2026-12-20",
+};
+
+function renderSheet(rows: SheetProduct[] = products) {
   return render(
     <ProductSheet
-      products={products}
+      products={rows}
       categories={[{ id: 1, name: "Bolsos", storeCategory: "merch" }]}
       collections={[{ id: 10, name: "Festicker" }]}
       missingCount={0}
@@ -76,7 +88,23 @@ function renderSheet() {
 const input = (name: RegExp) =>
   screen.getByRole("textbox", { name }) as HTMLInputElement;
 
+const dateInput = (name: string) =>
+  screen.getByLabelText(
+    `Fecha de disponibilidad de ${name}`,
+  ) as HTMLInputElement;
+
+/** Picks an option of one of the sheet's selects with the keyboard. */
+function choose(trigger: HTMLElement, option: string) {
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  const item = screen.getByRole("option", { name: option });
+  item.focus();
+  fireEvent.keyDown(item, { key: "Enter" });
+}
+
 beforeEach(() => {
+  // Radix's select reads these, and jsdom has neither.
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.scrollIntoView = () => {};
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -310,4 +338,171 @@ it("blocks the category fill, with the reason, when the rows mix both stores", (
       }) as HTMLButtonElement
     ).disabled,
   ).toBe(true);
+});
+
+it("locks the availability date, with the reason, on rows that are not in presale", () => {
+  renderSheet([...products, poster]);
+
+  expect(dateInput("Papel kraft").disabled).toBe(true);
+  expect(dateInput("Totebag negra").disabled).toBe(true);
+  expect(screen.getAllByText("Solo para productos en preventa.")).toHaveLength(
+    2,
+  );
+  // The row in presale has it open, with the stored date.
+  expect(dateInput("Póster preventa").disabled).toBe(false);
+  expect(dateInput("Póster preventa").value).toBe("2026-12-20");
+});
+
+it("saves a new availability date for a row in presale", async () => {
+  saveProductSheet.mockResolvedValue({
+    success: true,
+    message: "ok",
+    changed: 1,
+  });
+  renderSheet([poster]);
+
+  fireEvent.change(dateInput("Póster preventa"), {
+    target: { value: "2027-01-15" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar 1 cambio" }));
+
+  await waitFor(() =>
+    expect(saveProductSheet).toHaveBeenCalledWith({
+      products: [{ id: 3, availableDate: "2027-01-15" }],
+      variants: [],
+    }),
+  );
+});
+
+it("opens the date when a row is set to presale, and saves both together", async () => {
+  saveProductSheet.mockResolvedValue({
+    success: true,
+    message: "ok",
+    changed: 1,
+  });
+  renderSheet();
+
+  choose(
+    screen.getByRole("combobox", { name: "Estado de Papel kraft" }),
+    "Preventa",
+  );
+  expect(dateInput("Papel kraft").disabled).toBe(false);
+
+  // Without the date the save stops, and the error sits on the date column.
+  fireEvent.click(screen.getByRole("button", { name: "Guardar 1 cambio" }));
+  expect(saveProductSheet).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Papel kraft, fecha de disponibilidad: Poné la fecha de disponibilidad en esta fila.",
+  );
+
+  fireEvent.change(dateInput("Papel kraft"), {
+    target: { value: "2026-12-20" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar 2 cambios" }));
+  await waitFor(() =>
+    expect(saveProductSheet).toHaveBeenCalledWith({
+      products: [{ id: 2, status: "presale", availableDate: "2026-12-20" }],
+      variants: [],
+    }),
+  );
+});
+
+it("drops a typed date when the row leaves presale again", () => {
+  renderSheet([poster]);
+
+  fireEvent.change(dateInput("Póster preventa"), {
+    target: { value: "2027-01-15" },
+  });
+  choose(
+    screen.getByRole("combobox", { name: "Estado de Póster preventa" }),
+    "Disponible",
+  );
+
+  // Locked, back on the stored date, and only the status counts as a change.
+  expect(dateInput("Póster preventa").disabled).toBe(true);
+  expect(dateInput("Póster preventa").value).toBe("2026-12-20");
+  expect(screen.getByText("1 cambio sin guardar")).toBeTruthy();
+});
+
+it("fills the availability date only on the rows in presale", () => {
+  renderSheet([...products, poster]);
+
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Aplicar un valor a toda la columna Fecha de disponibilidad",
+    }),
+  );
+  fireEvent.change(screen.getByLabelText("Fecha de disponibilidad"), {
+    target: { value: "2027-02-01" },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Aplicar a la fila en preventa" }),
+  );
+
+  expect(dateInput("Póster preventa").value).toBe("2027-02-01");
+  expect(dateInput("Papel kraft").value).toBe("");
+  expect(dateInput("Totebag negra").value).toBe("");
+  expect(screen.getByText("1 cambio sin guardar")).toBeTruthy();
+});
+
+it("blocks the date fill, with the reason, when no row is in presale", () => {
+  renderSheet();
+
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Aplicar un valor a toda la columna Fecha de disponibilidad",
+    }),
+  );
+  expect(screen.getByText(/Ninguna fila está en preventa/)).toBeTruthy();
+  expect(
+    (
+      screen.getByRole("button", {
+        name: "Aplicar a las 0 filas en preventa",
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
+});
+
+it("toggles featured on a row and saves only that cell", async () => {
+  saveProductSheet.mockResolvedValue({
+    success: true,
+    message: "ok",
+    changed: 1,
+  });
+  renderSheet();
+
+  const box = screen.getByRole("checkbox", { name: "Destacar Papel kraft" });
+  expect(box.getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(box);
+  expect(box.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Guardar 1 cambio" }));
+
+  await waitFor(() =>
+    expect(saveProductSheet).toHaveBeenCalledWith({
+      products: [{ id: 2, isFeatured: true }],
+      variants: [],
+    }),
+  );
+});
+
+it("fills featured down the whole column", () => {
+  renderSheet();
+
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Aplicar un valor a toda la columna Destacado",
+    }),
+  );
+  choose(screen.getByRole("combobox", { name: "Destacado" }), "Destacado");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Aplicar a las 2 filas" }),
+  );
+
+  for (const name of ["Totebag negra", "Papel kraft"])
+    expect(
+      screen
+        .getByRole("checkbox", { name: `Destacar ${name}` })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+  expect(screen.getByText("2 cambios sin guardar")).toBeTruthy();
 });

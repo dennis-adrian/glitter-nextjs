@@ -7,6 +7,8 @@ import SheetCollectionsCell from "@/app/components/products/bulk/sheet-collectio
 import SheetTextInput from "@/app/components/products/bulk/sheet-text-input";
 import SheetWindowCell from "@/app/components/products/bulk/sheet-window-cell";
 import { Button } from "@/app/components/ui/button";
+import { Checkbox } from "@/app/components/ui/checkbox";
+import { Input } from "@/app/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -76,6 +78,7 @@ function SheetProductRow({
   const set = (patch: Partial<ProductDraft>) => onChange(product.id, patch);
   const hasVariants = product.variants.length > 0;
   const isMerch = product.storeCategory === "merch";
+  const isPresale = draft.status === "presale";
 
   return (
     <TableRow>
@@ -220,6 +223,43 @@ function SheetProductRow({
             ))}
           </SelectContent>
         </Select>
+      </SheetCell>
+
+      <SheetCell {...cell("availableDate")}>
+        <Input
+          type="date"
+          {...attrs("availableDate")}
+          aria-label={`Fecha de disponibilidad de ${product.name}`}
+          aria-describedby={
+            isPresale ? undefined : `${key("availableDate")}-locked`
+          }
+          aria-invalid={errors.has(key("availableDate")) ? true : undefined}
+          disabled={!isPresale}
+          value={draft.availableDate}
+          onChange={(event) => set({ availableDate: event.target.value })}
+          // text-base at every width: iOS zooms into a control with smaller text.
+          className="h-9 w-40 px-2 text-base"
+        />
+        {!isPresale && (
+          <p
+            id={`${key("availableDate")}-locked`}
+            className="mt-1 w-40 whitespace-normal text-xs text-muted-foreground"
+          >
+            Solo para productos en preventa.
+          </p>
+        )}
+      </SheetCell>
+
+      <SheetCell {...cell("featured")}>
+        {/* The label widens the target to the cell's height. */}
+        <label className="flex h-9 w-16 cursor-pointer items-center justify-center">
+          <Checkbox
+            {...attrs("featured")}
+            checked={draft.isFeatured}
+            onCheckedChange={(value) => set({ isFeatured: value === true })}
+            aria-label={`Destacar ${product.name}`}
+          />
+        </label>
       </SheetCell>
 
       {isMerch ? (

@@ -19,16 +19,17 @@ import { toastActionError } from "@/app/lib/errors/action-error";
 import { saveProductSheet } from "@/app/lib/products/bulk-actions";
 import {
   applyDraftToProducts,
+  applyProductDraftPatch,
   buildSheetPatch,
   changedSheetCells,
   describeSheetError,
+  fillSheetColumn,
   sheetCellKey,
   toSheetDraft,
   type CollectionOption,
   type ProductDraft,
   type SheetCategoryOption,
   type SheetCellError,
-  type SheetDraft,
   type SheetProduct,
   type VariantDraft,
 } from "@/app/lib/products/bulk-edit";
@@ -107,10 +108,14 @@ export default function ProductSheet({
         ...current,
         products: {
           ...current.products,
-          [productId]: { ...current.products[productId], ...patch },
+          [productId]: applyProductDraftPatch(
+            current.products[productId],
+            baseline.products[productId],
+            patch,
+          ),
         },
       })),
-    [],
+    [baseline],
   );
   const changeVariant = useCallback(
     (variantId: number, patch: Partial<VariantDraft>) =>
@@ -125,13 +130,8 @@ export default function ProductSheet({
   );
   const fillColumn = useCallback(
     (patch: Partial<ProductDraft>) =>
-      setDraft((current) => {
-        const next: SheetDraft["products"] = {};
-        for (const [id, row] of Object.entries(current.products))
-          next[Number(id)] = { ...row, ...patch };
-        return { ...current, products: next };
-      }),
-    [],
+      setDraft((current) => fillSheetColumn(current, baseline, patch)),
+    [baseline],
   );
 
   function focusCell(error: SheetCellError) {

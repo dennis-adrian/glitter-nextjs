@@ -1,12 +1,12 @@
 import { DateTime } from "luxon";
 import { z } from "zod";
 
-import {
-  formatDisplayDate,
-  formatMoney,
-  STORE_TIMEZONE,
-} from "@/app/lib/formatters";
+import { formatDisplayDate, formatMoney } from "@/app/lib/formatters";
 import { validatedDiscount } from "@/app/lib/orders/utils";
+import {
+  parseStoreDateTimeLocal,
+  toStoreDateTimeLocal,
+} from "@/app/lib/schedule-time";
 import { isProductLowStock } from "@/app/lib/products/low-stock";
 import { getProductEffectiveStock } from "@/app/lib/products/variants";
 import type { BaseProductWithImages } from "@/app/lib/products/definitions";
@@ -214,23 +214,42 @@ export function formatDiscount(discount: number, unit: DiscountUnit): string {
     : formatMoney(discount);
 }
 
-/** `yyyy-MM-ddTHH:mm` in store time, as a `datetime-local` input holds it. */
-const WALL_FORMAT = "yyyy-MM-dd'T'HH:mm";
-
+/** `yyyy-MM-ddTHH:mm` on La Paz's clock, as a `datetime-local` input holds it. */
 export function toWallTime(date: Date | null | undefined): string {
-  if (!date) return "";
-  return DateTime.fromJSDate(date, { zone: STORE_TIMEZONE }).toFormat(
-    WALL_FORMAT,
-  );
+  return date ? toStoreDateTimeLocal(date) : "";
 }
 
 /** Null for an empty value; undefined for one that is not a date. */
 export function fromWallTime(value: string): Date | null | undefined {
   const trimmed = value.trim();
   if (!trimmed) return null;
-  const parsed = DateTime.fromISO(trimmed, { zone: STORE_TIMEZONE });
-  return parsed.isValid ? parsed.toJSDate() : undefined;
+  return parseStoreDateTimeLocal(trimmed) ?? undefined;
 }
+
+/*
+ * A presale's availability date is a day, not an instant. The product form
+ * sends `yyyy-MM-dd` and the product actions store noon UTC of that day
+ * (08:00 in La Paz), so it reads back as the same day on either clock. The
+ * spreadsheet keeps to that exactly.
+ */
+
+/** The stored date as a `date` input holds it; empty when there is none. */
+export function toAvailableDateInput(date: Date | null | undefined): string {
+  return date ? toStoreDateTimeLocal(date).slice(0, 10) : "";
+}
+
+/** Null when the value is not a real `yyyy-MM-dd` day. */
+export function parseAvailableDateInput(value: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  // Rejects days that do not exist, such as the 31st of June.
+  if (!DateTime.fromISO(value, { zone: "utc" }).isValid) return null;
+  return new Date(`${value}T12:00:00.000Z`);
+}
+
+export const AVAILABLE_DATE_REQUIRED =
+  "Poné la fecha de disponibilidad en esta fila.";
+export const AVAILABLE_DATE_PRESALE_ONLY = "Solo para productos en preventa.";
+export const AVAILABLE_DATE_INVALID = "Esa fecha no es válida.";
 
 export function windowProblem(startsAt: string, endsAt: string): string | null {
   const start = fromWallTime(startsAt);
@@ -346,8 +365,9 @@ export type SheetProduct = {
   id: number;
   name: string;
   storeCategory: StoreCategory;
-  /** "Preventa" needs a date, and the spreadsheet does not edit it. */
-  hasAvailableDate: boolean;
+  /** `yyyy-MM-dd`, empty when the product has none. "Preventa" needs one. */
+  availableDate: string;
+  isFeatured: boolean;
   productCategoryId: number | null;
   price: number;
   discount: number;
@@ -376,6 +396,9 @@ export type ProductDraft = {
   discountEndsAt: string;
   stock: string;
   status: ProductStatus;
+  /** `yyyy-MM-dd` or empty. Only a row in presale can change it. */
+  availableDate: string;
+  isFeatured: boolean;
   collectionIds: number[];
 };
 
@@ -393,6 +416,8 @@ export const PRODUCT_SHEET_FIELDS = [
   "window",
   "stock",
   "status",
+  "availableDate",
+  "featured",
   "collections",
 ] as const;
 export type ProductSheetField = (typeof PRODUCT_SHEET_FIELDS)[number];
@@ -406,6 +431,8 @@ export const SHEET_FIELD_LABELS: Record<ProductSheetField, string> = {
   window: "Vigencia",
   stock: "Stock",
   status: "Estado",
+  availableDate: "Fecha de disponibilidad",
+  featured: "Destacado",
   collections: "Colección",
 };
 
@@ -443,6 +470,8 @@ export function toSheetDraft(products: readonly SheetProduct[]): SheetDraft {
       discountEndsAt: product.discountEndsAt,
       stock: numberToInput(product.stock ?? 0),
       status: product.status,
+      availableDate: product.availableDate,
+      isFeatured: product.isFeatured,
       collectionIds: [...product.collectionIds].sort((a, b) => a - b),
     };
     for (const variant of product.variants) {
@@ -509,6 +538,14 @@ export function isProductFieldChanged(
       return !sameNumberText(before.stock, after.stock);
     case "status":
       return before.status !== after.status;
+    case "availableDate":
+      // The cell is locked outside presale, so nothing there is an edit.
+      return (
+        after.status === "presale" &&
+        before.availableDate !== after.availableDate
+      );
+    case "featured":
+      return before.isFeatured !== after.isFeatured;
     case "collections":
       return !sameIds(before.collectionIds, after.collectionIds);
   }
@@ -555,6 +592,9 @@ const sheetProductPatchSchema = z.object({
     .optional(),
   stock: z.number().finite().optional(),
   status: z.enum(["available", "presale", "sale"]).optional(),
+  /** `yyyy-MM-dd`. Never sent empty: a presale cannot lose its date. */
+  availableDate: z.string().trim().max(10).optional(),
+  isFeatured: z.boolean().optional(),
   collectionIds: z.array(z.number().int().positive()).max(200).optional(),
 });
 
@@ -586,7 +626,9 @@ export type ProductSheetState = {
   name: string;
   storeCategory: StoreCategory;
   hasVariants: boolean;
-  hasAvailableDate: boolean;
+  status: ProductStatus;
+  /** `yyyy-MM-dd`, empty when the product has none. */
+  availableDate: string;
   price: number;
   discount: number;
   discountUnit: DiscountUnit;
@@ -658,11 +700,22 @@ export function validateProductPatch(
       fail("stock", "El stock debe ser un número entero mayor o igual a 0.");
   }
 
-  if (patch.status === "presale" && !current.hasAvailableDate)
-    fail(
-      "status",
-      "La preventa necesita una fecha de disponibilidad. Ponela desde la ficha del producto.",
-    );
+  // Preventa is valid when the row ends up with a date: the one it already
+  // had, or one arriving in this same patch.
+  const status = patch.status ?? current.status;
+  if (patch.availableDate !== undefined) {
+    if (status !== "presale")
+      fail("availableDate", AVAILABLE_DATE_PRESALE_ONLY);
+    else if (!parseAvailableDateInput(patch.availableDate))
+      fail(
+        "availableDate",
+        patch.availableDate === ""
+          ? AVAILABLE_DATE_REQUIRED
+          : AVAILABLE_DATE_INVALID,
+      );
+  } else if (patch.status === "presale" && !current.availableDate) {
+    fail("availableDate", AVAILABLE_DATE_REQUIRED);
+  }
 
   if (patch.collectionIds !== undefined) {
     if (current.storeCategory !== "merch" && patch.collectionIds.length > 0)
@@ -711,7 +764,8 @@ export function toProductSheetState(product: SheetProduct): ProductSheetState {
     name: product.name,
     storeCategory: product.storeCategory,
     hasVariants: product.variants.length > 0,
-    hasAvailableDate: product.hasAvailableDate,
+    status: product.status,
+    availableDate: product.availableDate,
     price: product.price,
     discount: product.discount,
     discountUnit: product.discountUnit,
@@ -776,6 +830,8 @@ export function buildSheetPatch(
         else entry.stock = stock;
       }
       if (changed("status")) entry.status = after.status;
+      if (changed("availableDate")) entry.availableDate = after.availableDate;
+      if (changed("featured")) entry.isFeatured = after.isFeatured;
       if (changed("collections")) entry.collectionIds = after.collectionIds;
 
       if (Object.keys(entry).length > 1) {
@@ -915,6 +971,10 @@ export function applyDraftToProducts(
           ? product.stock
           : (parseSheetNumber(row.stock) ?? product.stock),
       status: row.status,
+      // A row outside presale keeps the date it had stored.
+      availableDate:
+        row.status === "presale" ? row.availableDate : product.availableDate,
+      isFeatured: row.isFeatured,
       collectionIds: row.collectionIds,
       variants: product.variants.map((variant) => {
         const variantRow = draft.variants[variant.id];
@@ -953,3 +1013,52 @@ export function nextSheetCell(
   }
   return null;
 }
+
+/* ------------------------------------------- spreadsheet, column fill */
+
+export const FEATURED_OPTIONS = [
+  { value: "yes", label: "Destacado" },
+  { value: "no", label: "Sin destacar" },
+] as const;
+
+/**
+ * What a row's draft becomes when a cell changes. Leaving presale puts the
+ * availability date back to the saved one: the cell locks, and a date typed
+ * while it was open must not ride along unseen.
+ */
+export function applyProductDraftPatch(
+  row: ProductDraft,
+  baseline: ProductDraft | undefined,
+  patch: Partial<ProductDraft>,
+): ProductDraft {
+  const next = { ...row, ...patch };
+  if (next.status !== "presale" && baseline)
+    next.availableDate = baseline.availableDate;
+  return next;
+}
+
+/**
+ * "Apply to the whole column". An availability date only lands on the rows
+ * in presale, the only ones whose cell is open.
+ */
+export function fillSheetColumn(
+  draft: SheetDraft,
+  baseline: SheetDraft,
+  patch: Partial<ProductDraft>,
+): SheetDraft {
+  const products: SheetDraft["products"] = {};
+  for (const [key, row] of Object.entries(draft.products)) {
+    const id = Number(key);
+    const skip = "availableDate" in patch && row.status !== "presale";
+    products[id] = skip
+      ? row
+      : applyProductDraftPatch(row, baseline.products[id], patch);
+  }
+  return { ...draft, products };
+}
+
+export const bulkFeaturedSchema = z.object({
+  ids: idsSchema,
+  isFeatured: z.boolean(),
+});
+export type BulkFeaturedInput = z.input<typeof bulkFeaturedSchema>;

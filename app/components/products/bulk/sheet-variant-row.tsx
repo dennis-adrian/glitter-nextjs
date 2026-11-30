@@ -124,6 +124,9 @@ function SheetVariantRow({
         />
       </SheetCell>
 
+      {/* Status, availability date, featured and collections are the product's. */}
+      <SheetCell />
+      <SheetCell />
       <SheetCell />
       <SheetCell />
     </TableRow>

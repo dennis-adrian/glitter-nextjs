@@ -3,6 +3,7 @@ import "server-only";
 import { asc, desc, inArray } from "drizzle-orm";
 
 import {
+  toAvailableDateInput,
   toWallTime,
   type CollectionOption,
   type ProductListRow,
@@ -107,7 +108,8 @@ export async function fetchSheetProducts(
       id: row.id,
       name: row.name,
       storeCategory: row.storeCategory,
-      hasAvailableDate: row.availableDate != null,
+      availableDate: toAvailableDateInput(row.availableDate),
+      isFeatured: row.isFeatured,
       productCategoryId: row.productCategoryId,
       price: row.price,
       discount: row.discount ?? 0,

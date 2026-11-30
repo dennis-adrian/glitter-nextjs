@@ -7,13 +7,16 @@ import type { z } from "zod";
 import {
   bulkCategorySchema,
   bulkCollectionSchema,
+  bulkFeaturedSchema,
   bulkDiscountSchema,
   bulkIdsSchema,
   bulkPriceSchema,
   describeSheetError,
   discountProblem,
   fromWallTime,
+  parseAvailableDateInput,
   sheetPatchSchema,
+  toAvailableDateInput,
   toWallTime,
   validateProductPatch,
   validateVariantPatch,
@@ -22,6 +25,7 @@ import {
   type BulkCategoryInput,
   type BulkCollectionInput,
   type BulkDiscountInput,
+  type BulkFeaturedInput,
   type BulkIdsInput,
   type BulkPriceInput,
   type SheetCellError,
@@ -104,6 +108,7 @@ async function lockProducts(tx: Tx, ids: number[]) {
       discountStartsAt: products.discountStartsAt,
       discountEndsAt: products.discountEndsAt,
       availableDate: products.availableDate,
+      status: products.status,
     })
     .from(products)
     .where(inArray(products.id, ids))
@@ -302,6 +307,35 @@ export async function bulkSetProductCategory(
   );
 }
 
+/**
+ * Featured products lead the storefront's default order, so this one shows
+ * there as much as in the admin list.
+ */
+export async function bulkSetProductFeatured(
+  input: BulkFeaturedInput,
+): Promise<BulkActionResult> {
+  return runBulkAction(
+    bulkFeaturedSchema,
+    input,
+    "No se pudo cambiar el destacado.",
+    async (tx, { ids, isFeatured }) => {
+      const rows = await lockProducts(tx, ids);
+      const updated = await tx
+        .update(products)
+        .set({ isFeatured, updatedAt: new Date() })
+        .where(inArray(products.id, ids))
+        .returning({ id: products.id });
+      return {
+        changed: updated.length,
+        message: isFeatured
+          ? `${productCount(updated.length)} ${updated.length === 1 ? "destacado" : "destacados"}.`
+          : `Destacado quitado de ${productCount(updated.length)}.`,
+        slugs: slugsOf(rows),
+      };
+    },
+  );
+}
+
 /** New members go after the ones already in the collection. */
 async function addToCollection(
   tx: Tx,
@@ -401,7 +435,8 @@ function toSheetState(row: LockedProduct, hasVariants: boolean) {
     name: row.name,
     storeCategory: row.storeCategory,
     hasVariants,
-    hasAvailableDate: row.availableDate != null,
+    status: row.status,
+    availableDate: toAvailableDateInput(row.availableDate),
     price: row.price,
     discount: row.discount ?? 0,
     discountUnit: row.discountUnit,
@@ -525,6 +560,13 @@ async function applySheetPatch(tx: Tx, patch: SheetPatch) {
         // `updatedAt`, on a product that has no variants.
         ...(entry.stock !== undefined && { stock: entry.stock }),
         ...(entry.status !== undefined && { status: entry.status }),
+        // Stored as the product form stores it: noon UTC of that day.
+        ...(entry.availableDate !== undefined && {
+          availableDate: parseAvailableDateInput(entry.availableDate),
+        }),
+        ...(entry.isFeatured !== undefined && {
+          isFeatured: entry.isFeatured,
+        }),
         updatedAt: now,
       })
       .where(eq(products.id, entry.id));

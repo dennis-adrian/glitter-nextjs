@@ -19,8 +19,10 @@ import {
   SelectValue,
 } from "@/app/components/ui/select";
 import {
+  FEATURED_OPTIONS,
   MIXED_SECTIONS_REASON,
   NO_PRODUCT_CATEGORY,
+  parseAvailableDateInput,
   parseSheetNumber,
   PRODUCT_STATUS_OPTIONS,
   SHEET_FIELD_LABELS,
@@ -36,11 +38,15 @@ export type SheetFillField =
   | "price"
   | "discount"
   | "window"
-  | "status";
+  | "status"
+  | "availableDate"
+  | "featured";
 
 type SheetColumnFillProps = {
   field: SheetFillField;
   productCount: number;
+  /** Rows whose status in the sheet is presale: the only ones a date fills. */
+  presaleCount: number;
   /** Categories every row can take; null when the rows mix both stores. */
   categories: SheetCategoryOption[] | null;
   onApply: (patch: Partial<ProductDraft>) => void;
@@ -50,6 +56,7 @@ type SheetColumnFillProps = {
 export default function SheetColumnFill({
   field,
   productCount,
+  presaleCount,
   categories,
   onApply,
 }: SheetColumnFillProps) {
@@ -62,8 +69,17 @@ export default function SheetColumnFill({
 
   const label = SHEET_FIELD_LABELS[field];
   const number = parseSheetNumber(text);
+  const [date, setDate] = useState("");
+  const targetCount = field === "availableDate" ? presaleCount : productCount;
+  const targetRows =
+    (targetCount === 1 ? "la fila" : `las ${targetCount} filas`) +
+    (field === "availableDate" ? " en preventa" : "");
   const blocked =
-    field === "category" && categories === null ? MIXED_SECTIONS_REASON : null;
+    field === "category" && categories === null
+      ? MIXED_SECTIONS_REASON
+      : field === "availableDate" && presaleCount === 0
+        ? "Ninguna fila está en preventa. Poné primero el estado en Preventa en las filas que la necesiten."
+        : null;
   const problem = field === "window" ? windowProblem(startsAt, endsAt) : null;
 
   let patch: Partial<ProductDraft> | null = null;
@@ -79,6 +95,10 @@ export default function SheetColumnFill({
     patch = { status: choice as ProductStatus };
   if (field === "window" && !problem)
     patch = { discountStartsAt: startsAt, discountEndsAt: endsAt };
+  if (field === "availableDate" && !blocked && parseAvailableDateInput(date))
+    patch = { availableDate: date };
+  if (field === "featured" && choice !== "")
+    patch = { isFeatured: choice === "yes" };
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -98,7 +118,7 @@ export default function SheetColumnFill({
         className="flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-3 font-normal"
       >
         <p className="text-sm font-medium">
-          {label}: un valor para las {productCount} filas
+          {label}: un valor para {targetRows}
         </p>
 
         {(field === "price" || field === "discount") && (
@@ -120,7 +140,19 @@ export default function SheetColumnFill({
           </div>
         )}
 
-        {(field === "category" || field === "status") && (
+        {field === "availableDate" && (
+          <Input
+            type="date"
+            aria-label={label}
+            value={date}
+            disabled={Boolean(blocked)}
+            onChange={(event) => setDate(event.target.value)}
+          />
+        )}
+
+        {(field === "category" ||
+          field === "status" ||
+          field === "featured") && (
           <Select
             value={choice}
             onValueChange={setChoice}
@@ -141,6 +173,12 @@ export default function SheetColumnFill({
                     </SelectItem>
                   ))}
                 </>
+              ) : field === "featured" ? (
+                FEATURED_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))
               ) : (
                 PRODUCT_STATUS_OPTIONS.map((option) => (
                   <SelectItem key={option.value} value={option.value}>
@@ -170,7 +208,10 @@ export default function SheetColumnFill({
           </div>
         )}
 
-        {(blocked || problem || field === "window") && (
+        {(blocked ||
+          problem ||
+          field === "window" ||
+          field === "availableDate") && (
           <p
             className={
               problem
@@ -180,6 +221,9 @@ export default function SheetColumnFill({
           >
             {blocked ??
               problem ??
+              (field === "availableDate"
+                ? "Las filas que no están en preventa quedan como están."
+                : null) ??
               "Primero empieza, después termina. Vacías, quitan las fechas de toda la columna."}
           </p>
         )}
@@ -195,7 +239,7 @@ export default function SheetColumnFill({
             setOpen(false);
           }}
         >
-          Aplicar a las {productCount} filas
+          Aplicar a {targetRows}
         </Button>
         <p className="text-xs text-muted-foreground">
           Queda como cambio sin guardar hasta que guardes.

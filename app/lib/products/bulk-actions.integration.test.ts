@@ -257,6 +257,7 @@ describeDatabase("bulk product actions", () => {
       }),
       actions.bulkRemoveProductDiscount({ ids }),
       actions.bulkSetProductCategory({ ids, productCategoryId: null }),
+      actions.bulkSetProductFeatured({ ids, isFeatured: true }),
       actions.bulkUpdateProductCollection({
         ids,
         collectionId: fixture.collectionId,
@@ -278,7 +279,38 @@ describeDatabase("bulk product actions", () => {
 
     const rows = await productRows(ids);
     expect(rows.get(fixture.toteId)?.price).toBe(100);
+    expect(rows.get(fixture.toteId)?.isFeatured).toBe(false);
     expect(await membersOf(fixture.collectionId)).toHaveLength(1);
+  });
+
+  it("marks a selection from both stores as featured, then removes it", async () => {
+    const ids = [fixture.toteId, fixture.paperId];
+    expect(
+      await actions.bulkSetProductFeatured({ ids, isFeatured: true }),
+    ).toMatchObject({ success: true, changed: 2 });
+    let rows = await productRows([...ids, fixture.stickerId]);
+    expect(rows.get(fixture.toteId)?.isFeatured).toBe(true);
+    expect(rows.get(fixture.paperId)?.isFeatured).toBe(true);
+    // Not selected, not touched.
+    expect(rows.get(fixture.stickerId)?.isFeatured).toBe(false);
+
+    expect(
+      await actions.bulkSetProductFeatured({ ids, isFeatured: false }),
+    ).toMatchObject({ success: true, changed: 2 });
+    rows = await productRows(ids);
+    for (const row of rows.values()) expect(row.isFeatured).toBe(false);
+  });
+
+  it("features nothing when one selected product no longer exists", async () => {
+    expect(
+      await actions.bulkSetProductFeatured({
+        ids: [fixture.toteId, 2_000_000_000],
+        isFeatured: true,
+      }),
+    ).toMatchObject({ success: false, changed: 0 });
+    expect(
+      (await productRows([fixture.toteId])).get(fixture.toteId)?.isFeatured,
+    ).toBe(false);
   });
 
   it("sets one price on the whole selection", async () => {
@@ -656,13 +688,111 @@ describeDatabase("bulk product actions", () => {
       ).toBeNull();
     });
 
-    it("refuses presale on a product with no availability date", async () => {
+    it("refuses presale on a product with no date, pointing at the date column", async () => {
       const result = await actions.saveProductSheet({
-        products: [{ id: fixture.toteId, status: "presale" }],
+        products: [
+          { id: fixture.toteId, status: "presale" },
+          { id: fixture.stickerId, price: 25 },
+        ],
         variants: [],
       });
       expect(result).toMatchObject({ success: false, changed: 0 });
-      expect(result.errors?.[0]).toMatchObject({ field: "status" });
+      expect(result.errors).toHaveLength(1);
+      expect(result.errors?.[0]).toMatchObject({
+        id: fixture.toteId,
+        field: "availableDate",
+        message: "Poné la fecha de disponibilidad en esta fila.",
+      });
+
+      const rows = await productRows([fixture.toteId, fixture.stickerId]);
+      expect(rows.get(fixture.toteId)?.status).toBe("available");
+      expect(rows.get(fixture.stickerId)?.price).toBe(20);
+    });
+
+    it("saves presale and its availability date in one save", async () => {
+      const result = await actions.saveProductSheet({
+        products: [
+          {
+            id: fixture.toteId,
+            status: "presale",
+            availableDate: "2026-12-20",
+            isFeatured: true,
+          },
+          {
+            id: fixture.stickerId,
+            status: "presale",
+            availableDate: "2027-01-15",
+          },
+        ],
+        variants: [],
+      });
+      expect(result).toMatchObject({ success: true, changed: 2 });
+
+      const rows = await productRows([fixture.toteId, fixture.stickerId]);
+      expect(rows.get(fixture.toteId)).toMatchObject({
+        status: "presale",
+        isFeatured: true,
+      });
+      // The day, at noon UTC: what the product form stores for the same date.
+      expect(rows.get(fixture.toteId)?.availableDate?.toISOString()).toBe(
+        "2026-12-20T12:00:00.000Z",
+      );
+      expect(rows.get(fixture.stickerId)?.availableDate?.toISOString()).toBe(
+        "2027-01-15T12:00:00.000Z",
+      );
+    });
+
+    it("accepts presale on a product whose date is already stored, and keeps it", async () => {
+      const stored = new Date("2026-12-20T12:00:00.000Z");
+      await db()
+        .update(products)
+        .set({ availableDate: stored })
+        .where(eq(products.id, fixture.toteId));
+
+      expect(
+        await actions.saveProductSheet({
+          products: [{ id: fixture.toteId, status: "presale" }],
+          variants: [],
+        }),
+      ).toMatchObject({ success: true, changed: 1 });
+      let row = (await productRows([fixture.toteId])).get(fixture.toteId)!;
+      expect(row.status).toBe("presale");
+      expect(row.availableDate?.toISOString()).toBe(stored.toISOString());
+
+      // Leaving presale does not clear the date.
+      await actions.saveProductSheet({
+        products: [{ id: fixture.toteId, status: "available" }],
+        variants: [],
+      });
+      row = (await productRows([fixture.toteId])).get(fixture.toteId)!;
+      expect(row.status).toBe("available");
+      expect(row.availableDate?.toISOString()).toBe(stored.toISOString());
+    });
+
+    it("refuses a date for a product that is not in presale, and a day that does not exist", async () => {
+      const notPresale = await actions.saveProductSheet({
+        products: [{ id: fixture.toteId, availableDate: "2026-12-20" }],
+        variants: [],
+      });
+      expect(notPresale).toMatchObject({ success: false, changed: 0 });
+      expect(notPresale.errors?.[0]).toMatchObject({ field: "availableDate" });
+
+      const impossible = await actions.saveProductSheet({
+        products: [
+          {
+            id: fixture.toteId,
+            status: "presale",
+            availableDate: "2026-02-30",
+          },
+        ],
+        variants: [],
+      });
+      expect(impossible).toMatchObject({ success: false, changed: 0 });
+      expect(impossible.errors?.[0]).toMatchObject({ field: "availableDate" });
+
+      const row = (await productRows([fixture.toteId])).get(fixture.toteId)!;
+      expect(row.status).toBe("available");
+      expect(row.availableDate).toBeNull();
     });
 
     it("checks a price change against the discount stored in the database", async () => {

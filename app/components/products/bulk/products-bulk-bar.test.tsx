@@ -16,6 +16,7 @@ const actions = vi.hoisted(() => ({
   bulkRemoveProductDiscount: vi.fn(),
   bulkSetProductCategory: vi.fn(),
   bulkUpdateProductCollection: vi.fn(),
+  bulkSetProductFeatured: vi.fn(),
   bulkToggleProductVisibility: vi.fn(),
   bulkDeleteProducts: vi.fn(),
   toggleProductVisibility: vi.fn(),
@@ -114,6 +115,8 @@ it("shows the count and every action for a selection from one store", () => {
     "Colección",
     "Mostrar",
     "Ocultar",
+    "Destacar",
+    "Quitar destacado",
     "Eliminar",
   ])
     expect(button(name).disabled).toBe(false);
@@ -215,6 +218,32 @@ it("sends the discount with its window", async () => {
       discountUnit: "percentage",
       startsAt: "2026-12-01T00:00",
       endsAt: "2026-12-24T23:59",
+    }),
+  );
+});
+
+it("marks the selection as featured, and removes it", async () => {
+  actions.bulkSetProductFeatured.mockResolvedValue({
+    success: true,
+    message: "ok",
+    changed: 2,
+  });
+  const onClear = renderBar([tote, paper]);
+
+  fireEvent.click(button("Destacar"));
+  await waitFor(() =>
+    expect(actions.bulkSetProductFeatured).toHaveBeenLastCalledWith({
+      ids: [1, 3],
+      isFeatured: true,
+    }),
+  );
+  await waitFor(() => expect(onClear).toHaveBeenCalledTimes(1));
+
+  fireEvent.click(button("Quitar destacado"));
+  await waitFor(() =>
+    expect(actions.bulkSetProductFeatured).toHaveBeenLastCalledWith({
+      ids: [1, 3],
+      isFeatured: false,
     }),
   );
 });

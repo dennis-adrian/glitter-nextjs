@@ -5,6 +5,8 @@ import {
   EyeOffIcon,
   FolderIcon,
   PercentIcon,
+  StarIcon,
+  StarOffIcon,
   TableIcon,
   TagIcon,
   Trash2Icon,
@@ -30,6 +32,7 @@ import {
   DropdownMenuTrigger,
 } from "@/app/components/ui/dropdown-menu";
 import { bulkToggleProductVisibility } from "@/app/lib/products/actions";
+import { bulkSetProductFeatured } from "@/app/lib/products/bulk-actions";
 import {
   BULK_MAX_PRODUCTS,
   bulkEditHref,
@@ -94,6 +97,13 @@ export default function ProductsBulkBar({
     );
   }
 
+  function setFeatured(isFeatured: boolean) {
+    void run(
+      () => bulkSetProductFeatured({ ids, isFeatured }),
+      "No se pudo cambiar el destacado.",
+    );
+  }
+
   const actions: BarAction[] = [
     {
       key: "price",
@@ -135,6 +145,21 @@ export default function ProductsBulkBar({
       label: "Ocultar",
       icon: EyeOffIcon,
       onSelect: () => setVisibility(false),
+    },
+    {
+      key: "feature",
+      label: "Destacar",
+      icon: StarIcon,
+      blocked: overLimit,
+      separated: true,
+      onSelect: () => setFeatured(true),
+    },
+    {
+      key: "unfeature",
+      label: "Quitar destacado",
+      icon: StarOffIcon,
+      blocked: overLimit,
+      onSelect: () => setFeatured(false),
     },
     {
       key: "sheet",
