@@ -22,6 +22,21 @@ export const normalizeSearchText = (value: string) =>
     .replace(/[\u0300-\u036f]/g, "")
     .toLocaleLowerCase("es");
 
+/** The words of a search, normalized; empty for a blank one. */
+export function searchWords(query: string): string[] {
+  return normalizeSearchText(query).split(/\s+/).filter(Boolean);
+}
+
+/**
+ * Whether `name` answers a search: every word typed appears somewhere in it,
+ * in any order and as any part of a word. "pack al" finds "Pack de stickers
+ * · Pequeñas alegrías"; so does "alegrias pack".
+ */
+export function matchesSearch(name: string, words: string[]): boolean {
+  const text = normalizeSearchText(name);
+  return words.every((word) => text.includes(word));
+}
+
 export function filterMerchCatalog(
   products: BaseProductWithImages[],
   collections: MerchCollection[],
@@ -42,7 +57,7 @@ export function filterMerchCatalog(
       item.slug === filters.collection ||
       String(item.id) === filters.collection,
   );
-  const query = normalizeSearchText(filters.query.trim());
+  const words = searchWords(filters.query);
   return products
     .filter(
       (product) =>
@@ -50,7 +65,7 @@ export function filterMerchCatalog(
         product.storeCategory === "merch" &&
         (!filters.collection ||
           !!collection?.productIds.includes(product.id)) &&
-        (!query || normalizeSearchText(product.name).includes(query)) &&
+        matchesSearch(product.name, words) &&
         (!filters.available ||
           (product.isPurchasable && getProductEffectiveStock(product) > 0)),
     )

@@ -56,6 +56,16 @@ describe("searchStoreProducts", () => {
     ]);
   });
 
+  it("finds a name by its words in any order, and by parts of them", () => {
+    const stickers = [product(9, "Pack de stickers · Pequeñas alegrías")];
+    const found = (query: string) => searchStoreProducts(stickers, query).total;
+    expect(found("pack al")).toBe(1);
+    expect(found("alegrias pack")).toBe(1);
+    expect(found("  STICK   peq ")).toBe(1);
+    // Every word has to be there.
+    expect(found("pack navidad")).toBe(0);
+  });
+
   it("caps the results but still counts every match", () => {
     const found = searchStoreProducts(catalog, "tote", 2);
     expect(found.results).toHaveLength(2);

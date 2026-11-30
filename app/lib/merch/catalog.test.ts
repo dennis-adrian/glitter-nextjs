@@ -210,4 +210,25 @@ describe("merch catalog", () => {
       ids({ ...base, pageCollection: ordered, sort: "newest" }),
     ).not.toEqual([3, 1, 2]);
   });
+
+  it("searches by words in any order, like the header's search panel", () => {
+    const items = [
+      product(1, { name: "Pack de stickers · Pequeñas alegrías" }),
+      product(3, { name: "Pack de stickers Navidad" }),
+    ];
+    const ids = (query: string) =>
+      filterMerchCatalog(items, collections, {
+        collection: "",
+        query,
+        sort: "featured",
+        available: false,
+      })
+        .map((item) => item.id)
+        .sort();
+
+    expect(ids("pack al")).toEqual([1]);
+    expect(ids("alegrias pack")).toEqual([1]);
+    expect(ids("pack stick")).toEqual([1, 3]);
+    expect(ids("pack tote")).toEqual([]);
+  });
 });

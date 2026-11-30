@@ -3,7 +3,7 @@ import {
   type DiscountedProduct,
 } from "@/app/lib/orders/utils";
 import type { BaseProductWithImages } from "@/app/lib/products/definitions";
-import { normalizeSearchText } from "./catalog";
+import { matchesSearch, normalizeSearchText, searchWords } from "./catalog";
 
 /**
  * What the store header's search needs to know about a product. The whole
@@ -86,27 +86,30 @@ export function storeSearchPrice(
 }
 
 /**
- * Products whose name contains `query`, ignoring case and accents. Names that
- * start with it come first; the catalog's own order breaks ties.
+ * Products that answer `query` by the catalog's own rule (`matchesSearch`):
+ * every word typed is somewhere in the name, in any order. A name that
+ * starts with exactly what was typed comes first, then one that starts with
+ * its first word; the catalog's own order breaks ties.
  */
 export function searchStoreProducts(
   products: StoreSearchProduct[],
   query: string,
   limit = STORE_SEARCH_LIMIT,
 ): { results: StoreSearchProduct[]; total: number } {
-  const wanted = normalizeSearchText(query.trim());
-  if (!wanted) return { results: [], total: 0 };
+  const words = searchWords(query);
+  if (words.length === 0) return { results: [], total: 0 };
+  const phrase = words.join(" ");
 
+  const rank = (name: string) => {
+    const text = normalizeSearchText(name);
+    if (text.startsWith(phrase)) return 0;
+    return text.startsWith(words[0]) ? 1 : 2;
+  };
   const matches = products
-    .map((product, index) => ({
-      product,
-      index,
-      at: normalizeSearchText(product.name).indexOf(wanted),
-    }))
-    .filter((match) => match.at !== -1)
-    .sort(
-      (a, b) => Number(a.at !== 0) - Number(b.at !== 0) || a.index - b.index,
-    );
+    .map((product, index) => ({ product, index }))
+    .filter((match) => matchesSearch(match.product.name, words))
+    .map((match) => ({ ...match, rank: rank(match.product.name) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index);
   return {
     results: matches.slice(0, limit).map((match) => match.product),
     total: matches.length,
