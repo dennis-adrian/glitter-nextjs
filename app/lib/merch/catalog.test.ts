@@ -183,4 +183,31 @@ describe("merch catalog", () => {
       ),
     ).toEqual([]);
   });
+
+  it("follows a collection's saved order by default, on its page and when filtered by it", () => {
+    // Category positions and featured say 1, 2, 3; the collection says 3, 1, 2.
+    const items = [
+      product(1, { sortOrder: 0, isFeatured: true }),
+      product(2, { sortOrder: 1 }),
+      product(3, { sortOrder: 2 }),
+    ];
+    const ordered = { ...collections[0], productIds: [3, 1, 2] };
+    const ids = (filters: Parameters<typeof filterMerchCatalog>[2]) =>
+      filterMerchCatalog(items, [ordered], filters).map((item) => item.id);
+    const base = {
+      collection: "",
+      query: "",
+      sort: "featured",
+      available: false,
+    };
+
+    expect(ids({ ...base, pageCollection: ordered })).toEqual([3, 1, 2]);
+    expect(ids({ ...base, collection: ordered.slug })).toEqual([3, 1, 2]);
+    // Outside a collection the category order still rules.
+    expect(ids(base)).toEqual([1, 2, 3]);
+    // An explicit sort wins over the saved order.
+    expect(
+      ids({ ...base, pageCollection: ordered, sort: "newest" }),
+    ).not.toEqual([3, 1, 2]);
+  });
 });

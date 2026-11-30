@@ -81,6 +81,7 @@ export default function MerchStorefront({
     query,
     sort,
     available,
+    pageCollection,
   });
   const showHero =
     !pageCollection && (products.length > 0 || bundles.length > 0);

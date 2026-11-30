@@ -29,6 +29,11 @@ export function filterMerchCatalog(
     query: string;
     sort: string;
     available: boolean;
+    /**
+     * The collection whose page this is. It is not in the URL there, so it
+     * cannot come from `collection`; its saved order still has to apply.
+     */
+    pageCollection?: MerchCollection;
   },
 ) {
   const collection = collections.find(
@@ -48,21 +53,38 @@ export function filterMerchCatalog(
         (!filters.available ||
           (product.isPurchasable && getProductEffectiveStock(product) > 0)),
     )
-    .sort(storefrontSort(filters.sort));
+    .sort(
+      storefrontSort(
+        filters.sort,
+        (filters.pageCollection ?? collection)?.productIds,
+      ),
+    );
 }
 
 /**
  * The storefront's orders. "Destacados", the default, follows the admin's
  * manual order first; products nobody has placed all sit at 0, so they keep
  * falling back to featured first, then newest.
+ *
+ * Inside a collection the default is the collection's own order instead:
+ * `collectionOrder` is its `productIds`, which arrive in the order an admin
+ * saved in Vitrina (a product's position in its category says nothing about
+ * where it belongs in a collection).
  */
-export function storefrontSort(sort: string) {
+export function storefrontSort(sort: string, collectionOrder?: number[]) {
+  const position = collectionOrder
+    ? new Map(collectionOrder.map((id, index) => [id, index]))
+    : null;
   return (a: BaseProductWithImages, b: BaseProductWithImages) => {
     if (sort === "price-asc")
       return merchPrice(a) - merchPrice(b) || a.id - b.id;
     if (sort === "price-desc")
       return merchPrice(b) - merchPrice(a) || a.id - b.id;
-    if (sort !== "newest") {
+    if (sort !== "newest" && position) {
+      const inCollection =
+        (position.get(a.id) ?? Infinity) - (position.get(b.id) ?? Infinity);
+      if (inCollection) return inCollection;
+    } else if (sort !== "newest") {
       const manual = (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
       if (manual) return manual;
       if (a.isFeatured !== b.isFeatured)
