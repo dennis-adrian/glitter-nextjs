@@ -21,8 +21,9 @@ type VariantImagesDisplayProps = {
   fallbackAlt?: string;
   /**
    * "coupon" frames every image in the coupon book's landscape box, cropping
-   * to fill it. "natural" keeps each image's own proportions and never crops,
-   * for art that can come in any shape (e.g. a portrait stamp card).
+   * to fill it. "natural" fits each image uncropped, at its own proportions,
+   * inside a fixed-height frame, for art that can come in any shape (e.g. a
+   * portrait stamp card).
    */
   fit?: "coupon" | "natural";
 };
@@ -37,19 +38,20 @@ export default function VariantImagesDisplay({
 
   const renderImage = (variant: VariantImage, sizes: string) =>
     fit === "natural" ? (
-      // width 0/height 0 plus w-auto/h-auto renders it at its natural ratio,
-      // as wide as `sizes` asks and capped by the column and max-h, so the
-      // box is always the art itself (rounded corners land on it) and nothing
-      // is cropped. No blur placeholder: without known dimensions the image
-      // has no height until it loads, so a blur would never show.
-      <Image
-        src={variant.imageUrl!}
-        alt={variant.description ?? fallbackAlt}
-        width={0}
-        height={0}
-        sizes={sizes}
-        className="mx-auto h-auto w-auto max-w-full max-h-[480px] rounded-lg"
-      />
+      // Variants store no image dimensions, so the frame's fixed height
+      // reserves the space before the image loads (no layout shift). fill +
+      // object-contain fits the art inside it at its own ratio, never cropped.
+      // It also gives every carousel slide the same height. No blur
+      // placeholder: it would fill the whole frame, not just the art.
+      <div className="relative w-full h-80 md:h-96">
+        <Image
+          src={variant.imageUrl!}
+          alt={variant.description ?? fallbackAlt}
+          fill
+          sizes={sizes}
+          className="object-contain"
+        />
+      </div>
     ) : (
       <div
         className="relative w-full rounded-lg overflow-hidden border"
