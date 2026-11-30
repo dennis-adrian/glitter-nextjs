@@ -206,6 +206,12 @@ const FIXTURES = {
     festivalName: "Glitter Vol. 9",
     category: "gastronomy",
   },
+  festival_stand_opened: {
+    festivalId: 3,
+    festivalName: "Glitter Vol. 9",
+    category: "entrepreneurship",
+    stands: 1,
+  },
   festival_participation_rejected: {
     festivalId: 3,
     festivalName: "Glitter Vol. 9",
@@ -341,6 +347,47 @@ describe("festival_stands_available", () => {
   });
 });
 
+describe("festival_stand_opened", () => {
+  const data = {
+    festivalId: 3,
+    festivalName: "Festival Glitter Vol. 9",
+    category: "entrepreneurship" as const,
+    stands: 1,
+  };
+
+  it("says a stand of the person's category was enabled, without promising it", () => {
+    expect(buildInAppCopy("festival_stand_opened", data)).toEqual({
+      title:
+        "Se habilitó un espacio de Emprendimiento en Festival Glitter Vol. 9",
+      body: "Se acaba de habilitar un nuevo espacio de Emprendimiento. Si todavía no reservaste, entrá a ver si sigue libre: se asigna a quien reserve primero.",
+      actionPath: "/festivals/3/terms",
+      actionLabel: "Ver espacios",
+    });
+    expect(
+      buildInAppCopy("festival_stand_opened", { ...data, stands: 3 }).title,
+    ).toBe(
+      "Se habilitaron espacios de Emprendimiento en Festival Glitter Vol. 9",
+    );
+  });
+
+  it("pushes only when the send asks, and leaves its email to the bulk lane", () => {
+    expect(hasEmail("festival_stand_opened")).toBe(false);
+    expect(notificationPushes("festival_stand_opened", data)).toBe(false);
+    expect(
+      notificationPushes("festival_stand_opened", data, { push: true }),
+    ).toBe(true);
+  });
+
+  it("refuses a category no stand is for", () => {
+    expect(
+      parseNotificationData("festival_stand_opened", {
+        ...data,
+        category: "none",
+      }),
+    ).toBeNull();
+  });
+});
+
 describe("festival_reservations_open", () => {
   const data = { festivalId: 3, festivalName: "Glitter Vol. 9" };
 
@@ -468,7 +515,8 @@ describe("every kind", () => {
             kind === "comunicado" ||
             kind === "festival_participant_invitation" ||
             kind === "festival_reservations_open" ||
-            kind === "festival_stands_available"),
+            kind === "festival_stands_available" ||
+            kind === "festival_stand_opened"),
       ),
     );
     // Every sensitive kind pushes, with the generic text.

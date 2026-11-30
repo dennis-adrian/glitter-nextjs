@@ -6,6 +6,9 @@ import { type SQL, sql } from "drizzle-orm";
 import ReservationsOpenEmailTemplate, {
   reservationsOpenSubject,
 } from "@/app/emails/reservations-open";
+import StandOpenedEmailTemplate, {
+  standOpenedSubject,
+} from "@/app/emails/stand-opened";
 import StandsAvailableEmailTemplate, {
   standsAvailableSubject,
 } from "@/app/emails/stands-available";
@@ -26,7 +29,8 @@ import { serverEnv } from "@/env";
 
 /**
  * Festival notices' emails on the bulk lane: the "reservations are open"
- * notice and the "stands still available" reminder. Each send is a campaign
+ * notice, the "stands still available" reminder, and its narrowed "a stand
+ * was just enabled" variant (same table, its own template). Each send is a campaign
  * with a row in its own table; the lane batches its rows and a renderer made
  * here renders them. A row belongs to the campaign through its inbox item,
  * or directly (`campaign_id`) when the send is by email only.
@@ -40,6 +44,8 @@ import { serverEnv } from "@/env";
 
 export const RESERVATIONS_OPEN_TEMPLATE_KEY = "festival_reservations_open";
 export const STANDS_AVAILABLE_TEMPLATE_KEY = "festival_stands_available";
+/** The stands-available table's opt-in notice for a stand a save opened. */
+export const STAND_OPENED_TEMPLATE_KEY = "festival_stand_opened";
 
 /** The list a participant leaves from these emails' footer: the activation's. */
 export const FESTIVAL_NOTICE_TOPIC: MailingTopic = "participant_invitations";
@@ -262,6 +268,50 @@ export const standsAvailableBatchRenderer = festivalNoticeRenderer({
             STANDS_AVAILABLE_CATEGORY_LABELS[
               category as keyof typeof STANDS_AVAILABLE_CATEGORY_LABELS
             ],
+          baseUrl,
+          unsubscribeUrl,
+        }),
+      ),
+    };
+  },
+});
+
+/** Null when the stored category is not one a stand is for. */
+function categoryLabelOf(payload: Record<string, unknown>) {
+  const category = payload.category;
+  if (
+    typeof category !== "string" ||
+    !Object.hasOwn(STANDS_AVAILABLE_CATEGORY_LABELS, category)
+  ) {
+    return null;
+  }
+  return STANDS_AVAILABLE_CATEGORY_LABELS[
+    category as keyof typeof STANDS_AVAILABLE_CATEGORY_LABELS
+  ];
+}
+
+export const standOpenedBatchRenderer = festivalNoticeRenderer({
+  table: "festival_stands_available_reminders",
+  tag: "festival_stand_opened",
+  renderEmail: async ({ name, festival, payload, baseUrl, unsubscribeUrl }) => {
+    const categoryLabel = categoryLabelOf(payload);
+    if (!categoryLabel) return null;
+    const stands =
+      typeof payload.stands === "number" && payload.stands > 0
+        ? payload.stands
+        : 1;
+    return {
+      subject: standOpenedSubject({
+        festivalName: festival.name,
+        categoryLabel,
+        stands,
+      }),
+      html: await render(
+        StandOpenedEmailTemplate({
+          name,
+          festival,
+          categoryLabel,
+          stands,
           baseUrl,
           unsubscribeUrl,
         }),

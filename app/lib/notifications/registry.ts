@@ -10,6 +10,7 @@ import { disciplinaryKinds } from "@/app/lib/notifications/kinds/disciplinary";
 import { festivalInvitationKinds } from "@/app/lib/notifications/kinds/festival-invitation";
 import { reservationOutboxKinds } from "@/app/lib/notifications/kinds/reservation-outbox";
 import { reservationsOpenKinds } from "@/app/lib/notifications/kinds/reservations-open";
+import { standOpenedKinds } from "@/app/lib/notifications/kinds/stand-opened";
 import { standsAvailableKinds } from "@/app/lib/notifications/kinds/stands-available";
 import type {
   EmailCopy,
@@ -165,6 +166,7 @@ const kinds = {
   ...festivalInvitationKinds,
   ...reservationsOpenKinds,
   ...standsAvailableKinds,
+  ...standOpenedKinds,
 } as const;
 
 export type NotificationKind = keyof typeof kinds;

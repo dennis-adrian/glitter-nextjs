@@ -27,6 +27,8 @@ import {
   removeStandSubcategory,
   setStandSubcategoriesBulk,
 } from "@/app/lib/stands/subcategory-actions";
+import { StandOpenedNoticeDialog } from "@/app/components/maps/admin/stand-opened-notice";
+import type { StandOpening } from "@/app/lib/stands/stand-openings";
 import { Settings2, X } from "lucide-react";
 import { toast } from "sonner";
 
@@ -42,10 +44,12 @@ function StandSubcategoryDialog({
   stand,
   festivalId,
   allSubcategories,
+  onStandOpening,
 }: {
   stand: StandWithSubcategories;
   festivalId: number;
   allSubcategories: Subcategory[];
+  onStandOpening: (opening: StandOpening) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
@@ -63,6 +67,11 @@ function StandSubcategoryDialog({
         ? await addStandSubcategory(stand.id, subcategoryId, festivalId)
         : await removeStandSubcategory(stand.id, subcategoryId, festivalId);
       if (!res.success) toast.error(res.message);
+      else if (res.opening) {
+        // Opened to more participants: offer the notice in its own dialog.
+        setOpen(false);
+        onStandOpening(res.opening);
+      }
     });
   }
 
@@ -120,12 +129,14 @@ function BulkSubcategoryDialog({
   festivalId,
   allSubcategories,
   onDone,
+  onStandOpening,
 }: {
   standIds: number[];
   category: string;
   festivalId: number;
   allSubcategories: Subcategory[];
   onDone: () => void;
+  onStandOpening: (opening: StandOpening) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [checkedIds, setCheckedIds] = useState<Set<number>>(new Set());
@@ -154,6 +165,7 @@ function BulkSubcategoryDialog({
         toast.success(res.message);
         setOpen(false);
         onDone();
+        if (res.opening) onStandOpening(res.opening);
       } else {
         toast.error(res.message);
       }
@@ -229,6 +241,8 @@ export default function StandSubcategoryEditor({
   allSubcategories,
 }: Props) {
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  /** An edit that opened stands to more participants: the notice is offered. */
+  const [standOpening, setStandOpening] = useState<StandOpening | null>(null);
 
   const allStands = sectors.flatMap((s) => s.stands);
 
@@ -345,6 +359,7 @@ export default function StandSubcategoryEditor({
                           stand={stand}
                           festivalId={festivalId}
                           allSubcategories={allSubcategories}
+                          onStandOpening={setStandOpening}
                         />
                       </div>
                     );
@@ -395,6 +410,7 @@ export default function StandSubcategoryEditor({
                   festivalId={festivalId}
                   allSubcategories={allSubcategories}
                   onDone={clearSelection}
+                  onStandOpening={setStandOpening}
                 />
               )}
               <Button variant="ghost" size="sm" onClick={clearSelection}>
@@ -405,6 +421,11 @@ export default function StandSubcategoryEditor({
           </div>
         </div>
       )}
+
+      <StandOpenedNoticeDialog
+        opening={standOpening}
+        onClose={() => setStandOpening(null)}
+      />
     </TooltipProvider>
   );
 }

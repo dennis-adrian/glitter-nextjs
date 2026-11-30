@@ -43,7 +43,9 @@ import {
   StandStatus,
   getStatusLabel,
 } from "@/app/components/maps/admin/stand-manage/shared";
+import { StandOpenedNoticeDialog } from "@/app/components/maps/admin/stand-opened-notice";
 import { toastActionError } from "@/app/lib/errors/action-error";
+import type { StandOpening } from "@/app/lib/stands/stand-openings";
 
 type Sector = FestivalSectorWithStandsWithReservationsWithParticipants;
 
@@ -90,6 +92,8 @@ export default function StandManageTable({
   const searchParams = useSearchParams();
   const isDesktop = useMediaQuery("(min-width: 768px)");
 
+  /** A save that opened reservable stands: the notice is offered. */
+  const [standOpening, setStandOpening] = useState<StandOpening | null>(null);
   const [liveSectors, setLiveSectors] = useState(sectors);
   useEffect(() => {
     setLiveSectors(sectors);
@@ -250,6 +254,7 @@ export default function StandManageTable({
         if (res.success) {
           toast.success("Estado actualizado");
           router.refresh();
+          if (res.opening) setStandOpening(res.opening);
         } else {
           toast.error(res.message);
           onOptimisticStatus([stand.id], stand.status as StandStatus);
@@ -327,6 +332,7 @@ export default function StandManageTable({
       onOptimisticStatus={onOptimisticStatus}
       onOptimisticCategory={onOptimisticCategory}
       onFailure={() => router.refresh()}
+      onStandOpening={setStandOpening}
     />
   );
 
@@ -459,6 +465,11 @@ export default function StandManageTable({
         onSaved={() => {
           router.refresh();
         }}
+      />
+
+      <StandOpenedNoticeDialog
+        opening={standOpening}
+        onClose={() => setStandOpening(null)}
       />
     </>
   );

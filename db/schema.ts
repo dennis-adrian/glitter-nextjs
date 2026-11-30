@@ -7428,6 +7428,15 @@ export const standsAvailableAudienceEnum = pgEnum("stands_available_audience", [
   "terms_accepted",
   "all_eligible",
 ]);
+/**
+ * What sent a "stands still available" reminder: an admin from the festival's
+ * page (`manual`), or an admin who opted in while saving a stand change that
+ * opened a reservable stand (`stand_opened`). Neither is ever automatic.
+ */
+export const standsAvailableTriggerEnum = pgEnum("stands_available_trigger", [
+  "manual",
+  "stand_opened",
+]);
 /** What sent a "reservations are open" notice: the cron, or an admin's resend. */
 export const reservationsOpenNoticeTriggerEnum = pgEnum(
   "reservations_open_notice_trigger",
@@ -7807,6 +7816,9 @@ export const festivalReservationsOpenNotices = pgTable(
  * participants who accepted its terms, or to every eligible verified
  * participant, and only to those with a stand they could still reserve. Each
  * is its own notification campaign, as a reservations-open notice is.
+ *
+ * `stand_opened` rows are the same reminder narrowed to the stands a save
+ * opened, with its own copy (`festival_stand_opened`).
  */
 export const festivalStandsAvailableReminders = pgTable(
   "festival_stands_available_reminders",
@@ -7818,6 +7830,18 @@ export const festivalStandsAvailableReminders = pgTable(
       .notNull()
       .references(() => festivals.id, { onDelete: "cascade" }),
     audience: standsAvailableAudienceEnum("audience").notNull(),
+    trigger: standsAvailableTriggerEnum("trigger").default("manual").notNull(),
+    /**
+     * The categories it told (`illustration`, …). Null on reminders sent
+     * before this was recorded: which categories they told is unknown, so
+     * the repeat warning treats them as overlapping every category.
+     */
+    categories: text("categories").array(),
+    /**
+     * For `stand_opened`: the stand change that prompted it, as the admin
+     * saw it ("Habilitó A12 · Cambió de categoría B3").
+     */
+    triggerDetail: text("trigger_detail"),
     /** The environment that sent it: only its own lanes send its mail. */
     env: text("env").notNull(),
     /** The channels this send used. */

@@ -5,9 +5,17 @@ import {
   FestivalWithDates,
   FestivalWithUserRequests,
 } from "@/app/lib/festivals/definitions";
+import {
+  offerStandOpening,
+  snapshotStands,
+} from "@/app/lib/stands/stand-opening-service";
 import { lockFestivalRow, lockStandRows } from "@/app/lib/reservations/locks";
 import { deleteStandsWithGroups } from "@/app/lib/stands/group-service";
 import { guardLegacySinglePriceEdit } from "@/app/lib/stands/pricing-service";
+import {
+  openedStands,
+  type StandOpening,
+} from "@/app/lib/stands/stand-openings";
 import { getCurrentUserProfile } from "@/app/lib/users/helpers";
 import { db } from "@/db";
 import {
@@ -138,7 +146,13 @@ const createStandsSchema = z.object({
 
 export async function createStands(
   input: z.infer<typeof createStandsSchema>,
-): Promise<{ success: boolean; message: string; stands: StandBase[] }> {
+): Promise<{
+  success: boolean;
+  message: string;
+  stands: StandBase[];
+  /** Set when the new stands can be reserved now: the notice may be offered. */
+  opening?: StandOpening | null;
+}> {
   const auth = await requireFestivalOrAdmin();
   if (!auth.ok) return { success: false, message: auth.message, stands: [] };
 
@@ -160,8 +174,19 @@ export async function createStands(
     revalidatePath("/dashboard/festivals");
     revalidatePath("/", "layout");
 
+    // Committed: whatever happens to the notice cannot undo the stands.
+    const opening = await offerStandOpening(
+      parsed.festivalId,
+      openedStands(
+        new Map(),
+        created.map((stand) => ({ ...stand, subcategoryIds: [] })),
+      ),
+      auth.profile.id,
+    );
+
     return {
       success: true,
+      opening,
       message: `${created.length} espacio${created.length !== 1 ? "s" : ""} creado${created.length !== 1 ? "s" : ""}`,
       stands: created,
     };
@@ -186,7 +211,13 @@ const updateStandSchema = z.object({
 
 export async function updateStand(
   input: z.infer<typeof updateStandSchema>,
-): Promise<{ success: boolean; message: string; stand?: StandBase }> {
+): Promise<{
+  success: boolean;
+  message: string;
+  stand?: StandBase;
+  /** Set when the save opened a reservable stand: the notice may be offered. */
+  opening?: StandOpening | null;
+}> {
   const auth = await requireFestivalOrAdmin();
   if (!auth.ok) return { success: false, message: auth.message };
 
@@ -226,18 +257,28 @@ export async function updateStand(
           [preview.id],
           parsed.price,
         );
-        if (!guard.ok) return { blocked: guard.message } as const;
+        if (!guard.ok) {
+          return { blocked: true as const, message: guard.message };
+        }
       }
+      // Read under the stand lock: what this save changed, not a guess.
+      const before = await snapshotStands(tx, [preview.id]);
       const [row] = await tx
         .update(stands)
         .set(setData)
         .where(eq(stands.id, parsed.id))
         .returning();
-      return row ?? null;
+      if (!row) return null;
+      const after = await snapshotStands(tx, [row.id]);
+      return {
+        blocked: false as const,
+        row,
+        opened: openedStands(before, [...after.values()]),
+      };
     });
 
-    if (updated && "blocked" in updated) {
-      return { success: false, message: updated.blocked };
+    if (updated?.blocked) {
+      return { success: false, message: updated.message };
     }
     if (!updated) {
       return { success: false, message: "Espacio no encontrado" };
@@ -246,10 +287,18 @@ export async function updateStand(
     revalidatePath("/dashboard/festivals");
     revalidatePath("/", "layout");
 
+    // Committed: whatever happens to the notice cannot undo the edit.
+    const opening = await offerStandOpening(
+      updated.row.festivalId,
+      updated.opened,
+      auth.profile.id,
+    );
+
     return {
       success: true,
       message: "Espacio actualizado con éxito",
-      stand: updated,
+      stand: updated.row,
+      opening,
     };
   } catch (error) {
     console.error("Error updating stand", error);
@@ -319,7 +368,13 @@ const bulkUpdateStandsSchema = z.object({
 
 export async function bulkUpdateStands(
   input: z.infer<typeof bulkUpdateStandsSchema>,
-): Promise<{ success: boolean; message: string; updatedCount?: number }> {
+): Promise<{
+  success: boolean;
+  message: string;
+  updatedCount?: number;
+  /** Set when the save opened reservable stands: the notice may be offered. */
+  opening?: StandOpening | null;
+}> {
   const auth = await requireFestivalOrAdmin();
   if (!auth.ok) {
     return { success: false, message: auth.message };
@@ -375,6 +430,7 @@ export async function bulkUpdateStands(
         }
       }
 
+      const before = await snapshotStands(tx, uniqueIds);
       const updated = await tx
         .update(stands)
         .set(setData)
@@ -382,8 +438,16 @@ export async function bulkUpdateStands(
           and(eq(stands.festivalId, festivalId), inArray(stands.id, uniqueIds)),
         )
         .returning({ id: stands.id });
+      const after = await snapshotStands(
+        tx,
+        updated.map((row) => row.id),
+      );
 
-      return { success: true as const, updatedCount: updated.length };
+      return {
+        success: true as const,
+        updatedCount: updated.length,
+        opened: openedStands(before, [...after.values()]),
+      };
     });
 
     if (!result.success) {
@@ -393,11 +457,19 @@ export async function bulkUpdateStands(
     revalidatePath("/dashboard/festivals");
     revalidatePath("/", "layout");
 
+    // Committed: whatever happens to the notice cannot undo the edit.
+    const opening = await offerStandOpening(
+      festivalId,
+      result.opened,
+      auth.profile.id,
+    );
+
     const n = result.updatedCount;
     return {
       success: true,
       message: `${n} espacio${n !== 1 ? "s" : ""} actualizado${n !== 1 ? "s" : ""}`,
       updatedCount: n,
+      opening,
     };
   } catch (error) {
     console.error("Error in bulkUpdateStands", error);

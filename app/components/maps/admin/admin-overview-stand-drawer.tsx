@@ -33,6 +33,8 @@ import {
 import { reservationStandLabel } from "@/app/lib/reservations/member-stands";
 import { cn } from "@/app/lib/utils";
 import { toastActionError } from "@/app/lib/errors/action-error";
+import { StandOpenedNoticeDialog } from "@/app/components/maps/admin/stand-opened-notice";
+import type { StandOpening } from "@/app/lib/stands/stand-openings";
 
 type AdminOverviewStandDrawerProps = {
   stand: StandWithReservationsWithParticipants | null;
@@ -89,6 +91,8 @@ export default function AdminOverviewStandDrawer({
     : `${stand?.label ?? ""}${stand?.standNumber ?? ""}`;
   const [isSavingStatus, setIsSavingStatus] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  /** A status save that opened the stand: the notice is offered. */
+  const [standOpening, setStandOpening] = useState<StandOpening | null>(null);
 
   useEffect(() => {
     if (stand?.status) setSelectedStatus(stand.status);
@@ -119,6 +123,7 @@ export default function AdminOverviewStandDrawer({
       if (res.success) {
         toast.success("Estado actualizado");
         router.refresh();
+        if (res.opening) setStandOpening(res.opening);
       } else {
         toast.error(res.message);
         setSelectedStatus(stand.status);
@@ -367,6 +372,11 @@ export default function AdminOverviewStandDrawer({
           </div>
         </DrawerDialogContent>
       </DrawerDialog>
+
+      <StandOpenedNoticeDialog
+        opening={standOpening}
+        onClose={() => setStandOpening(null)}
+      />
 
       {invoice && showConfirmModal && (
         <ConfirmReservationModal

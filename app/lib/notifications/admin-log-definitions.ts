@@ -85,6 +85,7 @@ const KIND_LABELS: Record<string, string> = {
   festival_participant_invitation: "Invitación a festival",
   festival_reservations_open: "Reservas abiertas",
   festival_stands_available: "Espacios disponibles",
+  festival_stand_opened: "Espacio habilitado",
   infraction_registered: "Infracción registrada",
   infraction_edited: "Infracción editada",
   infraction_resolved: "Infracción resuelta",
