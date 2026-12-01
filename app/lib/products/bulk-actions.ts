@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, eq, inArray, max } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, max } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import type { z } from "zod";
 
@@ -220,6 +220,25 @@ export async function bulkSetProductDiscount(
         throw new BulkAbort(
           `Ese descuento dejaría en Bs0 a ${namesOf(broken)}. Bajá el descuento o quitá esos productos de la selección.`,
         );
+      // The discount comes off a variant's own price too. An amount that is
+      // not below one would leave that variant without its discount, so it
+      // is refused here instead of being found out at the till.
+      if (discountUnit === "amount" && discount > 0) {
+        const tooCheap = await tx
+          .selectDistinct({ productId: productVariants.productId })
+          .from(productVariants)
+          .where(
+            and(
+              inArray(productVariants.productId, ids),
+              lte(productVariants.price, discount),
+            ),
+          );
+        const affected = new Set(tooCheap.map((row) => row.productId));
+        if (affected.size > 0)
+          throw new BulkAbort(
+            `Ese descuento es igual o mayor que el precio de alguna variante de ${namesOf(rows.filter((row) => affected.has(row.id)))}. Bajá el descuento, usá un porcentaje o quitá esos productos de la selección.`,
+          );
+      }
 
       const updated = await tx
         .update(products)

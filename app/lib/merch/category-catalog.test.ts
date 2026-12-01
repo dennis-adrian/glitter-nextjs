@@ -220,21 +220,23 @@ describe("category page filters", () => {
     expect(
       isProductOnSale(product(1, { discount: 15, discountUnit: "amount" })),
     ).toBe(true);
-    // A variant with its own price is sold at that price: no discount shows.
+    // The discount comes off a variant's own price too.
     expect(
       isProductOnSale(product(9, { discount: 10, variants: [variant(1, 80)] })),
-    ).toBe(false);
+    ).toBe(true);
     // A variant on the product's price takes the product's discount.
     expect(
       isProductOnSale(
         product(9, { discount: 10, variants: [variant(1, null)] }),
       ),
     ).toBe(true);
-    // Hidden variants decide nothing.
+    // An amount that is not below a variant's own price is not taken off
+    // it, and hidden variants decide nothing.
     expect(
       isProductOnSale(
         product(9, {
-          discount: 10,
+          discount: 90,
+          discountUnit: "amount",
           variants: [variant(1, 80), variant(2, null, false)],
         }),
       ),

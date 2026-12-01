@@ -70,17 +70,29 @@ export function storeSearchPrice(
       rental: true,
     };
 
-  const discounted = getProductPriceAtPurchase(product, null, now);
-  const prices = product.variantPrices.map((price) => price ?? discounted);
-  const amount = prices.length ? Math.min(...prices) : discounted;
+  // Each variant at what it sells for and what it lists at; a product
+  // without variants is the one entry.
+  const listed = product.variantPrices.length
+    ? product.variantPrices.map((price) => price ?? product.price)
+    : [product.price];
+  const entries = (
+    product.variantPrices.length ? product.variantPrices : [null]
+  ).map((price, index) => ({
+    amount: getProductPriceAtPurchase(
+      product,
+      price == null ? null : { price },
+      now,
+    ),
+    listed: listed[index],
+  }));
+  const cheapest = entries.reduce((best, entry) =>
+    entry.amount < best.amount ? entry : best,
+  );
   return {
-    amount,
-    // Only when the shown price is the product's own discounted one.
-    original:
-      amount === discounted && discounted < product.price
-        ? product.price
-        : null,
-    from: new Set(prices).size > 1,
+    amount: cheapest.amount,
+    // Only when the price shown is a discounted one.
+    original: cheapest.amount < cheapest.listed ? cheapest.listed : null,
+    from: new Set(entries.map((entry) => entry.amount)).size > 1,
     rental: false,
   };
 }

@@ -175,17 +175,20 @@ export function getProductPriceAtPurchase(
   variant?: Pick<ProductVariantWithSelections, "price"> | null,
   now: Date = new Date(),
 ): number {
-  if (variant?.price != null) {
-    return variant.price;
-  }
-
-  const basePrice = product.price;
-  const discount = getActiveDiscount(product, now);
+  // A variant with a price of its own is discounted like the product is:
+  // the discount comes off whichever price the line is sold at.
+  const ownPrice = variant?.price ?? null;
+  const basePrice = ownPrice ?? product.price;
+  const discount = getActiveDiscount({ ...product, price: basePrice }, now);
   if (!discount) return basePrice;
 
-  return discount.unit === "percentage"
-    ? basePrice * (1 - discount.value / 100)
-    : basePrice - discount.value;
+  if (discount.unit === "percentage")
+    return basePrice * (1 - discount.value / 100);
+  // An amount is checked against the product's price when it is saved, not
+  // against every variant's. One that is not below a cheaper variant's own
+  // price would give that variant away, so that variant keeps its price.
+  if (ownPrice != null && discount.value >= ownPrice) return ownPrice;
+  return basePrice - discount.value;
 }
 
 export function getOrderItemDisplayName(item: {

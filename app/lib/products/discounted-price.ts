@@ -6,7 +6,7 @@ import type { BaseProduct } from "@/app/lib/products/definitions";
  * none. It ignores the discount's dates: the admin screens that use it show
  * what the price becomes while the discount runs, whenever that is. What a
  * customer is charged goes through `getProductPriceAtPurchase`, which does
- * check them. Client-safe.
+ * check them. Pass a variant's own price to get that variant's. Client-safe.
  */
 export function priceWithDiscount(
   price: number,

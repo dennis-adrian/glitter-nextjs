@@ -11,15 +11,20 @@ import {
   parseSheetNumber,
   SHEET_COLUMNS,
   sheetCellKey,
+  type DiscountUnit,
   type SheetVariant,
   type VariantDraft,
 } from "@/app/lib/products/bulk-edit";
+import { priceWithDiscount } from "@/app/lib/products/discounted-price";
 
 type SheetVariantRowProps = {
   variant: SheetVariant;
   productName: string;
   /** The product's price as it stands in the draft: what an empty cell inherits. */
   productPrice: string;
+  /** The product's discount as it stands in the draft; it applies here too. */
+  productDiscount: string;
+  productDiscountUnit: DiscountUnit;
   row: number;
   draft: VariantDraft;
   baseline: VariantDraft;
@@ -40,6 +45,8 @@ function SheetVariantRow({
   variant,
   productName,
   productPrice,
+  productDiscount,
+  productDiscountUnit,
   row,
   draft,
   baseline,
@@ -61,6 +68,17 @@ function SheetVariantRow({
   const inheritLabel =
     inherited == null ? "Hereda el precio" : `Hereda ${formatMoney(inherited)}`;
   const label = `${productName}, ${variant.label}`;
+  // What this variant sells for with the product's discount: off its own
+  // price when it has one, off the inherited one otherwise.
+  const ownPrice = parseSheetNumber(draft.price);
+  const basePrice = inherits ? inherited : ownPrice;
+  const discount = parseSheetNumber(productDiscount);
+  const finalPrice =
+    basePrice == null || discount == null
+      ? null
+      : priceWithDiscount(basePrice, discount, productDiscountUnit);
+  // An amount that is not below a variant's own price is not taken off it.
+  const discountSkipped = !inherits && finalPrice === 0;
 
   return (
     <TableRow className="bg-muted/30">
@@ -101,6 +119,20 @@ function SheetVariantRow({
           >
             {inheritLabel}
           </p>
+        )}
+        {discountSkipped ? (
+          <p className="mt-1 w-24 whitespace-normal text-xs text-destructive">
+            El descuento no le aplica: no es menor que su precio.
+          </p>
+        ) : (
+          finalPrice != null && (
+            <p className="mt-1 whitespace-nowrap text-xs text-muted-foreground tabular-nums">
+              Queda en{" "}
+              <span className="font-semibold text-foreground">
+                {formatMoney(finalPrice)}
+              </span>
+            </p>
+          )
         )}
       </SheetCell>
 
