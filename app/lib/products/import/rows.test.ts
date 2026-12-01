@@ -31,6 +31,8 @@ function existingProduct(
     slug: "totebag-negra",
     description: "Bolsa",
     price: 100,
+    discount: 0,
+    discountUnit: "percentage",
     unitCost: null,
     stock: 3,
     storeCategory: "merch",
@@ -429,6 +431,30 @@ describe("reviewRows: existing slugs", () => {
       update,
     );
     expect(entry.plan).toMatchObject({ patch: { productCategoryId: 3 } });
+  });
+
+  it("refuses a price the product's own discount would take to Bs0", () => {
+    const discounted = existingProduct({
+      price: 120,
+      discount: 50,
+      discountUnit: "amount",
+    });
+    const [entry] = reviewRows(
+      [row({ name: "Totebag negra", price: "40" })],
+      context([discounted]),
+      update,
+    );
+    expect(entry.row.outcome).toBe("error");
+    expect(entry.row.errors[0]).toContain("Bs0");
+    expect(entry.plan).toBeNull();
+
+    // A price the discount survives goes through.
+    const [fine] = reviewRows(
+      [row({ name: "Totebag negra", price: "90" })],
+      context([discounted]),
+      update,
+    );
+    expect(fine.row.outcome).toBe("update");
   });
 
   it("leaves the stock of a product with variants alone", () => {

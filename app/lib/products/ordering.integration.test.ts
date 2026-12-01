@@ -299,25 +299,38 @@ describeDatabase("manual product order (Vitrina)", () => {
       storeCategory: "merch" as const,
       productCategoryId: null,
     };
-    const ids = (await fetchShowcaseProducts(uncategorised)).map(
-      (item) => item.id,
-    );
-    expect(ids).toContain(d);
-    expect(ids).not.toContain(a);
+    // Every merch product without a category is in this list, and the other
+    // suites running alongside create and delete theirs while this runs. So
+    // a save can find the list changed under it (and is retried), and what
+    // is checked afterwards is the order of the products still there.
+    let reordered: number[] = [];
+    let saved = false;
+    for (let attempt = 0; attempt < 5 && !saved; attempt += 1) {
+      const ids = (await fetchShowcaseProducts(uncategorised)).map(
+        (item) => item.id,
+      );
+      expect(ids).toContain(d);
+      expect(ids).not.toContain(a);
 
-    const reordered = [d, ...ids.filter((id) => id !== d)].reverse();
-    expect(
-      (
+      reordered = [d, ...ids.filter((id) => id !== d)].reverse();
+      saved = (
         await saveCategoryProductOrder({
           storeCategory: "merch",
           productCategoryId: null,
           orderedIds: reordered,
         })
-      ).success,
-    ).toBe(true);
-    expect(
-      (await fetchShowcaseProducts(uncategorised)).map((item) => item.id),
-    ).toEqual(reordered);
+      ).success;
+    }
+    expect(saved).toBe(true);
+    expect(reordered.at(-1)).toBe(d);
+
+    const after = (await fetchShowcaseProducts(uncategorised)).map(
+      (item) => item.id,
+    );
+    expect(after).toContain(d);
+    expect(after.filter((id) => reordered.includes(id))).toEqual(
+      reordered.filter((id) => after.includes(id)),
+    );
     expect(await categoryPositions(categoryId)).toEqual([
       [a, 0],
       [b, 0],

@@ -16,7 +16,13 @@ import {
 } from "vitest";
 
 import * as schema from "@/db/schema";
-import { productCategories, productImages, products } from "@/db/schema";
+import {
+  merchBundleComponents,
+  merchBundles,
+  productCategories,
+  productImages,
+  products,
+} from "@/db/schema";
 
 const session = vi.hoisted(() => ({
   role: "admin" as "admin" | "user",
@@ -371,6 +377,68 @@ describeDatabase("product import", () => {
     // Importing the same file again changes nothing and has nothing to do.
     const third = await review(rows, updating);
     expect(third.counts).toEqual({ new: 0, update: 0, unchanged: 2, error: 0 });
+  });
+
+  it("refuses a price that would leave a published combo costing more than its products", async () => {
+    await importRows([
+      row(2, { name: "Tote", slug: slug("tote"), price: "100", stock: "5" }),
+      row(3, { name: "Gorra", slug: slug("gorra"), price: "70", stock: "5" }),
+    ]);
+    const tote = await fetchProduct("tote");
+    const cap = await fetchProduct("gorra");
+    await db()
+      .update(products)
+      .set({ isVisible: true })
+      .where(inArray(products.id, [tote.id, cap.id]));
+    const [bundle] = await db()
+      .insert(merchBundles)
+      .values({
+        name: `${tag} Pack fan`,
+        slug: `${tag}-pack-fan`,
+        price: 150,
+        isVisible: true,
+      })
+      .returning({ id: merchBundles.id });
+    try {
+      await db()
+        .insert(merchBundleComponents)
+        .values([
+          {
+            bundleId: bundle.id,
+            productId: tote.id,
+            quantity: 1,
+            sortOrder: 0,
+          },
+          { bundleId: bundle.id, productId: cap.id, quantity: 1, sortOrder: 1 },
+        ]);
+
+      // Bs60 + Bs70 separately would undercut the Bs150 combo.
+      const refused = await importRows(
+        [
+          row(2, { name: "Tote", slug: slug("tote"), price: "60" }),
+          row(3, { name: "Gorra negra", slug: slug("gorra") }),
+        ],
+        updating,
+      );
+      expect(refused).toMatchObject({
+        success: false,
+        message: expect.stringContaining(`${tag} Pack fan`),
+      });
+      // All or none: the row that had nothing to do with the price stays too.
+      expect(await fetchProduct("tote")).toMatchObject({ price: 100 });
+      expect(await fetchProduct("gorra")).toMatchObject({ name: "Gorra" });
+
+      // A price the combo survives goes through.
+      expect(
+        await importRows(
+          [row(2, { name: "Tote", slug: slug("tote"), price: "90" })],
+          updating,
+        ),
+      ).toMatchObject({ success: true, updated: 1 });
+      expect(await fetchProduct("tote")).toMatchObject({ price: 90 });
+    } finally {
+      await db().delete(merchBundles).where(eq(merchBundles.id, bundle.id));
+    }
   });
 
   it("writes nothing when a write fails midway", async () => {

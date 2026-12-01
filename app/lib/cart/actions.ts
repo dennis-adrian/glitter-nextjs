@@ -13,6 +13,7 @@ import {
   BaseCart,
   CartWithItems,
   type GuestCartBundle,
+  type GuestItemPricing,
 } from "@/app/lib/cart/definitions";
 import {
   bundleLineCapNotice,
@@ -114,6 +115,8 @@ export type GuestStockValidationResult = {
   isUnavailable: boolean;
   isOutOfStock: boolean;
   quantityExceedsStock: boolean;
+  /** Current prices for the line; null when it no longer resolves. */
+  pricing: GuestItemPricing | null;
 };
 
 /** A guest cart as the server sees it: current prices, limits and flags. */
@@ -300,6 +303,27 @@ async function getCartStockLimit(
 /** Follows a checkout refusal naming a product the cart must drop. */
 const UNAVAILABLE_LINE_HINT = "Quitalo del carrito para continuar.";
 
+const PRICE_CHANGED_CAUSE = "price_changed";
+
+/**
+ * Refuses an order whose total is not the one the shopper was looking at when
+ * they confirmed (a discount window opened or closed, or a price was edited,
+ * since their page priced it). Thrown inside the transaction, so nothing is
+ * kept. A caller that sends no total is not checked.
+ */
+function assertExpectedTotal(expectedTotal: unknown, totalAmount: number) {
+  if (typeof expectedTotal !== "number" || !Number.isFinite(expectedTotal)) {
+    return;
+  }
+  if (Math.round(expectedTotal * 100) === Math.round(totalAmount * 100)) {
+    return;
+  }
+  throw new Error(
+    `Los precios de tu pedido cambiaron: el total ahora es Bs ${totalAmount.toFixed(2)}. Revisalo y confirmá de nuevo.`,
+    { cause: PRICE_CHANGED_CAUSE },
+  );
+}
+
 const GUEST_BUNDLE_INVALID_MESSAGE =
   "Este combo no es válido. Quitalo del carrito.";
 const GUEST_BUNDLE_LIMIT_MESSAGE = `Tu carrito admite hasta ${MAX_GUEST_CART_BUNDLE_LINES} combos distintos. Quitá alguno para continuar.`;
@@ -475,6 +499,16 @@ async function checkGuestItemStock(
         isUnavailable,
         isOutOfStock: !isUnavailable && stock === 0,
         quantityExceedsStock: stock > 0 && item.quantity > stock,
+        pricing: resolved
+          ? {
+              price: resolved.product.price,
+              discount: resolved.product.discount,
+              discountUnit: resolved.product.discountUnit,
+              discountStartsAt: resolved.product.discountStartsAt,
+              discountEndsAt: resolved.product.discountEndsAt,
+              variantPrice: resolved.variant?.price ?? null,
+            }
+          : null,
       };
     }),
   );
@@ -1617,11 +1651,15 @@ async function clearCartInTx(tx: CartTx, cartId: number): Promise<void> {
 export async function checkoutCart(input?: {
   rentalFestivalId?: number | null;
   rentalReservationId?: number | null;
+  /** The total on the shopper's screen; the order must cost exactly this. */
+  expectedTotal?: number;
 }): Promise<{
   success: boolean;
   message: string;
   orderId?: number | null;
   profileId?: number | null;
+  /** The total is no longer the one sent; the page should price again. */
+  priceChanged?: boolean;
 }> {
   try {
     const user = await getCurrentBaseProfile();
@@ -1774,6 +1812,7 @@ export async function checkoutCart(input?: {
         customerName,
         snapshot.bundles,
       );
+      assertExpectedTotal(input?.expectedTotal, result.totalAmount);
 
       await clearCartInTx(tx, snapshot.cartId);
       return result;
@@ -1809,6 +1848,15 @@ export async function checkoutCart(input?: {
           message: "El carrito está vacío.",
           orderId: null,
           profileId: null,
+        };
+      }
+      if (err.cause === PRICE_CHANGED_CAUSE) {
+        return {
+          success: false,
+          message: err.message,
+          orderId: null,
+          profileId: null,
+          priceChanged: true,
         };
       }
       if (err.cause === "stock_insufficient") {
@@ -1873,6 +1921,8 @@ export async function checkoutGuestCart(
   bundles: GuestBundleInput[] = [],
   /** "Quiero recibir novedades" (§L); unticked when left out. */
   consent: { newsOptIn?: unknown } = {},
+  /** The total on the shopper's screen; the order must cost exactly this. */
+  expectedTotal?: number,
 ): Promise<{
   success: boolean;
   message: string;
@@ -1947,8 +1997,8 @@ export async function checkoutGuestCart(
       };
     }
 
-    const orderResult = await db.transaction((tx) =>
-      createGuestOrderInTx(
+    const orderResult = await db.transaction(async (tx) => {
+      const result = await createGuestOrderInTx(
         tx,
         items.map((item) => ({
           productId: item.productId,
@@ -1965,8 +2015,10 @@ export async function checkoutGuestCart(
           selections: bundle.selections,
         })),
         { newsOptIn: consent?.newsOptIn === true },
-      ),
-    );
+      );
+      assertExpectedTotal(expectedTotal, result.totalAmount);
+      return result;
+    });
 
     try {
       await sendGuestOrderEmails({
@@ -2004,6 +2056,7 @@ export async function checkoutGuestCart(
         err.cause === "variant_unavailable" ||
         err.cause === "bundle_unavailable" ||
         err.cause === "bundle_changed" ||
+        err.cause === PRICE_CHANGED_CAUSE ||
         err.cause === SUPPLIES_UNVERIFIED_CAUSE)
     ) {
       return { success: false, message: err.message };

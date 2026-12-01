@@ -13,31 +13,41 @@ function toTime(bound: Bound): number | null {
   return Number.isNaN(time) ? null : time;
 }
 
+type DiscountWindow = {
+  discountStartsAt?: Bound;
+  discountEndsAt?: Bound;
+};
+
 /**
- * The instant a mounted component should price a product at. It moves when
- * the product's discount window opens or closes and when the page comes back
- * from the background, so a card left open never keeps advertising a discount
- * that ended (or hides one that started). Products without a window never
- * schedule anything.
+ * The instant a mounted component should price products at. It moves when
+ * any of their discount windows opens or closes and when the page comes back
+ * from the background, so a card, cart or checkout left open never keeps
+ * advertising a discount that ended (or hides one that started). Products
+ * without a window never schedule anything.
  *
  * Display only: what an order charges is decided on the server.
  */
-export function useDiscountClock(product: {
-  discountStartsAt?: Bound;
-  discountEndsAt?: Bound;
-}): Date {
+export function useDiscountsClock(products: readonly DiscountWindow[]): Date {
   const [now, setNow] = useState(() => new Date());
-  const startsAt = toTime(product.discountStartsAt);
-  const endsAt = toTime(product.discountEndsAt);
+  // A string, so a new array of the same products does not re-run the effect.
+  const bounds = products
+    .flatMap((product) => [
+      toTime(product.discountStartsAt),
+      toTime(product.discountEndsAt),
+    ])
+    .filter((time): time is number => time != null)
+    .sort((a, b) => a - b)
+    .join(",");
 
   useEffect(() => {
-    if (startsAt == null && endsAt == null) return;
+    if (!bounds) return;
 
     const refresh = () => setNow(new Date());
     const current = Date.now();
-    const next = [startsAt, endsAt]
-      .filter((time): time is number => time != null && time > current)
-      .sort((a, b) => a - b)[0];
+    const next = bounds
+      .split(",")
+      .map(Number)
+      .find((time) => time > current);
     // A boundary further away than a timer can hold wakes up early and
     // schedules again, because `now` changes and the effect re-runs.
     const timer =
@@ -58,7 +68,12 @@ export function useDiscountClock(product: {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("pageshow", refresh);
     };
-  }, [startsAt, endsAt, now]);
+  }, [bounds, now]);
 
   return now;
+}
+
+/** `useDiscountsClock` for a single product. */
+export function useDiscountClock(product: DiscountWindow): Date {
+  return useDiscountsClock([product]);
 }

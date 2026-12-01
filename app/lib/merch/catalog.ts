@@ -78,16 +78,24 @@ export function filterMerchCatalog(
 }
 
 /**
- * The storefront's orders. "Destacados", the default, follows the admin's
- * manual order first; products nobody has placed all sit at 0, so they keep
- * falling back to featured first, then newest.
+ * The storefront's orders. "Destacados", the default, is featured first,
+ * then newest.
+ *
+ * `manualOrder` puts the admin's manual order (`sortOrder`) ahead of that.
+ * It is a position inside one product category, so only a list of a single
+ * category may ask for it: across categories the numbers compare nothing.
+ * Products nobody has placed all sit at 0 and keep the default.
  *
  * Inside a collection the default is the collection's own order instead:
  * `collectionOrder` is its `productIds`, which arrive in the order an admin
  * saved in Showcase (a product's position in its category says nothing about
  * where it belongs in a collection).
  */
-export function storefrontSort(sort: string, collectionOrder?: number[]) {
+export function storefrontSort(
+  sort: string,
+  collectionOrder?: number[],
+  { manualOrder = false }: { manualOrder?: boolean } = {},
+) {
   const position = collectionOrder
     ? new Map(collectionOrder.map((id, index) => [id, index]))
     : null;
@@ -101,7 +109,7 @@ export function storefrontSort(sort: string, collectionOrder?: number[]) {
         (position.get(a.id) ?? Infinity) - (position.get(b.id) ?? Infinity);
       if (inCollection) return inCollection;
     } else if (sort !== "newest") {
-      const manual = (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
+      const manual = manualOrder ? (a.sortOrder ?? 0) - (b.sortOrder ?? 0) : 0;
       if (manual) return manual;
       if (a.isFeatured !== b.isFeatured)
         return Number(b.isFeatured) - Number(a.isFeatured);

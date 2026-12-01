@@ -1014,6 +1014,77 @@ describeDatabase("bundle checkout", () => {
     });
   });
 
+  it("counts a scheduled discount on its products when a combo is published", async () => {
+    const fixture = await createFixture();
+    signIn(fixture, "admin");
+    // Starts next week: Bs100 + Bs60 today, Bs70 + Bs60 once it is on.
+    const startsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    await db()
+      .update(products)
+      .set({
+        discount: 30,
+        discountUnit: "percentage",
+        discountStartsAt: startsAt,
+        discountEndsAt: new Date(startsAt.getTime() + 2 * 24 * 60 * 60 * 1000),
+      })
+      .where(eq(products.id, fixture.shirtId));
+
+    const refused = await saveMerchBundle(adminInput(fixture, { price: 140 }));
+    expect(refused).toMatchObject({
+      success: false,
+      message: expect.stringContaining("descuento programado"),
+    });
+
+    // As a draft it saves, and a price under the discounted parts publishes.
+    const draft = await saveMerchBundle(
+      adminInput(fixture, { price: 140, isVisible: false }),
+    );
+    expect(draft.success).toBe(true);
+    fixture.extraBundleIds.push(draft.bundleId!);
+    const cheaper = await saveMerchBundle(
+      adminInput(fixture, {
+        slug: `kit-admin-cheap-${fixture.userId}`,
+        price: 120,
+      }),
+    );
+    expect(cheaper.success).toBe(true);
+    fixture.extraBundleIds.push(cheaper.bundleId!);
+
+    // A combo already published with that problem still takes other edits.
+    await db()
+      .update(merchBundles)
+      .set({ price: 140, isVisible: true })
+      .where(eq(merchBundles.id, draft.bundleId!));
+    const components = await db()
+      .select()
+      .from(merchBundleComponents)
+      .where(eq(merchBundleComponents.bundleId, draft.bundleId!))
+      .orderBy(merchBundleComponents.sortOrder);
+    const edited = await saveMerchBundle(
+      adminInput(fixture, {
+        id: draft.bundleId,
+        revision: await revisionOf(draft.bundleId!),
+        price: 140,
+        description: "Otra descripción",
+        components: [
+          {
+            id: components[0].id,
+            productId: fixture.shirtId,
+            quantity: 1,
+            variantIds: [fixture.shirtSmallId, fixture.shirtMediumId],
+          },
+          {
+            id: components[1].id,
+            productId: fixture.toteId,
+            quantity: 1,
+            variantIds: [],
+          },
+        ],
+      }),
+    );
+    expect(edited.success).toBe(true);
+  });
+
   it("refuses to delete products and variants that bundles use", async () => {
     const fixture = await createFixture();
     signIn(fixture, "admin");

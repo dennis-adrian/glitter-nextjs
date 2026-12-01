@@ -38,6 +38,7 @@ import {
   resetMovedProductPositions,
   snapshotPlacements,
 } from "@/app/lib/products/category-position";
+import { watchBundlePrices } from "@/app/lib/merch/bundles";
 import { getVariantLabel } from "@/app/lib/products/variants";
 import { getStoreCategoryBadgeLabel } from "@/app/lib/store/category";
 import { getCurrentUserProfile } from "@/app/lib/users/helpers";
@@ -168,6 +169,12 @@ async function runBulkAction<S extends z.ZodType>(
   }
 }
 
+/** Rolls the action back when its write would unpublish a bundle. */
+async function abortOnBundleProblem(check: () => Promise<string | null>) {
+  const problem = await check();
+  if (problem) throw new BulkAbort(problem);
+}
+
 function slugsOf(rows: { slug: string }[]): string[] {
   return rows.map((row) => row.slug);
 }
@@ -190,11 +197,13 @@ export async function bulkSetProductPrice(
           `Con ese precio, el descuento que ya tiene ${namesOf(broken)} lo dejaría en Bs0. Quitá o cambiá ese descuento primero.`,
         );
 
+      const bundleProblem = await watchBundlePrices(tx, ids);
       const updated = await tx
         .update(products)
         .set({ price, updatedAt: new Date() })
         .where(inArray(products.id, ids))
         .returning({ id: products.id });
+      await abortOnBundleProblem(bundleProblem);
       return {
         changed: updated.length,
         message: `Precio actualizado en ${productCount(updated.length)}.`,
@@ -240,6 +249,7 @@ export async function bulkSetProductDiscount(
           );
       }
 
+      const bundleProblem = await watchBundlePrices(tx, ids);
       const updated = await tx
         .update(products)
         .set({
@@ -251,6 +261,7 @@ export async function bulkSetProductDiscount(
         })
         .where(inArray(products.id, ids))
         .returning({ id: products.id });
+      await abortOnBundleProblem(bundleProblem);
       return {
         changed: updated.length,
         message: `Descuento aplicado a ${productCount(updated.length)}.`,
@@ -656,6 +667,23 @@ async function applySheetPatch(tx: Tx, patch: SheetPatch) {
 
   const now = new Date();
   const written = new Set<number>();
+  // Products whose shopper price can move with this save: their own price or
+  // discount, or a variant's price.
+  const bundleProblem = await watchBundlePrices(tx, [
+    ...new Set([
+      ...patch.products
+        .filter(
+          (entry) =>
+            entry.price !== undefined ||
+            entry.discount !== undefined ||
+            entry.window !== undefined,
+        )
+        .map((entry) => entry.id),
+      ...patch.variants
+        .filter((entry) => entry.price !== undefined)
+        .map((entry) => entry.productId),
+    ]),
+  ]);
   const placements = await snapshotPlacements(
     tx,
     patch.products
@@ -745,6 +773,8 @@ async function applySheetPatch(tx: Tx, patch: SheetPatch) {
       .update(products)
       .set({ updatedAt: now })
       .where(inArray(products.id, parentsOnly));
+
+  await abortOnBundleProblem(bundleProblem);
 
   return { changed: written.size + variantsWritten, slugs: slugsOf(rows) };
 }

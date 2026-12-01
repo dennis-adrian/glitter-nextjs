@@ -5,7 +5,7 @@ import {
   getProductEffectiveStock,
 } from "@/app/lib/products/variants";
 import type { StoreCategory } from "@/app/lib/store/category";
-import { merchPrice, storefrontSort, storefrontSortKey } from "./catalog";
+import { storefrontSort, storefrontSortKey } from "./catalog";
 import type { MerchCollection } from "./definitions";
 
 /*
@@ -77,20 +77,23 @@ export function hasActiveCategoryFilters(filters: CategoryFilters) {
 }
 
 /**
- * On sale when the price a shopper pays is below the listed one. It asks the
- * shared price helpers, so whatever decides that a discount applies decides
- * this too.
+ * On sale when the price a shopper pays is below the listed one, for the
+ * product or for any variant on show (comparing only the cheapest would let
+ * a variant with its own lower price hide the discount on the others). It
+ * asks the shared price helpers, so whatever decides that a discount applies
+ * decides this too.
  */
 export function isProductOnSale(product: BaseProductWithImages) {
   const variants =
     product.variants?.filter((variant) => variant.isVisible) ?? [];
-  const listed = variants.length
-    ? Math.min(...variants.map((variant) => variant.price ?? product.price))
-    : product.price;
-  const paid = variants.length
-    ? merchPrice(product)
-    : getProductPriceAtPurchase(product);
-  return listed - paid > 0.001;
+  if (!variants.length)
+    return product.price - getProductPriceAtPurchase(product) > 0.001;
+  return variants.some(
+    (variant) =>
+      (variant.price ?? product.price) -
+        getProductPriceAtPurchase(product, variant) >
+      0.001,
+  );
 }
 
 /** Something can be taken home today, bought or rented. */
@@ -129,6 +132,7 @@ function matches(
   );
 }
 
+/** `products` are one category's, which is what lets its manual order apply. */
 export function filterCategoryCatalog(
   products: BaseProductWithImages[],
   collections: MerchCollection[],
@@ -136,7 +140,7 @@ export function filterCategoryCatalog(
 ) {
   return products
     .filter((product) => matches(product, collections, filters))
-    .sort(storefrontSort(filters.sort));
+    .sort(storefrontSort(filters.sort, undefined, { manualOrder: true }));
 }
 
 export type CategoryFacets = {

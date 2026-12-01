@@ -16,6 +16,8 @@ import {
 
 import * as schema from "@/db/schema";
 import {
+  merchBundleComponents,
+  merchBundles,
   merchCollectionProducts,
   merchCollections,
   productCategories,
@@ -386,6 +388,63 @@ describeDatabase("bulk product actions", () => {
     expect(row.discount).toBe(5);
     expect(row.discountStartsAt).toBeNull();
     expect(row.discountEndsAt).toBeNull();
+  });
+
+  it("refuses a discount, even a scheduled one, that would take a published combo off the store", async () => {
+    // Tote Bs100 + sticker Bs20 = Bs120 apart; the combo sells at Bs100.
+    const [bundle] = await db()
+      .insert(merchBundles)
+      .values({
+        name: `Kit ${fixture.toteId}`,
+        slug: `bulk-kit-${fixture.toteId}`,
+        price: 100,
+        isVisible: true,
+      })
+      .returning();
+    try {
+      await db()
+        .insert(merchBundleComponents)
+        .values([
+          { bundleId: bundle.id, productId: fixture.toteId, quantity: 1 },
+          { bundleId: bundle.id, productId: fixture.stickerId, quantity: 1 },
+        ]);
+      const ids = [fixture.toteId, fixture.stickerId];
+
+      // 30% off both is Bs84 apart: cheaper than the combo.
+      for (const window of [
+        {},
+        { startsAt: "2099-01-01T00:00", endsAt: "2099-01-31T23:59" },
+      ]) {
+        const refused = await actions.bulkSetProductDiscount({
+          ids,
+          discount: 30,
+          discountUnit: "percentage",
+          ...window,
+        });
+        expect(refused.success).toBe(false);
+        expect(refused.message).toContain(bundle.name);
+        expect((await productRows(ids)).get(fixture.toteId)?.discount).toBe(0);
+      }
+
+      // 10% off is Bs108 apart: the combo still saves.
+      expect(
+        await actions.bulkSetProductDiscount({
+          ids,
+          discount: 10,
+          discountUnit: "percentage",
+        }),
+      ).toMatchObject({ success: true, changed: 2 });
+
+      // A price that undercuts it is refused the same way.
+      const cheaper = await actions.bulkSetProductPrice({
+        ids: [fixture.toteId],
+        price: 60,
+      });
+      expect(cheaper.success).toBe(false);
+      expect(cheaper.message).toContain(bundle.name);
+    } finally {
+      await db().delete(merchBundles).where(eq(merchBundles.id, bundle.id));
+    }
   });
 
   it("refuses a discount that would take any selected product to zero", async () => {

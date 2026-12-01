@@ -17,6 +17,7 @@ import { formatMoney } from "@/app/lib/formatters";
 import { priceWithDiscount } from "@/app/lib/products/discounted-price";
 import {
   formatDiscount,
+  formatDiscountWindow,
   PRODUCT_STATUS_LABELS,
   type ProductListRow,
 } from "@/app/lib/products/bulk-edit";
@@ -71,10 +72,18 @@ export default function ProductCard({
   // "Disponible" is the default, so it earns no pill; the other states do.
   const showStatusBadge = product.status !== "available";
   const discount = product.discount ?? 0;
+  // As the table's discount column: what the price becomes, the window, and
+  // whether it is over.
   const finalPrice = priceWithDiscount(
     product.price,
     discount,
     product.discountUnit,
+  );
+  const discountEnded =
+    product.discountEndsAt != null && product.discountEndsAt <= new Date();
+  const discountWindow = formatDiscountWindow(
+    product.discountStartsAt,
+    product.discountEndsAt,
   );
 
   async function handleVisibilityToggle(checked: boolean) {
@@ -158,9 +167,13 @@ export default function ProductCard({
             {product.productCategoryName ?? "Sin categoría"}
             {discount > 0 &&
               ` · ${formatDiscount(discount, product.discountUnit)} de descuento${
-                finalPrice == null
+                finalPrice == null || discountEnded
                   ? ""
                   : `, queda en ${formatMoney(finalPrice)}`
+              }${
+                discountWindow
+                  ? `. ${discountEnded ? "Ya terminó. " : ""}${discountWindow}`
+                  : ""
               }`}
           </p>
           {(showStatusBadge || categoryScope === "all") && (

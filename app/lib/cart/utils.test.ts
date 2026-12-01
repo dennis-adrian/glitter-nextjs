@@ -10,6 +10,7 @@ import type {
   CartBundleLine,
 } from "@/app/lib/merch/bundle-definitions";
 import {
+  applyGuestItemPricing,
   buildBundleLineKey,
   bundleLineCapNotice,
   getBundleDemandLines,
@@ -387,5 +388,90 @@ describe("getCartItemWarnings", () => {
       quantityExceedsStock: false,
       availableStock: 5,
     });
+  });
+});
+
+describe("applyGuestItemPricing", () => {
+  const line = (
+    product: Record<string, unknown>,
+    variant: Record<string, unknown> | null = null,
+  ) =>
+    ({
+      lineKey: "1:base:purchase",
+      productId: 1,
+      productVariantId: variant ? 9 : null,
+      productVariantLabel: null,
+      quantity: 1,
+      product: {
+        id: 1,
+        price: 100,
+        discount: 20,
+        discountUnit: "percentage",
+        ...product,
+      },
+      variant,
+    }) as unknown as GuestCartItem;
+  const pricing = {
+    price: 100,
+    discount: 20,
+    discountUnit: "percentage" as const,
+    discountStartsAt: null,
+    discountEndsAt: null,
+    variantPrice: null,
+  };
+
+  it("replaces a saved discount the admin removed", () => {
+    const [updated] = applyGuestItemPricing(
+      [line({})],
+      [{ lineKey: "1:base:purchase", pricing: { ...pricing, discount: null } }],
+    );
+    expect(updated.product.discount).toBeNull();
+    expect(updated.product.price).toBe(100);
+  });
+
+  it("updates the price, the window and the variant's own price", () => {
+    const endsAt = new Date("2030-01-01T00:00:00Z");
+    const [updated] = applyGuestItemPricing(
+      [line({}, { id: 9, price: 50 })],
+      [
+        {
+          lineKey: "1:base:purchase",
+          pricing: {
+            ...pricing,
+            price: 120,
+            discountEndsAt: endsAt,
+            variantPrice: 70,
+          },
+        },
+      ],
+    );
+    expect(updated.product.price).toBe(120);
+    expect(updated.product.discountEndsAt).toEqual(endsAt);
+    expect(updated.variant?.price).toBe(70);
+  });
+
+  it("returns the same array when nothing differs", () => {
+    // A window read back from localStorage is an ISO string.
+    const items = [line({ discountEndsAt: "2030-01-01T00:00:00.000Z" })];
+    expect(
+      applyGuestItemPricing(items, [
+        {
+          lineKey: "1:base:purchase",
+          pricing: {
+            ...pricing,
+            discountEndsAt: new Date("2030-01-01T00:00:00Z"),
+          },
+        },
+      ]),
+    ).toBe(items);
+  });
+
+  it("leaves a line the server could not price", () => {
+    const items = [line({})];
+    expect(
+      applyGuestItemPricing(items, [
+        { lineKey: "1:base:purchase", pricing: null },
+      ]),
+    ).toBe(items);
   });
 });

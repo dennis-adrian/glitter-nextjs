@@ -161,15 +161,14 @@ describe("merch catalog", () => {
       ids(filterMerchCatalog(items, [], { ...filters, sort: "newest" })),
     ).toEqual([2, 1]);
   });
-  it("puts the admin's manual order ahead of featured and newest", () => {
+  it("ignores a category's manual order, which means nothing across categories", () => {
     const items = [
       product(1, { isFeatured: true, sortOrder: 2 }),
       product(2, { sortOrder: 1 }),
       product(3, { sortOrder: 1, createdAt: new Date("2026-03-01") }),
       product(4, { sortOrder: 1, isFeatured: true }),
     ];
-    expect(ids(filterMerchCatalog(items, [], filters))).toEqual([4, 3, 2, 1]);
-    // Only "Destacados" follows it: the other orders say what they sort by.
+    expect(ids(filterMerchCatalog(items, [], filters))).toEqual([4, 1, 3, 2]);
     expect(
       ids(filterMerchCatalog(items, [], { ...filters, sort: "newest" })),
     ).toEqual([3, 4, 2, 1]);
@@ -203,8 +202,8 @@ describe("merch catalog", () => {
 
     expect(ids({ ...base, pageCollection: ordered })).toEqual([3, 1, 2]);
     expect(ids({ ...base, collection: ordered.slug })).toEqual([3, 1, 2]);
-    // Outside a collection the category order still rules.
-    expect(ids(base)).toEqual([1, 2, 3]);
+    // Outside a collection it is featured first, then newest.
+    expect(ids(base)).toEqual([1, 3, 2]);
     // An explicit sort wins over the saved order.
     expect(
       ids({ ...base, pageCollection: ordered, sort: "newest" }),
