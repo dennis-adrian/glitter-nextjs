@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { ProductDiscountBadge } from "@/app/components/molecules/product-discount-badge";
 import StoreItemQuantityInput from "@/app/components/molecules/store-item-quantity-input";
 import StoreProductImages from "@/app/components/molecules/store-product-images";
 import { Card, CardContent } from "@/app/components/ui/card";
@@ -156,12 +157,6 @@ export default function StoreItemCard({
   const showFromPrefix =
     hasVariants || lowestDisplayPrice < lowestPurchasePrice;
 
-  const showDiscountBadge =
-    activeDiscount != null &&
-    purchaseOriginalPrice != null &&
-    !showRentalPrice &&
-    outOfStockRentalPrice == null;
-
   const quickAddLabel = !inStock
     ? "Agotado"
     : purchaseInStock
@@ -261,13 +256,9 @@ export default function StoreItemCard({
         }
       >
         <Link href={productHref} className="flex-1 block">
-          <div className="absolute top-3 left-3 z-10 flex flex-col items-start gap-1.5">
+          <div className="absolute top-3 left-3 z-10 flex flex-col gap-2">
             <ProductStatusBadge
               status={product.status}
-              // Only advertised next to the price it comes off: a card led
-              // by the rental price shows no discounted price to explain it.
-              discount={showDiscountBadge ? activeDiscount.value : 0}
-              discountUnit={activeDiscount?.unit}
               stock={
                 purchaseInStock
                   ? getProductEffectiveStock(product)
@@ -312,14 +303,26 @@ export default function StoreItemCard({
                 )}
               </div>
             ) : (
-              <div className="flex items-baseline gap-1.5">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                 <span className="font-semibold text-base">
                   {showFromPrefix ? "Desde " : ""}Bs
                   {formatCardPrice(lowestDisplayPrice)}
                 </span>
                 {purchaseOriginalPrice && outOfStockRentalPrice == null && (
-                  <span className="text-xs text-muted-foreground line-through">
-                    Bs{formatCardPrice(purchaseOriginalPrice)}
+                  // One group, so on a narrow card the struck price and its
+                  // stamp drop to the next line together.
+                  <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                    <span className="text-xs text-muted-foreground line-through">
+                      Bs{formatCardPrice(purchaseOriginalPrice)}
+                    </span>
+                    {/* Stamped beside the struck price it explains, whatever
+                        the product's status. */}
+                    {activeDiscount && (
+                      <ProductDiscountBadge
+                        value={activeDiscount.value}
+                        unit={activeDiscount.unit}
+                      />
+                    )}
                   </span>
                 )}
               </div>
