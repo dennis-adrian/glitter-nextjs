@@ -11,7 +11,14 @@ import { removeCampaignProduct } from "@/app/lib/store_campaigns/actions";
 
 type CampaignProductsProps = {
   campaignId: number;
-  products: { id: number; name: string; onSale: boolean; hidden: boolean }[];
+  products: {
+    id: number;
+    name: string;
+    onSale: boolean;
+    hidden: boolean;
+    /** Tiendita's campaigns do not show Insumos products. */
+    movedToSupplies: boolean;
+  }[];
 };
 
 /** The products of a campaign, with a way out for each. */
@@ -74,6 +81,11 @@ export default function CampaignProducts({
                 <p className="break-words text-sm font-medium">
                   {product.name}
                 </p>
+                {product.movedToSupplies && (
+                  <p className="text-xs text-muted-foreground">
+                    Ahora es de Insumos: no aparece en la campaña
+                  </p>
+                )}
                 {product.hidden && (
                   <p className="text-xs text-muted-foreground">
                     Oculto en la tienda: no aparece en la campaña

@@ -117,6 +117,10 @@ export default function CampaignBanner({
   const colors = ownColors
     ? { backgroundColor: backgroundColor!, color: textColor! }
     : undefined;
+  // One image is the page's largest paint and is fetched ahead. With a phone
+  // image there are two and each screen shows only one: fetching both ahead
+  // would download the hidden one for nothing, so each loads when it shows.
+  const priority = !preview && !mobileImageUrl;
   const copy = (
     <>
       <p className="break-words text-sm font-semibold">{eyebrow}</p>
@@ -189,7 +193,7 @@ export default function CampaignBanner({
               src={mobileImageUrl}
               alt=""
               fill
-              priority={!preview}
+              priority={priority}
               sizes="100vw"
               className="object-cover"
             />
@@ -202,7 +206,7 @@ export default function CampaignBanner({
             src={imageUrl}
             alt=""
             fill
-            priority={!preview}
+            priority={priority}
             sizes="(min-width: 1280px) 1216px, 100vw"
             className="object-cover object-right"
           />

@@ -18,7 +18,10 @@ export default async function EditCampaignPage({
   const [campaign, categories, products] = await Promise.all([
     fetchCampaignById(campaignId),
     fetchProductCategories("merch"),
-    fetchProducts("default", { storeCategory: "merch" }),
+    // Every product, hidden ones and both stores: a member that was since
+    // hidden or moved to Insumos is still a member, and has to show here to
+    // be taken out.
+    fetchProducts("default"),
   ]);
   if (!campaign) notFound();
   const memberIds = new Set(campaign.productIds);
@@ -42,6 +45,7 @@ export default async function EditCampaignPage({
             name: product.name,
             onSale: discountsDuring(product, campaign),
             hidden: !product.isVisible,
+            movedToSupplies: product.storeCategory !== "merch",
           }))}
       />
     </div>
