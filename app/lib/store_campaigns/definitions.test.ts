@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { contrastRatio } from "./colors";
+import { MIN_BANNER_CONTRAST, contrastRatio } from "./colors";
 import { campaignPath, campaignStatus, isCampaignActive } from "./definitions";
 import { discountsDuring } from "./discounts";
 import { campaignEndsLabel } from "./labels";
@@ -63,6 +63,15 @@ describe("contrastRatio", () => {
   it("measures black on white as 21 and a colour on itself as 1", () => {
     expect(contrastRatio("#000000", "#ffffff")).toBeCloseTo(21, 5);
     expect(contrastRatio("#ff3b5c", "#FF3B5C")).toBeCloseTo(1, 5);
+  });
+
+  it("lets white on the campaign pink through, and stops pale on pale", () => {
+    expect(contrastRatio("#fb385c", "#ffffff")).toBeGreaterThan(
+      MIN_BANNER_CONTRAST,
+    );
+    expect(contrastRatio("#ffd6dd", "#ffffff")).toBeLessThan(
+      MIN_BANNER_CONTRAST,
+    );
   });
 
   it("does not depend on the order", () => {

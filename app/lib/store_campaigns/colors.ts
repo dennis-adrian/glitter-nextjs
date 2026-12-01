@@ -7,8 +7,13 @@ export const DEFAULT_BANNER_COLORS = {
   textColor: "#ffffff",
 };
 
-/** Body text needs this much against its background (WCAG AA). */
-export const MIN_BANNER_CONTRAST = 4.5;
+/**
+ * Below this the form warns that the copy is hard to read. It is WCAG's
+ * threshold for large text, not the stricter 4.5 for body text: a banner is
+ * mostly its title, and brand colours such as white on Glitter's pink
+ * (about 3.7) are meant to pass.
+ */
+export const MIN_BANNER_CONTRAST = 3;
 
 function luminance(hex: string): number {
   const channels = [1, 3, 5].map((start) => {
