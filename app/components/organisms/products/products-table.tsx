@@ -14,6 +14,7 @@ import {
   PRODUCT_STATUS_OPTIONS,
   productCategoryFilterOptions,
   STOCK_STATE_OPTIONS,
+  type CampaignOption,
   type CollectionOption,
   type ProductListInitialFilters,
   type ProductListRow,
@@ -26,6 +27,7 @@ type ProductsTableProps = {
   categoryScope: StoreCategoryScope;
   categories: SheetCategoryOption[];
   collections: CollectionOption[];
+  campaigns: CampaignOption[];
   initialFilters: ProductListInitialFilters;
 };
 
@@ -34,6 +36,7 @@ export default function ProductsTable({
   categoryScope,
   categories,
   collections,
+  campaigns,
   initialFilters,
 }: ProductsTableProps) {
   // The selection lives inside the DataTable, which only hands it to its
@@ -112,6 +115,7 @@ export default function ProductsTable({
                 .rows.map((row) => row.original)}
               categories={categories}
               collections={collections}
+              campaigns={campaigns}
               onClear={() => table.resetRowSelection()}
             />,
             barSlot,

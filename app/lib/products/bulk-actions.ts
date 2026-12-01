@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import type { z } from "zod";
 
 import {
+  bulkCampaignSchema,
   bulkCategorySchema,
   bulkCollectionSchema,
   bulkFeaturedSchema,
@@ -22,6 +23,7 @@ import {
   validateVariantPatch,
   variantRowLabel,
   type BulkActionResult,
+  type BulkCampaignInput,
   type BulkCategoryInput,
   type BulkCollectionInput,
   type BulkDiscountInput,
@@ -46,6 +48,8 @@ import {
   productCategories,
   products,
   productVariants,
+  storeCampaignProducts,
+  storeCampaigns,
 } from "@/db/schema";
 
 /*
@@ -436,6 +440,68 @@ export async function bulkUpdateProductCollection(
           removed.length === 0
             ? `Ninguno estaba en "${collection.name}".`
             : `${productCount(removed.length)} quitado${removed.length === 1 ? "" : "s"} de "${collection.name}".`,
+        slugs: slugsOf(rows),
+      };
+    },
+  );
+}
+
+/**
+ * Adds the selection to a campaign's product list, or takes it out. Only the
+ * grouping changes: prices and discounts stay as they are.
+ */
+export async function bulkUpdateProductCampaign(
+  input: BulkCampaignInput,
+): Promise<BulkActionResult> {
+  return runBulkAction(
+    bulkCampaignSchema,
+    input,
+    "No se pudo actualizar la campaña.",
+    async (tx, { ids, campaignId, mode }) => {
+      const rows = await lockProducts(tx, ids);
+      const foreign = rows.filter((row) => row.storeCategory !== "merch");
+      if (foreign.length > 0)
+        throw new BulkAbort(
+          `Las campañas son solo de Tiendita, y ${namesOf(foreign)} es de Insumos.`,
+        );
+      const [campaign] = await tx
+        .select({ id: storeCampaigns.id, name: storeCampaigns.name })
+        .from(storeCampaigns)
+        .where(eq(storeCampaigns.id, campaignId))
+        .for("update");
+      if (!campaign) throw new BulkAbort("Esa campaña ya no existe.");
+
+      if (mode === "add") {
+        const added = await tx
+          .insert(storeCampaignProducts)
+          .values(ids.map((productId) => ({ campaignId, productId })))
+          .onConflictDoNothing()
+          .returning({ productId: storeCampaignProducts.productId });
+        return {
+          changed: added.length,
+          message:
+            added.length === 0
+              ? `Ya estaban todos en "${campaign.name}".`
+              : `${productCount(added.length)} agregado${added.length === 1 ? "" : "s"} a "${campaign.name}".`,
+          slugs: slugsOf(rows),
+        };
+      }
+
+      const removed = await tx
+        .delete(storeCampaignProducts)
+        .where(
+          and(
+            eq(storeCampaignProducts.campaignId, campaignId),
+            inArray(storeCampaignProducts.productId, ids),
+          ),
+        )
+        .returning({ productId: storeCampaignProducts.productId });
+      return {
+        changed: removed.length,
+        message:
+          removed.length === 0
+            ? `Ninguno estaba en "${campaign.name}".`
+            : `${productCount(removed.length)} quitado${removed.length === 1 ? "" : "s"} de "${campaign.name}".`,
         slugs: slugsOf(rows),
       };
     },

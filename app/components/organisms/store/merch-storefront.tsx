@@ -17,6 +17,7 @@ import type { BaseProductWithImages } from "@/app/lib/products/definitions";
 import type { MerchCollection } from "@/app/lib/merch/definitions";
 import type { PublicBundle } from "@/app/lib/merch/bundle-definitions";
 import type { RentalEligibilityContext } from "@/app/lib/rentals/types";
+import type { CampaignSlide } from "@/app/lib/store_campaigns/storefront";
 import {
   STOREFRONT_SORT_LABELS,
   filterMerchCatalog,
@@ -28,6 +29,8 @@ export type MerchStorefrontProps = {
   products: BaseProductWithImages[];
   collections: MerchCollection[];
   collection?: MerchCollection;
+  /** Running campaigns' banners for the store home, ahead of collections. */
+  campaignSlides?: CampaignSlide[];
   /** Sellable bundles for this page (the collection's own on its page). */
   bundles?: PublicBundle[];
   rentalEligible?: boolean;
@@ -38,6 +41,7 @@ export default function MerchStorefront({
   products,
   collections,
   collection: pageCollection,
+  campaignSlides = [],
   bundles = [],
   rentalEligible,
   rentalContexts,
@@ -111,10 +115,13 @@ export default function MerchStorefront({
       {pageCollection && (
         <CollectionBanner collection={pageCollection} isCollectionPage />
       )}
-      {showHero && featured.length > 0 && (
-        <FeaturedCollectionCarousel collections={featured} />
+      {showHero && (featured.length > 0 || campaignSlides.length > 0) && (
+        <FeaturedCollectionCarousel
+          collections={featured}
+          campaignSlides={campaignSlides}
+        />
       )}
-      {showHero && featured.length === 0 && (
+      {showHero && featured.length === 0 && campaignSlides.length === 0 && (
         <section className="rounded-2xl bg-brand-lavender p-7 text-brand-ink sm:p-10">
           <h1 className="font-display text-4xl sm:text-5xl">
             Merch de Glitter

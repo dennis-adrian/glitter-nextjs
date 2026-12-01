@@ -40,9 +40,17 @@ export type CategoryCatalogProps = {
   collections?: MerchCollection[];
   rentalEligible?: boolean;
   rentalContexts?: RentalEligibilityContext[];
+  /** The page's own path, when it is not the category's (a campaign). */
+  basePath?: string;
+  /** A campaign banner, between the breadcrumbs and the title. */
+  banner?: React.ReactNode;
+  emptyTitle?: string;
 };
 
-/** A product category's page: its products, filters and order. */
+/**
+ * A product category's page: its products, filters and order. A campaign's
+ * page is the same list under another path.
+ */
 export default function CategoryCatalog({
   section,
   category,
@@ -50,10 +58,13 @@ export default function CategoryCatalog({
   collections = [],
   rentalEligible,
   rentalContexts,
+  basePath: pagePath,
+  banner,
+  emptyTitle = "Todavía no hay productos en esta categoría",
 }: CategoryCatalogProps) {
   const router = useRouter();
   const filters = parseCategoryFilters(useSearchParams());
-  const basePath = storeCategoryPath(section, category.slug);
+  const basePath = pagePath ?? storeCategoryPath(section, category.slug);
   const filtered = filterCategoryCatalog(products, collections, filters);
   const facets = categoryFacets(products, collections, filters);
   const url = (changes: Partial<Filters>) =>
@@ -93,6 +104,7 @@ export default function CategoryCatalog({
   return (
     <div className="mx-auto max-w-7xl px-4 pb-16 pt-5 sm:px-6 lg:px-8">
       <PageBreadcrumbs className="mb-5" current={category.name} />
+      {banner ? <div className="mb-6">{banner}</div> : null}
       <h1 className="break-words font-display text-3xl sm:text-4xl">
         {category.name}
       </h1>
@@ -103,9 +115,7 @@ export default function CategoryCatalog({
             className="mb-4 size-8 text-muted-foreground"
             aria-hidden="true"
           />
-          <h2 className="font-display text-2xl">
-            Todavía no hay productos en esta categoría
-          </h2>
+          <h2 className="font-display text-2xl">{emptyTitle}</h2>
           <Link
             href={STORE_SECTION_PATHS[section]}
             className={buttonVariants({ className: "mt-5" })}

@@ -15,6 +15,7 @@ import {
   PRODUCT_STATUS_OPTIONS,
   productCategoryFilterOptions,
   STOCK_STATE_OPTIONS,
+  type CampaignOption,
   type CollectionOption,
   type ProductListFilters,
   type ProductListInitialFilters,
@@ -28,6 +29,7 @@ type ProductsCardGridProps = {
   categoryScope: StoreCategoryScope;
   categories: SheetCategoryOption[];
   collections: CollectionOption[];
+  campaigns: CampaignOption[];
   initialFilters: ProductListInitialFilters;
 };
 
@@ -36,6 +38,7 @@ export default function ProductsCardGrid({
   categoryScope,
   categories,
   collections,
+  campaigns,
   initialFilters,
 }: ProductsCardGridProps) {
   const [filters, setFilters] = useState<ProductListFilters>({
@@ -166,6 +169,7 @@ export default function ProductsCardGrid({
         selected={selected}
         categories={categories}
         collections={collections}
+        campaigns={campaigns}
         onClear={() => setSelectedIds(new Set())}
       />
     </div>

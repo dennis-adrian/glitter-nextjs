@@ -4,6 +4,7 @@ import ProductsCardGrid from "@/app/components/organisms/products/products-card-
 import ProductsTable from "@/app/components/organisms/products/products-table";
 import TableSkeleton from "@/app/components/users/skeletons/table";
 import type {
+  CampaignOption,
   CollectionOption,
   ProductListInitialFilters,
   ProductListRow,
@@ -17,6 +18,8 @@ export type ProductsListData = {
   products: ProductListRow[];
   categories: SheetCategoryOption[];
   collections: CollectionOption[];
+  /** Campaigns that have not ended, for the bulk action. */
+  campaigns: CampaignOption[];
   initialFilters: ProductListInitialFilters;
 };
 

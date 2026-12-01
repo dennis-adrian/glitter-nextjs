@@ -2276,6 +2276,13 @@
       "when": 1796072111512,
       "tag": "0325_product_categories_ordering_discount_windows",
       "breakpoints": true
+    },
+    {
+      "idx": 326,
+      "version": "7",
+      "when": 1796091474221,
+      "tag": "0326_store_campaigns",
+      "breakpoints": true
     }
   ]
 }
