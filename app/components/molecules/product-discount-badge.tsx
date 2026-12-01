@@ -27,10 +27,7 @@ export function ProductDiscountBadge({
   const label = unit === "amount" ? `Bs${formatted}` : `${formatted}%`;
 
   return (
-    <Badge
-      variant="destructive"
-      className={cn("px-1.5 py-0 font-semibold", className)}
-    >
+    <Badge className={cn("px-1.5 py-0 font-semibold", className)}>
       <span className="sr-only">Descuento de {label}</span>
       <span aria-hidden>-{label}</span>
     </Badge>

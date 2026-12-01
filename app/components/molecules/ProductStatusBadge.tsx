@@ -25,7 +25,7 @@ export const ProductStatusBadge: FC<ProductStatusBadgeProps> = ({
 
   if (status === "presale") {
     return (
-      <Badge className="bg-amber-500 font-medium">
+      <Badge variant="secondary" className="font-medium">
         <ClockIcon className="h-3 w-3 mr-1" />
         Pre-venta
       </Badge>

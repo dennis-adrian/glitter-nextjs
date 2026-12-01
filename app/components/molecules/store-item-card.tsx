@@ -1,11 +1,11 @@
 "use client";
 
-import { ShoppingCartIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { ProductDiscountBadge } from "@/app/components/molecules/product-discount-badge";
+import { ShoppingCartPlusIcon } from "@/app/components/molecules/shopping-cart-plus-icon";
 import StoreItemQuantityInput from "@/app/components/molecules/store-item-quantity-input";
 import StoreProductImages from "@/app/components/molecules/store-product-images";
 import { Card, CardContent } from "@/app/components/ui/card";
@@ -36,6 +36,7 @@ import {
 } from "@/app/lib/products/variants";
 import { ProductStatusBadge } from "@/components/molecules/ProductStatusBadge";
 import { toastActionError } from "@/app/lib/errors/action-error";
+import { cn } from "@/app/lib/utils";
 
 type StoreItemCardProps = {
   presentation?: "default" | "merch";
@@ -167,6 +168,8 @@ export default function StoreItemCard({
       : rentalInStock
         ? "Alquilar"
         : ADD_TO_CART_LABEL;
+
+  const showsCartIcon = inStock && quickAddLabel === ADD_TO_CART_LABEL;
 
   async function handleQuickAdd() {
     if (shouldOpenModal) {
@@ -335,7 +338,7 @@ export default function StoreItemCard({
           </CardContent>
         </Link>
 
-        <div className="px-3 pb-3">
+        <div className="flex justify-end px-3 pb-3">
           {rentalNeedsDetail ? (
             <Button
               asChild
@@ -351,39 +354,40 @@ export default function StoreItemCard({
               size="sm"
               wrap
               variant={presentation === "merch" ? "outline" : "default"}
-              className={
+              className={cn(
+                // On a phone the add button is a round icon at the card's
+                // end; every other label keeps the full-width button.
+                showsCartIcon
+                  ? "max-sm:size-10 max-sm:min-h-10 max-sm:p-0 sm:w-full"
+                  : "w-full",
                 presentation === "merch"
-                  ? "w-full"
+                  ? null
                   : inStock
                     ? isPresale
-                      ? "w-full bg-amber-600 hover:bg-amber-700"
-                      : "w-full bg-primary hover:bg-primary/90"
-                    : "w-full bg-muted text-muted-foreground hover:bg-muted"
-              }
+                      ? "bg-amber-600 hover:bg-amber-700"
+                      : "bg-primary hover:bg-primary/90"
+                    : "bg-muted text-muted-foreground hover:bg-muted",
+              )}
               disabled={!inStock || submitting}
               onClick={handleQuickAdd}
               aria-label={`${quickAddLabel} ${product.name}`}
             >
-              {!inStock ? (
-                <span className="text-xs md:text-sm">Agotado</span>
-              ) : submitting ? (
-                <span className="text-xs md:text-sm">Agregando...</span>
-              ) : quickAddLabel === ADD_TO_CART_LABEL ? (
-                // A phone card is too narrow for the full label on one line,
-                // so it is shortened there and the icon says the rest. The
-                // aria-label carries the full wording at every width.
+              {showsCartIcon ? (
+                // The aria-label carries the wording at every width, so the
+                // icon alone is enough on a phone.
                 <>
-                  <span className="text-xs sm:hidden">Agregar</span>
-                  <span className="hidden text-xs sm:inline md:text-sm">
-                    {quickAddLabel}
-                  </span>
-                  <ShoppingCartIcon
-                    className="ml-1.5 size-4 shrink-0 sm:hidden"
+                  <ShoppingCartPlusIcon
+                    className="size-[18px] shrink-0 sm:hidden"
                     aria-hidden
                   />
+                  <span className="hidden text-xs sm:inline md:text-sm">
+                    {submitting ? "Agregando..." : quickAddLabel}
+                  </span>
                 </>
               ) : (
-                <span className="text-xs md:text-sm">{quickAddLabel}</span>
+                <span className="text-xs md:text-sm">
+                  {submitting ? "Agregando..." : quickAddLabel}
+                </span>
               )}
             </Button>
           )}
