@@ -58,6 +58,8 @@ const resultLinks = () =>
 it("shows matching products under the field as the person types, with nothing to press", () => {
   render(<StoreSearch products={products} />);
   expect(screen.queryByRole("button")).toBeNull();
+  // 16px on a touch screen, or iOS zooms into the field and stays zoomed.
+  expect(field().className).toContain("[@media(pointer:coarse)]:text-base");
   expect(panel()).toBeNull();
 
   type("tote");
@@ -92,8 +94,7 @@ it("says so when nothing matches, and closes without a search", () => {
 
 it("goes to the full list on Enter, keeping the catalog's other choices", () => {
   state.search = "sort=price-asc&collection=festicker";
-  const onSearch = vi.fn();
-  render(<StoreSearch products={products} onSearch={onSearch} />);
+  render(<StoreSearch products={products} />);
 
   type("tote");
   fireEvent.submit(field().closest("form")!);
@@ -101,7 +102,6 @@ it("goes to the full list on Enter, keeping the catalog's other choices", () => 
     "/merch?sort=price-asc&q=tote#catalogo",
     { scroll: false },
   );
-  expect(onSearch).toHaveBeenCalledTimes(1);
   expect(panel()).toBeNull();
 });
 
@@ -123,8 +123,7 @@ it("searches the whole catalog from another store page", () => {
 });
 
 it("closes on Escape and when a result is chosen", () => {
-  const onSearch = vi.fn();
-  render(<StoreSearch products={products} onSearch={onSearch} />);
+  render(<StoreSearch products={products} />);
 
   type("tote");
   fireEvent.keyDown(field(), { key: "Escape" });
@@ -134,7 +133,36 @@ it("closes on Escape and when a result is chosen", () => {
   type("tote");
   fireEvent.click(screen.getByRole("link", { name: /Totebag Gatos/ }));
   expect(panel()).toBeNull();
-  expect(onSearch).toHaveBeenCalledTimes(1);
+});
+
+it("stays open when the field loses focus to nothing, as a tapped result does on a touch screen", () => {
+  render(<StoreSearch products={products} />);
+  type("tote");
+
+  // Safari and touch browsers do not focus a tapped link: the field blurs
+  // with no next element, before the tap becomes a click.
+  fireEvent.blur(field(), { relatedTarget: null });
+  expect(resultLinks()).toHaveLength(3);
+});
+
+it("closes on a press outside it and on tabbing out of it", () => {
+  render(
+    <>
+      <StoreSearch products={products} />
+      <button type="button">Afuera</button>
+    </>,
+  );
+  const outside = screen.getByRole("button", { name: "Afuera" });
+
+  type("tote");
+  fireEvent.pointerDown(panel()!.querySelector("a")!);
+  expect(panel()).not.toBeNull();
+  fireEvent.pointerDown(outside);
+  expect(panel()).toBeNull();
+
+  type("tote");
+  fireEvent.blur(field(), { relatedTarget: outside });
+  expect(panel()).toBeNull();
 });
 
 it("follows the URL when the search is cleared from outside the field", () => {

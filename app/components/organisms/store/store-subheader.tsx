@@ -4,6 +4,7 @@ import { useCartContext } from "@/app/components/providers/cart-provider";
 import { ScreenAction } from "@/app/components/navbar/screen-bar";
 import { Button } from "@/app/components/ui/button";
 import StoreSearch from "@/app/components/store/storefront/store-search";
+import StoreSearchScreen from "@/app/components/store/storefront/store-search-screen";
 import type { StoreSearchProduct } from "@/app/lib/merch/store-search";
 import { SearchIcon, ShoppingCartIcon } from "lucide-react";
 import { usePathname } from "next/navigation";
@@ -111,9 +112,8 @@ export default function StoreSubheader({
                   size="sm"
                   className="md:hidden"
                   aria-label="Buscar en la tiendita"
-                  aria-expanded={searchOpen}
-                  aria-controls="store-search-phone"
-                  onClick={() => setSearchOpen((open) => !open)}
+                  aria-haspopup="dialog"
+                  onClick={() => setSearchOpen(true)}
                 >
                   <SearchIcon className="w-4 h-4" />
                 </Button>
@@ -121,23 +121,20 @@ export default function StoreSubheader({
               <CartButton itemCount={itemCount} onOpen={openCart} />
             </div>
           </div>
-          {showSearch && searchOpen && (
-            <div
-              id="store-search-phone"
-              className="container px-3 pb-3 md:hidden"
-            >
-              <Suspense fallback={null}>
-                <StoreSearch
-                  products={searchProducts}
-                  autoFocus
-                  onSearch={() => setSearchOpen(false)}
-                />
-              </Suspense>
-            </div>
-          )}
         </div>
         {categoryBar}
       </div>
+      {/* Mounted only while open, so each visit starts from the URL's search
+          and not from what was typed and cancelled the last time. */}
+      {showSearch && searchOpen && (
+        <Suspense fallback={null}>
+          <StoreSearchScreen
+            products={searchProducts}
+            open
+            onOpenChange={setSearchOpen}
+          />
+        </Suspense>
+      )}
     </>
   );
 }
