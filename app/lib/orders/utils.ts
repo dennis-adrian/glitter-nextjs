@@ -101,42 +101,91 @@ export function getRentalPriceAtPurchase(
   return product.rentalPrice;
 }
 
+type DiscountWindowBound = Date | string | null | undefined;
+
+/**
+ * What a discount needs to be priced. The window bounds are optional and
+ * accept strings because guest carts keep products in localStorage, where
+ * dates come back as ISO strings and older entries lack the fields.
+ */
+export type DiscountedProduct = Pick<
+  BaseProduct,
+  "price" | "discount" | "discountUnit"
+> & {
+  discountStartsAt?: DiscountWindowBound;
+  discountEndsAt?: DiscountWindowBound;
+};
+
+export type ActiveDiscount = {
+  /** Clamped to the price (amount) or to 100 (percentage); always above 0. */
+  value: number;
+  unit: BaseProduct["discountUnit"];
+};
+
+function toTimestamp(bound: DiscountWindowBound): number | null {
+  if (bound == null) return null;
+  const time = bound instanceof Date ? bound.getTime() : Date.parse(bound);
+  return Number.isNaN(time) ? null : time;
+}
+
+/**
+ * The single rule for whether a product's discount applies at `now`: the
+ * discount is non-zero and `now` falls inside
+ * `[discountStartsAt, discountEndsAt)`. A missing bound is open, so a
+ * discount with no dates applies until it is removed.
+ *
+ * Every price and every discount label goes through here. Server code that
+ * charges (order creation, adjustments) runs it on the server clock; a
+ * browser only ever uses it to display.
+ */
+export function getActiveDiscount(
+  product: DiscountedProduct,
+  now: Date = new Date(),
+): ActiveDiscount | null {
+  if (!product.discount) return null;
+
+  const time = now.getTime();
+  const startsAt = toTimestamp(product.discountStartsAt);
+  const endsAt = toTimestamp(product.discountEndsAt);
+  if (startsAt != null && time < startsAt) return null;
+  if (endsAt != null && time >= endsAt) return null;
+
+  const value = validatedDiscount(
+    product.price,
+    product.discount,
+    product.discountUnit,
+  );
+  return value > 0 ? { value, unit: product.discountUnit } : null;
+}
+
 export function getLineUnitPrice(
   product: BaseProduct,
   variant: Pick<ProductVariantWithSelections, "price"> | null | undefined,
   transactionType: "purchase" | "rental" = "purchase",
+  now: Date = new Date(),
 ): number {
   if (transactionType === "rental") {
     return getRentalPriceAtPurchase(product);
   }
-  return getProductPriceAtPurchase(product, variant);
+  return getProductPriceAtPurchase(product, variant, now);
 }
 
 export function getProductPriceAtPurchase(
-  product: BaseProduct,
+  product: DiscountedProduct,
   variant?: Pick<ProductVariantWithSelections, "price"> | null,
+  now: Date = new Date(),
 ): number {
   if (variant?.price != null) {
     return variant.price;
   }
 
   const basePrice = product.price;
-  if (!product.discount) return basePrice;
+  const discount = getActiveDiscount(product, now);
+  if (!discount) return basePrice;
 
-  const validDiscount = validatedDiscount(
-    basePrice,
-    product.discount,
-    product.discountUnit,
-  );
-
-  switch (product.discountUnit) {
-    case "percentage":
-      return basePrice * (1 - validDiscount / 100);
-    case "amount":
-      return basePrice - validDiscount;
-    default:
-      return basePrice;
-  }
+  return discount.unit === "percentage"
+    ? basePrice * (1 - discount.value / 100)
+    : basePrice - discount.value;
 }
 
 export function getOrderItemDisplayName(item: {

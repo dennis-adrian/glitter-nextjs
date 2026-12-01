@@ -1,240 +1,173 @@
 "use client";
 
-import StatusDot, { type StatusTone } from "@/app/components/atoms/status-dot";
-import DeleteProductModal from "@/app/components/organisms/products/delete-product-modal";
-import { Badge } from "@/app/components/ui/badge";
-import { Button } from "@/app/components/ui/button";
-import { Card, CardContent } from "@/app/components/ui/card";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/app/components/ui/dropdown-menu";
-import { BaseProductWithImages } from "@/app/lib/products/definitions";
-import { toggleProductVisibility } from "@/app/lib/products/actions";
-import { isProductLowStock } from "@/app/lib/products/low-stock";
-import { getProductEffectiveStock } from "@/app/lib/products/variants";
-import {
-  getStoreCategoryBadgeLabel,
-  type StoreCategoryScope,
-} from "@/app/lib/store/category";
-import {
-  EditIcon,
-  EyeIcon,
-  EyeOffIcon,
-  MoreHorizontalIcon,
-  StarIcon,
-  Trash2Icon,
-} from "lucide-react";
-import Image from "next/image";
-import Link from "next/link";
 import { useState } from "react";
-import { toast } from "sonner";
-import { toastActionError } from "@/app/lib/errors/action-error";
 
-const STATUS_LABELS: Record<string, string> = {
-  available: "Disponible",
-  presale: "Preventa",
-  sale: "En oferta",
-};
-
-function ProductCard({
-  product,
-  categoryScope,
-}: {
-  product: BaseProductWithImages;
-  categoryScope: StoreCategoryScope;
-}) {
-  const [openDelete, setOpenDelete] = useState(false);
-  const [visible, setVisible] = useState(product.isVisible);
-  const [togglingVisibility, setTogglingVisibility] = useState(false);
-  const mainImage = product.images.find((img) => img.isMain);
-  const imageUrl = mainImage?.imageUrl ?? product.images[0]?.imageUrl;
-  const stock = getProductEffectiveStock(product);
-  const variantCount = product.variants?.length ?? 0;
-  const hasVariants = variantCount > 0;
-
-  const stockTone: StatusTone =
-    stock === 0 ? "danger" : isProductLowStock(product) ? "warning" : "success";
-  const stockLabel = hasVariants
-    ? `${stock} unid · ${variantCount} var.`
-    : `${stock} unid`;
-
-  // "Disponible" is the default, so it earns no pill; the other states do.
-  const showStatusBadge = product.status !== "available";
-
-  async function handleVisibilityToggle(checked: boolean) {
-    const prev = visible;
-    setTogglingVisibility(true);
-    setVisible(checked);
-    try {
-      const result = await toggleProductVisibility(product.id, checked);
-      if (!result.success) {
-        setVisible(prev);
-        toast.error(result.message);
-      }
-    } catch (error) {
-      setVisible(prev);
-      console.error(error);
-      toastActionError(error, "No se pudo actualizar la visibilidad.");
-    } finally {
-      setTogglingVisibility(false);
-    }
-  }
-
-  return (
-    <>
-      <Card className="relative overflow-hidden">
-        <div className="relative aspect-square w-full bg-muted">
-          {imageUrl ? (
-            <Image
-              src={imageUrl}
-              alt={product.name}
-              fill
-              className="object-cover"
-            />
-          ) : (
-            <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
-              Sin imagen
-            </div>
-          )}
-          {product.isFeatured && (
-            <div className="absolute top-2 left-2">
-              <StarIcon className="h-4 w-4 text-amber-500 fill-amber-500 drop-shadow" />
-            </div>
-          )}
-          {/* Keep the compact visual treatment while announcing the state. */}
-          {!visible && (
-            <div className="absolute inset-0 bg-background/60 flex items-center justify-center">
-              <EyeOffIcon
-                aria-hidden="true"
-                className="h-6 w-6 text-muted-foreground"
-              />
-              <span className="sr-only">Producto oculto</span>
-            </div>
-          )}
-        </div>
-        <CardContent className="flex flex-col gap-1.5 p-3">
-          <p className="text-sm font-medium leading-tight line-clamp-2">
-            {product.name}
-          </p>
-          {/* A half-width card at 320px is ~114px inside: "Bs 120.00" next to
-              "24 unid · 4 var." does not fit on one line. */}
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-            <span className="text-sm font-semibold tabular-nums">
-              Bs {product.price.toFixed(2)}
-            </span>
-            <StatusDot
-              tone={stockTone}
-              label={stockLabel}
-              className="min-w-0 whitespace-normal text-xs tabular-nums"
-            />
-          </div>
-          {(showStatusBadge || categoryScope === "all") && (
-            <div className="flex flex-wrap gap-1.5">
-              {showStatusBadge && (
-                <Badge variant="outline" className="text-xs">
-                  {STATUS_LABELS[product.status] ?? product.status}
-                </Badge>
-              )}
-              {/* Category is noise once the list is scoped to one. */}
-              {categoryScope === "all" && (
-                <Badge variant="outline" className="text-xs">
-                  {getStoreCategoryBadgeLabel(product.storeCategory)}
-                </Badge>
-              )}
-            </div>
-          )}
-        </CardContent>
-
-        {/* Stretched link: the whole card opens the editor. Declared after the
-            content so it stacks above it, and below the menu's z-10. */}
-        <Link
-          href={`/dashboard/store/products/${product.id}/edit`}
-          className="absolute inset-0 z-0 rounded-[inherit] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          aria-label={`Editar ${product.name}${visible ? "" : ", producto oculto"}`}
-        />
-
-        <div className="absolute right-2 top-2 z-10">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-9 w-9 rounded-full bg-background/90 shadow-sm backdrop-blur-sm hover:bg-background"
-                aria-label={`Acciones para ${product.name}`}
-              >
-                <MoreHorizontalIcon className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuItem asChild className="py-2.5">
-                <Link href={`/dashboard/store/products/${product.id}/edit`}>
-                  <EditIcon className="mr-2 h-4 w-4" />
-                  Editar
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={togglingVisibility}
-                onSelect={() => handleVisibilityToggle(!visible)}
-                className="py-2.5"
-              >
-                {visible ? (
-                  <EyeOffIcon className="mr-2 h-4 w-4" />
-                ) : (
-                  <EyeIcon className="mr-2 h-4 w-4" />
-                )}
-                {visible ? "Ocultar" : "Mostrar"}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onSelect={() => setOpenDelete(true)}
-                className="py-2.5 text-destructive focus:text-destructive"
-              >
-                <Trash2Icon className="mr-2 h-4 w-4" />
-                Eliminar
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </Card>
-      <DeleteProductModal
-        product={product}
-        open={openDelete}
-        setOpen={setOpenDelete}
-      />
-    </>
-  );
-}
+import ProductCard from "@/app/components/organisms/products/product-card";
+import ProductsCardFilters, {
+  type ProductsCardFilterGroup,
+} from "@/app/components/organisms/products/products-card-filters";
+import ProductsBulkBar from "@/app/components/products/bulk/products-bulk-bar";
+import { Button } from "@/app/components/ui/button";
+import {
+  collectionFilterOptions,
+  EMPTY_PRODUCT_LIST_FILTERS,
+  matchesProductListFilters,
+  PRODUCT_STATUS_OPTIONS,
+  productCategoryFilterOptions,
+  STOCK_STATE_OPTIONS,
+  type CollectionOption,
+  type ProductListFilters,
+  type ProductListInitialFilters,
+  type ProductListRow,
+  type SheetCategoryOption,
+} from "@/app/lib/products/bulk-edit";
+import type { StoreCategoryScope } from "@/app/lib/store/category";
 
 type ProductsCardGridProps = {
-  products: BaseProductWithImages[];
+  products: ProductListRow[];
   categoryScope: StoreCategoryScope;
+  categories: SheetCategoryOption[];
+  collections: CollectionOption[];
+  initialFilters: ProductListInitialFilters;
 };
 
 export default function ProductsCardGrid({
   products,
   categoryScope,
+  categories,
+  collections,
+  initialFilters,
 }: ProductsCardGridProps) {
+  const [filters, setFilters] = useState<ProductListFilters>({
+    ...EMPTY_PRODUCT_LIST_FILTERS,
+    ...initialFilters,
+  });
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(
+    () => new Set(),
+  );
+
   if (products.length === 0) {
     return (
       <p className="text-center text-sm text-muted-foreground py-12">
-        No hay productos. ¡Agrega el primero!
+        No hay productos. ¡Agregá el primero!
       </p>
     );
   }
 
+  const groups: ProductsCardFilterGroup[] = [
+    {
+      key: "productCategory",
+      label: "Categoría",
+      anyLabel: "Todas las categorías",
+      options: productCategoryFilterOptions(
+        categories,
+        categoryScope === "all",
+      ),
+    },
+    ...(categoryScope !== "supplies" && collections.length > 0
+      ? [
+          {
+            key: "collection" as const,
+            label: "Colección",
+            anyLabel: "Todas las colecciones",
+            options: collectionFilterOptions(collections),
+          },
+        ]
+      : []),
+    {
+      key: "status",
+      label: "Estado",
+      anyLabel: "Todos los estados",
+      options: PRODUCT_STATUS_OPTIONS,
+    },
+    {
+      key: "stock",
+      label: "Stock",
+      anyLabel: "Cualquier stock",
+      options: STOCK_STATE_OPTIONS,
+    },
+  ];
+
+  const visible = products.filter((product) =>
+    matchesProductListFilters(product, filters),
+  );
+  // From the live list, so a product deleted meanwhile drops out by itself.
+  const selected = products.filter((product) => selectedIds.has(product.id));
+  const allVisibleSelected =
+    visible.length > 0 && visible.every((row) => selectedIds.has(row.id));
+
+  function toggle(id: number, isSelected: boolean) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (isSelected) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function toggleVisible() {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      for (const row of visible) {
+        if (allVisibleSelected) next.delete(row.id);
+        else next.add(row.id);
+      }
+      return next;
+    });
+  }
+
   return (
-    <div className="grid grid-cols-2 gap-3">
-      {products.map((product) => (
-        <ProductCard
-          key={product.id}
-          product={product}
-          categoryScope={categoryScope}
-        />
-      ))}
+    <div className="flex flex-col gap-3">
+      <ProductsCardFilters
+        filters={filters}
+        groups={groups}
+        onChange={setFilters}
+      />
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground tabular-nums">
+          {visible.length === products.length
+            ? `${products.length} producto${products.length === 1 ? "" : "s"}`
+            : `${visible.length} de ${products.length} productos`}
+        </p>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={visible.length === 0}
+          onClick={toggleVisible}
+        >
+          {allVisibleSelected ? "Deseleccionar todos" : "Seleccionar todos"}
+        </Button>
+      </div>
+
+      {visible.length === 0 ? (
+        <p className="py-12 text-center text-sm text-muted-foreground">
+          Ningún producto coincide con la búsqueda y los filtros.
+        </p>
+      ) : (
+        <div className="grid grid-cols-2 gap-3">
+          {visible.map((product) => (
+            <ProductCard
+              key={product.id}
+              product={product}
+              categoryScope={categoryScope}
+              selected={selectedIds.has(product.id)}
+              onSelectedChange={(isSelected) => toggle(product.id, isSelected)}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Room for the bar, so it never sits on the last row of cards. */}
+      {selected.length > 0 && <div aria-hidden="true" className="h-16" />}
+      <ProductsBulkBar
+        placement="floating"
+        selected={selected}
+        categories={categories}
+        collections={collections}
+        onClear={() => setSelectedIds(new Set())}
+      />
     </div>
   );
 }

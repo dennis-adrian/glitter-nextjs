@@ -1,7 +1,7 @@
 import "server-only";
 
 import { cache } from "react";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, max } from "drizzle-orm";
 import { db } from "@/db";
 import {
   festivals,
@@ -14,6 +14,18 @@ import { fetchPublicBundles } from "./bundles";
 import type { MerchCollection } from "./definitions";
 
 type ProductTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * A collection's products in page order: the manual position set in the
+ * Showcase, then what the storefront showed before there was one, so a
+ * collection nobody has ordered reads as it always did.
+ */
+export const collectionProductOrder = [
+  asc(merchCollectionProducts.sortOrder),
+  desc(products.isFeatured),
+  desc(products.createdAt),
+  desc(products.id),
+];
 
 export async function syncMerchCollections(
   tx: ProductTx,
@@ -34,13 +46,44 @@ export async function syncMerchCollections(
       .where(inArray(merchCollections.id, ids));
     if (existing.length !== ids.length) throw new Error("Collection not found");
   }
-  await tx
-    .delete(merchCollectionProducts)
+  // Memberships that stay keep their row, and with it the product's position
+  // in that collection. A collection it joins gets it at the end.
+  const current = await tx
+    .select({ collectionId: merchCollectionProducts.collectionId })
+    .from(merchCollectionProducts)
     .where(eq(merchCollectionProducts.productId, productId));
-  if (ids.length) {
+  const currentIds = new Set(current.map((row) => row.collectionId));
+  const removedIds = [...currentIds].filter((id) => !ids.includes(id));
+  const addedIds = ids.filter((id) => !currentIds.has(id));
+  if (removedIds.length) {
     await tx
-      .insert(merchCollectionProducts)
-      .values(ids.map((collectionId) => ({ collectionId, productId })));
+      .delete(merchCollectionProducts)
+      .where(
+        and(
+          eq(merchCollectionProducts.productId, productId),
+          inArray(merchCollectionProducts.collectionId, removedIds),
+        ),
+      );
+  }
+  if (addedIds.length) {
+    const last = await tx
+      .select({
+        collectionId: merchCollectionProducts.collectionId,
+        value: max(merchCollectionProducts.sortOrder),
+      })
+      .from(merchCollectionProducts)
+      .where(inArray(merchCollectionProducts.collectionId, addedIds))
+      .groupBy(merchCollectionProducts.collectionId);
+    const lastByCollection = new Map(
+      last.map((row) => [row.collectionId, row.value]),
+    );
+    await tx.insert(merchCollectionProducts).values(
+      addedIds.map((collectionId) => ({
+        collectionId,
+        productId,
+        sortOrder: (lastByCollection.get(collectionId) ?? -1) + 1,
+      })),
+    );
   }
 }
 
@@ -76,6 +119,7 @@ const collectionColumns = {
 
 export async function fetchMerchCollections(): Promise<MerchCollection[]> {
   // Publication and ordering belong to the collection, independently of festivals.
+  // `productIds` comes back in page order: see `collectionProductOrder`.
   const bundlesPromise = fetchPublicBundles();
   const rows = await db
     .select({ ...collectionColumns, productId: products.id })
@@ -92,7 +136,11 @@ export async function fetchMerchCollections(): Promise<MerchCollection[]> {
         eq(products.storeCategory, "merch"),
       ),
     )
-    .orderBy(asc(merchCollections.sortOrder), desc(merchCollections.id));
+    .orderBy(
+      asc(merchCollections.sortOrder),
+      desc(merchCollections.id),
+      ...collectionProductOrder,
+    );
   const bundles = await bundlesPromise;
   // Bundles make a collection nonempty even without visible products.
   const bundleCollectionIds = [

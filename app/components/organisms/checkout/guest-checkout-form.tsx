@@ -16,6 +16,7 @@ import NewsOptInField from "@/app/components/form/fields/news-opt-in";
 import PhoneInput from "@/app/components/form/fields/phone";
 import TextInput from "@/app/components/form/fields/text";
 import { guestCheckoutContactSchema } from "@/app/components/form/input-validators";
+import { useCheckoutTotal } from "@/app/components/organisms/checkout/checkout-total-context";
 import { Button } from "@/app/components/ui/button";
 import { Card, CardContent } from "@/app/components/ui/card";
 import { Form } from "@/app/components/ui/form";
@@ -38,14 +39,18 @@ type GuestCheckoutFormProps = {
   guestBundles?: GuestCartBundle[];
   /** A cart problem that must be fixed before confirming. */
   blockingMessage?: string | null;
+  /** The server refused the order; the cart on screen may be out of date. */
+  onRefused?: () => void;
 };
 
 export function GuestCheckoutForm({
   guestItems,
   guestBundles = [],
   blockingMessage = null,
+  onRefused,
 }: GuestCheckoutFormProps) {
   const router = useRouter();
+  const expectedTotal = useCheckoutTotal();
   const isSubmittingRef = useRef(false);
   const [loading, setLoading] = useState(false);
 
@@ -78,6 +83,7 @@ export function GuestCheckoutForm({
           selections: bundle.selections,
         })),
         { newsOptIn: values.newsOptIn },
+        expectedTotal,
       );
 
       if (result.success && result.orderId && result.guestOrderToken) {
@@ -89,6 +95,7 @@ export function GuestCheckoutForm({
         router.push(`/orders/${result.orderId}/payment`);
       } else {
         toast.error(result.message);
+        onRefused?.();
         setLoading(false);
         isSubmittingRef.current = false;
       }

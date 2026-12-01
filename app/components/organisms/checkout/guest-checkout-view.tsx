@@ -23,19 +23,27 @@ import {
   toGuestBundleInputs,
   toGuestItemInputs,
 } from "@/app/lib/cart/utils";
-import { getProductPriceAtPurchase } from "@/app/lib/orders/utils";
 import { getVariantLabel } from "@/app/lib/products/variants";
 
 export default function GuestCheckoutView() {
-  const { guestItems, guestBundles, guestCartHydrated, reconcileGuestBundles } =
-    useCartContext();
+  const {
+    guestItems,
+    guestBundles,
+    guestCartHydrated,
+    reconcileGuestBundles,
+    refreshGuestItemPricing,
+  } = useCartContext();
   const [resolution, setResolution] = useState<GuestCartResolution | null>(
     null,
   );
+  // Bumped when the server refuses the order, to resolve the cart again.
+  const [refusals, setRefusals] = useState(0);
 
-  // Show current bundle prices and contents, and check every line's stock
+  // Show current prices and bundle contents, and check every line's stock
   // (bundles and individual lines share it) before the guest confirms; the
-  // stored snapshot is only a placeholder until the server answers.
+  // stored snapshot is only a placeholder until the server answers. A line
+  // whose saved price is out of date is corrected here, otherwise the total
+  // on screen could never match the one the order is checked against.
   useEffect(() => {
     if (!guestCartHydrated) return;
     if (guestItems.length === 0 && guestBundles.length === 0) return;
@@ -53,6 +61,7 @@ export default function GuestCheckoutView() {
       .then((result) => {
         if (cancelled) return;
         setResolution(result);
+        refreshGuestItemPricing(result.items);
         const { removed, droppedUnits } = reconcileGuestBundles(result);
         if (removed > 0) toast.info(removedBundlesNotice(removed));
         if (droppedUnits > 0) toast.info(MERGED_BUNDLE_LINES_NOTICE);
@@ -63,7 +72,14 @@ export default function GuestCheckoutView() {
     return () => {
       cancelled = true;
     };
-  }, [guestCartHydrated, guestBundles, guestItems, reconcileGuestBundles]);
+  }, [
+    guestCartHydrated,
+    guestBundles,
+    guestItems,
+    reconcileGuestBundles,
+    refreshGuestItemPricing,
+    refusals,
+  ]);
 
   if (!guestCartHydrated) {
     return null;
@@ -136,32 +152,17 @@ export default function GuestCheckoutView() {
   const blockingMessage =
     bundleItems.find((bundle) => bundle.issue)?.issue ?? itemIssue ?? null;
 
-  const total =
-    guestItems.reduce(
-      (sum, i) =>
-        sum + getProductPriceAtPurchase(i.product, i.variant) * i.quantity,
-      0,
-    ) +
-    bundleItems.reduce(
-      (sum, bundle) =>
-        // A bundle that cannot be bought shows no price, so it adds none.
-        bundle.unitPriceCents === null
-          ? sum
-          : sum + (bundle.unitPriceCents * bundle.quantity) / 100,
-      0,
-    );
-
   return (
     <CheckoutPageLayout
       orderSummaryItems={orderLines}
       bundleItems={bundleItems}
-      total={total}
       presaleItems={presaleLines}
     >
       <GuestCheckoutForm
         guestItems={guestItems}
         guestBundles={guestBundles}
         blockingMessage={blockingMessage}
+        onRefused={() => setRefusals((count) => count + 1)}
       />
     </CheckoutPageLayout>
   );

@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { CircleCheckIcon, Loader2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { useCartContext } from "@/app/components/providers/cart-provider";
+import { useCheckoutTotal } from "@/app/components/organisms/checkout/checkout-total-context";
 import { Button } from "@/app/components/ui/button";
 import { checkoutCart } from "@/app/lib/cart/actions";
 import { toastActionError } from "@/app/lib/errors/action-error";
@@ -28,6 +29,7 @@ export default function CheckoutConfirmButton({
   const isSubmittingRef = useRef(false);
   const router = useRouter();
   const { setItemCount } = useCartContext();
+  const expectedTotal = useCheckoutTotal();
 
   async function handleConfirm() {
     if (isSubmittingRef.current) return;
@@ -41,9 +43,10 @@ export default function CheckoutConfirmButton({
     isSubmittingRef.current = true;
     setLoading(true);
     try {
-      const result = await checkoutCart(
-        hasRentalItems ? { rentalFestivalId, rentalReservationId } : undefined,
-      );
+      const result = await checkoutCart({
+        ...(hasRentalItems ? { rentalFestivalId, rentalReservationId } : {}),
+        expectedTotal,
+      });
       if (result.success && result.orderId && result.profileId) {
         captureClientEvent(POSTHOG_EVENTS.ORDER_PLACED, {
           order_id: result.orderId,
@@ -54,6 +57,8 @@ export default function CheckoutConfirmButton({
         isSubmittingRef.current = false;
       } else {
         toast.error(result.message);
+        // The cart on this page was priced on the server; price it again.
+        if (result.priceChanged) router.refresh();
         setLoading(false);
         isSubmittingRef.current = false;
       }
