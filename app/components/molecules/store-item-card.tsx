@@ -303,14 +303,16 @@ export default function StoreItemCard({
                 )}
               </div>
             ) : (
-              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+              // Reversed on a phone, and wherever the row wraps, so the
+              // struck price and its stamp sit above the price charged.
+              <div className="flex flex-col-reverse items-start gap-1 sm:flex-row sm:flex-wrap-reverse sm:items-center sm:gap-x-1.5">
                 <span className="font-semibold text-base">
                   {showFromPrefix ? "Desde " : ""}Bs
                   {formatCardPrice(lowestDisplayPrice)}
                 </span>
                 {purchaseOriginalPrice && outOfStockRentalPrice == null && (
-                  // One group, so on a narrow card the struck price and its
-                  // stamp drop to the next line together.
+                  // One group, so the struck price and its stamp move
+                  // together.
                   <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                     <span className="text-xs text-muted-foreground line-through">
                       Bs{formatCardPrice(purchaseOriginalPrice)}
