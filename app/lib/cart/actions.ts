@@ -13,6 +13,7 @@ import {
   BaseCart,
   CartWithItems,
   type GuestCartBundle,
+  type GuestItemPricing,
 } from "@/app/lib/cart/definitions";
 import {
   bundleLineCapNotice,
@@ -114,6 +115,8 @@ export type GuestStockValidationResult = {
   isUnavailable: boolean;
   isOutOfStock: boolean;
   quantityExceedsStock: boolean;
+  /** Current prices for the line; null when it no longer resolves. */
+  pricing: GuestItemPricing | null;
 };
 
 /** A guest cart as the server sees it: current prices, limits and flags. */
@@ -496,6 +499,16 @@ async function checkGuestItemStock(
         isUnavailable,
         isOutOfStock: !isUnavailable && stock === 0,
         quantityExceedsStock: stock > 0 && item.quantity > stock,
+        pricing: resolved
+          ? {
+              price: resolved.product.price,
+              discount: resolved.product.discount,
+              discountUnit: resolved.product.discountUnit,
+              discountStartsAt: resolved.product.discountStartsAt,
+              discountEndsAt: resolved.product.discountEndsAt,
+              variantPrice: resolved.variant?.price ?? null,
+            }
+          : null,
       };
     }),
   );

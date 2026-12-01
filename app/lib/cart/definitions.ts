@@ -34,6 +34,21 @@ export type GuestCartItem = {
 };
 
 /**
+ * What the server currently charges for a guest line. A guest cart prices
+ * from the product copy saved in the browser, so this is what brings that
+ * copy up to date after an admin edits a price or a discount.
+ */
+export type GuestItemPricing = {
+  price: number;
+  discount: number | null;
+  discountUnit: BaseProductWithImages["discountUnit"];
+  discountStartsAt: Date | null;
+  discountEndsAt: Date | null;
+  /** The variant's own price; null without a variant or when it has none. */
+  variantPrice: number | null;
+};
+
+/**
  * A bundle in a guest cart. Only `bundleId`, `bundleVersion`, `quantity` and
  * `selections` are sent to the server; the rest is a display snapshot that is
  * refreshed from the server whenever the cart is opened.

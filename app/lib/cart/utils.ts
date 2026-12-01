@@ -113,6 +113,66 @@ export function toGuestItemInputs(
 }
 
 /** Told when equal bundle lines merge past the per-line limit. */
+function toTimestamp(bound: Date | string | null | undefined): number | null {
+  if (bound == null) return null;
+  const time = bound instanceof Date ? bound.getTime() : Date.parse(bound);
+  return Number.isNaN(time) ? null : time;
+}
+
+/**
+ * Brings guest lines' saved prices, discounts and discount windows up to
+ * what the server charges now. Returns the same array when nothing differs,
+ * so applying a resolution that changes nothing does not re-render or
+ * re-request.
+ */
+export function applyGuestItemPricing(
+  items: GuestCartItem[],
+  checks: readonly Pick<
+    GuestCartResolution["items"][number],
+    "lineKey" | "pricing"
+  >[],
+): GuestCartItem[] {
+  const pricingByKey = new Map(
+    checks.map((check) => [check.lineKey, check.pricing]),
+  );
+  let changed = false;
+  const next = items.map((item) => {
+    const pricing = pricingByKey.get(item.lineKey);
+    if (!pricing) return item;
+    const { product, variant } = item;
+    const productStale =
+      product.price !== pricing.price ||
+      (product.discount ?? null) !== (pricing.discount ?? null) ||
+      product.discountUnit !== pricing.discountUnit ||
+      toTimestamp(product.discountStartsAt) !==
+        toTimestamp(pricing.discountStartsAt) ||
+      toTimestamp(product.discountEndsAt) !==
+        toTimestamp(pricing.discountEndsAt);
+    const variantStale =
+      variant != null && (variant.price ?? null) !== pricing.variantPrice;
+    if (!productStale && !variantStale) return item;
+    changed = true;
+    return {
+      ...item,
+      product: productStale
+        ? {
+            ...product,
+            price: pricing.price,
+            discount: pricing.discount,
+            discountUnit: pricing.discountUnit,
+            discountStartsAt: pricing.discountStartsAt,
+            discountEndsAt: pricing.discountEndsAt,
+          }
+        : product,
+      variant:
+        variantStale && variant
+          ? { ...variant, price: pricing.variantPrice }
+          : variant,
+    } as GuestCartItem;
+  });
+  return changed ? next : items;
+}
+
 export const MERGED_BUNDLE_LINES_NOTICE = `Juntamos las líneas iguales de este combo. Podés llevar hasta ${MAX_CART_BUNDLE_QUANTITY} unidades.`;
 
 /**

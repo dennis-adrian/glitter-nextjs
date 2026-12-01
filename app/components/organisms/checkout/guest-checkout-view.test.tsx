@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import type {
@@ -10,6 +10,8 @@ import type { CartBundleLine } from "@/app/lib/merch/bundle-definitions";
 const mocks = vi.hoisted(() => ({
   cart: {} as Record<string, unknown>,
   actions: { resolveGuestCart: vi.fn(), validateGuestCartStock: vi.fn() },
+  refreshGuestItemPricing: vi.fn(),
+  refuse: () => {},
 }));
 vi.mock("@/app/components/providers/cart-provider", () => ({
   useCartContext: () => mocks.cart,
@@ -40,9 +42,14 @@ vi.mock("@/app/components/organisms/checkout/checkout-page-layout", () => ({
 vi.mock("@/app/components/organisms/checkout/guest-checkout-form", () => ({
   GuestCheckoutForm: ({
     blockingMessage,
+    onRefused,
   }: {
     blockingMessage: string | null;
-  }) => <p data-testid="blocking">{blockingMessage ?? ""}</p>,
+    onRefused: () => void;
+  }) => {
+    mocks.refuse = onRefused;
+    return <p data-testid="blocking">{blockingMessage ?? ""}</p>;
+  },
 }));
 
 import {
@@ -83,6 +90,7 @@ it("checks individual lines before a guest confirms, even without bundles", asyn
     guestItems: [item],
     guestBundles: [],
     guestCartHydrated: true,
+    refreshGuestItemPricing: mocks.refreshGuestItemPricing,
     reconcileGuestBundles: vi
       .fn()
       .mockReturnValue({ removed: 0, droppedUnits: 0 }),
@@ -111,6 +119,7 @@ it("says a single unit is left in the singular", async () => {
     guestItems: [item],
     guestBundles: [],
     guestCartHydrated: true,
+    refreshGuestItemPricing: mocks.refreshGuestItemPricing,
     reconcileGuestBundles: vi
       .fn()
       .mockReturnValue({ removed: 0, droppedUnits: 0 }),
@@ -175,6 +184,7 @@ it("shows current names and prices for bundles whose choices no longer resolve",
     guestItems: [],
     guestBundles: [invalid, unavailable],
     guestCartHydrated: true,
+    refreshGuestItemPricing: mocks.refreshGuestItemPricing,
     reconcileGuestBundles: vi
       .fn()
       .mockReturnValue({ removed: 0, droppedUnits: 0 }),
@@ -214,6 +224,7 @@ it("blocks a guest from confirming a line whose product was hidden", async () =>
     guestItems: [item],
     guestBundles: [],
     guestCartHydrated: true,
+    refreshGuestItemPricing: mocks.refreshGuestItemPricing,
     reconcileGuestBundles: vi
       .fn()
       .mockReturnValue({ removed: 0, droppedUnits: 0 }),
@@ -235,4 +246,46 @@ it("blocks a guest from confirming a line whose product was hidden", async () =>
       "Tote ya no está disponible.",
     ),
   );
+});
+
+it("hands the server's prices to the cart, and again after a refused order", async () => {
+  mocks.cart = {
+    guestItems: [item],
+    guestBundles: [],
+    guestCartHydrated: true,
+    refreshGuestItemPricing: mocks.refreshGuestItemPricing,
+    reconcileGuestBundles: vi
+      .fn()
+      .mockReturnValue({ removed: 0, droppedUnits: 0 }),
+  };
+  const checks = [
+    {
+      lineKey: item.lineKey,
+      productId: 7,
+      productVariantId: null,
+      stock: 5,
+      isUnavailable: false,
+      isOutOfStock: false,
+      quantityExceedsStock: false,
+      pricing: {
+        price: 100,
+        discount: null,
+        discountUnit: "percentage",
+        discountStartsAt: null,
+        discountEndsAt: null,
+        variantPrice: null,
+      },
+    },
+  ];
+  mocks.actions.validateGuestCartStock.mockResolvedValue(checks);
+  render(<GuestCheckoutView />);
+  await waitFor(() =>
+    expect(mocks.refreshGuestItemPricing).toHaveBeenCalledWith(checks),
+  );
+
+  act(() => mocks.refuse());
+  await waitFor(() =>
+    expect(mocks.actions.validateGuestCartStock).toHaveBeenCalledTimes(2),
+  );
+  expect(mocks.refreshGuestItemPricing).toHaveBeenCalledTimes(2);
 });

@@ -39,12 +39,15 @@ type GuestCheckoutFormProps = {
   guestBundles?: GuestCartBundle[];
   /** A cart problem that must be fixed before confirming. */
   blockingMessage?: string | null;
+  /** The server refused the order; the cart on screen may be out of date. */
+  onRefused?: () => void;
 };
 
 export function GuestCheckoutForm({
   guestItems,
   guestBundles = [],
   blockingMessage = null,
+  onRefused,
 }: GuestCheckoutFormProps) {
   const router = useRouter();
   const expectedTotal = useCheckoutTotal();
@@ -92,6 +95,7 @@ export function GuestCheckoutForm({
         router.push(`/orders/${result.orderId}/payment`);
       } else {
         toast.error(result.message);
+        onRefused?.();
         setLoading(false);
         isSubmittingRef.current = false;
       }
