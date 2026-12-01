@@ -33,7 +33,7 @@ import {
   type SheetSaveResult,
 } from "@/app/lib/products/bulk-edit";
 import {
-  appendMovedProducts,
+  resetMovedProductPositions,
   snapshotPlacements,
 } from "@/app/lib/products/category-position";
 import { getVariantLabel } from "@/app/lib/products/variants";
@@ -306,8 +306,8 @@ export async function bulkSetProductCategory(
         .set({ productCategoryId, updatedAt: new Date() })
         .where(inArray(products.id, ids))
         .returning({ id: products.id });
-      // The ones that actually changed category go last in the new one.
-      await appendMovedProducts(tx, placements);
+      // The ones that actually changed category start over at position 0.
+      await resetMovedProductPositions(tx, placements);
       return {
         changed: updated.length,
         message:
@@ -634,8 +634,8 @@ async function applySheetPatch(tx: Tx, patch: SheetPatch) {
     }
   }
 
-  // Products whose category changed go last in their new category.
-  await appendMovedProducts(tx, placements);
+  // Products whose category changed start over at position 0.
+  await resetMovedProductPositions(tx, placements);
 
   let variantsWritten = 0;
   for (const entry of patch.variants) {

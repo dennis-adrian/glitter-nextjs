@@ -24,7 +24,10 @@ vi.mock("@/db", () => ({
   },
 }));
 
-import { appendMovedProducts, snapshotPlacements } from "./category-position";
+import {
+  resetMovedProductPositions,
+  snapshotPlacements,
+} from "./category-position";
 
 // Only ever the disposable database `test:integration` names. `@/db` is
 // mocked above, before anything imports it.
@@ -48,7 +51,7 @@ if (connectionString && !isSafeTestDatabase(connectionString)) {
 const PREFIX = `catpos-${process.pid}-`;
 const { productCategories, products } = schema;
 
-describe.skipIf(!connectionString)("appendMovedProducts", () => {
+describe.skipIf(!connectionString)("resetMovedProductPositions", () => {
   const pool = connectionString ? new Pool({ connectionString }) : null;
   let categoryA: number;
   let categoryB: number;
@@ -81,7 +84,7 @@ describe.skipIf(!connectionString)("appendMovedProducts", () => {
     return product.id;
   }
 
-  /** Moves products the way every caller does: snapshot, write, append. */
+  /** Moves products the way every caller does: snapshot, write, reset. */
   async function move(
     ids: number[],
     change: Partial<typeof products.$inferInsert>,
@@ -89,7 +92,7 @@ describe.skipIf(!connectionString)("appendMovedProducts", () => {
     await state.db.transaction(async (tx) => {
       const before = await snapshotPlacements(tx, ids);
       await tx.update(products).set(change).where(inArray(products.id, ids));
-      await appendMovedProducts(tx, before);
+      await resetMovedProductPositions(tx, before);
     });
   }
 
@@ -121,50 +124,45 @@ describe.skipIf(!connectionString)("appendMovedProducts", () => {
     await pool?.end();
   });
 
-  it("puts products that changed category after the ones already there, in their own order", async () => {
-    const a2 = await add("a2", categoryA, 1);
-    const a1 = await add("a1", categoryA, 0);
+  it("gives products that changed category position 0, like a new product", async () => {
+    const a1 = await add("a1", categoryA, 3);
+    const a2 = await add("a2", categoryA, 5);
     const b = [
       await add("b1", categoryB, 0),
       await add("b2", categoryB, 1),
       await add("b3", categoryB, 2),
     ];
 
-    await move([a2, a1], { productCategoryId: categoryB });
+    await move([a1, a2], { productCategoryId: categoryB });
 
-    // The order saved for B is untouched, and the arrivals follow it.
+    // The order saved for B is untouched.
     expect(await positions(b)).toEqual([0, 1, 2]);
-    expect(await positions([a1, a2])).toEqual([3, 4]);
+    expect(await positions([a1, a2])).toEqual([0, 0]);
   });
 
   it("leaves a product alone when its category was set to the one it has", async () => {
-    const stays = await add("stays", categoryB, 0);
-    const other = await add("other", categoryB, 1);
-    const arrives = await add("arrives", categoryA, 0);
+    const stays = await add("stays", categoryB, 4);
+    const arrives = await add("arrives", categoryA, 6);
 
     await move([stays, arrives], { productCategoryId: categoryB });
 
-    expect(await positions([stays, other, arrives])).toEqual([0, 1, 2]);
-  });
-
-  it("starts an empty category at the first position", async () => {
-    const first = await add("first", categoryA, 7);
-    const second = await add("second", categoryA, 9);
-
-    await move([first, second], { productCategoryId: categoryB });
-
-    expect(await positions([first, second])).toEqual([0, 1]);
+    expect(await positions([stays, arrives])).toEqual([4, 0]);
   });
 
   it("treats losing a category as a move to the uncategorized list", async () => {
     const loose = await add("loose", null, 4);
-    const product = await add("product", categoryA, 0);
+    const product = await add("product", categoryA, 7);
 
     await move([product], { productCategoryId: null });
 
-    // After every uncategorized product of the store, this file's included.
-    const [kept, moved] = await positions([loose, product]);
-    expect(kept).toBe(4);
-    expect(moved).toBeGreaterThan(4);
+    expect(await positions([loose, product])).toEqual([4, 0]);
+  });
+
+  it("does nothing for a write that changed no category", async () => {
+    const product = await add("product", categoryA, 7);
+
+    await move([product], { price: 25 });
+
+    expect(await positions([product])).toEqual([7]);
   });
 });

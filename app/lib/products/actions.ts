@@ -4,7 +4,7 @@ import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
 import {
-  appendMovedProducts,
+  resetMovedProductPositions,
   snapshotPlacements,
 } from "@/app/lib/products/category-position";
 import { ensureUniqueSlug, slugifyName } from "@/app/lib/products/slug";
@@ -844,8 +844,8 @@ export async function updateProduct(id: number, data: NewProductData) {
 
       const placement = await snapshotPlacements(tx, [id]);
       await tx.update(products).set(updateData).where(eq(products.id, id));
-      // A product that changed category or section goes last in its new list.
-      await appendMovedProducts(tx, placement);
+      // A product that changed category or section starts over at position 0.
+      await resetMovedProductPositions(tx, placement);
       await syncMerchCollections(
         tx,
         id,

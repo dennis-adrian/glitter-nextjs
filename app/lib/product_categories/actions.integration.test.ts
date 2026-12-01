@@ -255,7 +255,7 @@ describe.skipIf(!connectionString)("product categories", () => {
     ).toBeNull();
   });
 
-  it("puts a deleted category's products after the uncategorized ones, in the order they had", async () => {
+  it("starts a deleted category's products over at position 0, leaving the uncategorized ones alone", async () => {
     // In Insumos: the ordering suite reorders every uncategorized Tiendita
     // product and must not find these among them.
     const category = await create("temporal", "supplies");
@@ -277,12 +277,11 @@ describe.skipIf(!connectionString)("product categories", () => {
         .returning({ id: products.id });
       return product.id;
     };
-    // Positions inside the category, which would land in the middle of the
-    // uncategorized list if they were kept.
-    const second = await position("segundo", 1, category);
-    const first = await position("primero", 0, category);
-    const looseA = await position("suelto-a", 0, null);
-    const looseB = await position("suelto-b", 1, null);
+    // Positions inside the category, which mean nothing outside it.
+    const second = await position("segundo", 5, category);
+    const first = await position("primero", 3, category);
+    const looseA = await position("suelto-a", 2, null);
+    const looseB = await position("suelto-b", 4, null);
 
     const result = await deleteProductCategory(category);
     expect(result.success, result.message).toBe(true);
@@ -293,10 +292,9 @@ describe.skipIf(!connectionString)("product categories", () => {
       .where(inArray(products.id, [first, second, looseA, looseB]));
     const at = (id: number) => rows.find((row) => row.id === id)!.sortOrder;
     // The order already saved for uncategorized products is untouched.
-    expect([at(looseA), at(looseB)]).toEqual([0, 1]);
-    // The moved ones follow all of them, keeping their own order.
-    expect(at(first)).toBeGreaterThan(at(looseB));
-    expect(at(second)).toBe(at(first) + 1);
+    expect([at(looseA), at(looseB)]).toEqual([2, 4]);
+    // The moved ones start over, like a newly created product.
+    expect([at(first), at(second)]).toEqual([0, 0]);
   });
 
   it("leaves a deleted category's products in the store, uncategorized", async () => {

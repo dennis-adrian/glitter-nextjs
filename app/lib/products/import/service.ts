@@ -1,7 +1,7 @@
 import "server-only";
 
 import {
-  appendMovedProducts,
+  resetMovedProductPositions,
   snapshotPlacements,
 } from "@/app/lib/products/category-position";
 import { and, count, eq, inArray, isNull } from "drizzle-orm";
@@ -248,8 +248,8 @@ export async function runProductImport(input: {
           .set({ ...plan.patch, updatedAt: now })
           .where(eq(products.id, plan.productId));
       }
-      // Updated products that changed category go last in the new one.
-      await appendMovedProducts(tx, placements);
+      // Updated products that changed category start over at position 0.
+      await resetMovedProductPositions(tx, placements);
 
       const imported: ImportedProduct[] = planned.map((entry) => {
         const plan = entry.plan!;

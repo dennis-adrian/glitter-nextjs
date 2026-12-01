@@ -1,20 +1,14 @@
 import "server-only";
 
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  inArray,
-  isNull,
-  max,
-  notInArray,
-} from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 
 import { db } from "@/db";
 import { products } from "@/db/schema";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** `products.sort_order`'s default: where a product starts in any list. */
+export const NEW_PRODUCT_POSITION = 0;
 
 /**
  * Where a product sits on the storefront: its store section and its category
@@ -32,7 +26,7 @@ const listKey = (placement: Omit<Placement, "id">) =>
 
 /**
  * Call before a write that may change products' category or section, and
- * hand the result to `appendMovedProducts` after it, in the same transaction.
+ * hand the result to `resetMovedProductPositions` after it, in the same transaction.
  */
 export async function snapshotPlacements(
   tx: Tx,
@@ -50,21 +44,22 @@ export async function snapshotPlacements(
 }
 
 /**
- * Puts every product that changed list since `before` at the end of the list
- * it is in now. Without this a moved product keeps the position number it
- * had where it came from and lands in the middle of an order someone saved.
+ * Gives every product that changed list since `before` position 0 in the
+ * list it is in now, the position a newly created product gets. Without this
+ * a moved product keeps the number it had where it came from, which says
+ * nothing about where it belongs here.
  *
- * Products that moved together keep their order relative to each other;
- * products that did not move are left exactly where they were.
+ * At 0 it shows with the list's other unplaced products (featured first,
+ * then newest) until someone places it in Vitrina. Products that did not
+ * change list are left exactly where they were.
  */
-export async function appendMovedProducts(
+export async function resetMovedProductPositions(
   tx: Tx,
   before: Placement[],
 ): Promise<void> {
   if (before.length === 0) return;
   const cameFrom = new Map(before.map((row) => [row.id, listKey(row)]));
 
-  // In the order the storefront showed them.
   const now = await tx
     .select({
       id: products.id,
@@ -72,44 +67,14 @@ export async function appendMovedProducts(
       productCategoryId: products.productCategoryId,
     })
     .from(products)
-    .where(inArray(products.id, [...cameFrom.keys()]))
-    .orderBy(
-      asc(products.sortOrder),
-      desc(products.isFeatured),
-      desc(products.createdAt),
-      desc(products.id),
-    );
-  const moved = now.filter((row) => cameFrom.get(row.id) !== listKey(row));
-  if (moved.length === 0) return;
+    .where(inArray(products.id, [...cameFrom.keys()]));
+  const movedIds = now
+    .filter((row) => cameFrom.get(row.id) !== listKey(row))
+    .map((row) => row.id);
+  if (movedIds.length === 0) return;
 
-  const movedIds = moved.map((row) => row.id);
-  const arrivals = new Map<string, Placement[]>();
-  for (const row of moved) {
-    const key = listKey(row);
-    arrivals.set(key, [...(arrivals.get(key) ?? []), row]);
-  }
-
-  for (const group of arrivals.values()) {
-    const { storeCategory, productCategoryId } = group[0];
-    const [last] = await tx
-      .select({ value: max(products.sortOrder) })
-      .from(products)
-      .where(
-        and(
-          eq(products.storeCategory, storeCategory),
-          productCategoryId === null
-            ? isNull(products.productCategoryId)
-            : eq(products.productCategoryId, productCategoryId),
-          // The arrivals' own old numbers say nothing about this list.
-          notInArray(products.id, movedIds),
-        ),
-      );
-    const first = (last?.value ?? -1) + 1;
-    for (const [offset, row] of group.entries()) {
-      await tx
-        .update(products)
-        .set({ sortOrder: first + offset })
-        .where(eq(products.id, row.id));
-    }
-  }
+  await tx
+    .update(products)
+    .set({ sortOrder: NEW_PRODUCT_POSITION })
+    .where(inArray(products.id, movedIds));
 }
