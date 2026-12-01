@@ -51,7 +51,7 @@ function TabChooser({
       </SheetTrigger>
       <SheetContent
         side="bottom"
-        className="rounded-t-3xl border-brand-border bg-brand-elevated px-4 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] pt-5"
+        className="max-h-[85dvh] overflow-y-auto rounded-t-3xl border-brand-border bg-brand-elevated px-4 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] pt-5"
       >
         <SheetHeader className="text-left">
           <SheetTitle className="font-display text-lg text-brand-ink">

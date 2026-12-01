@@ -3,7 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowUpRight, Search, ShoppingBag, X } from "lucide-react";
+import { useEffect } from "react";
+import { ArrowUpRight, ShoppingBag, X } from "lucide-react";
 import BundleCard from "./bundle-card";
 import CollectionBanner from "./collection-banner";
 import FeaturedCollectionCarousel from "./featured-collection-carousel";
@@ -11,26 +12,17 @@ import StoreItemCard from "@/app/components/molecules/store-item-card";
 import PageBreadcrumbs from "@/app/components/navbar/page-breadcrumbs";
 import { Button } from "@/app/components/ui/button";
 import { Checkbox } from "@/app/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/app/components/ui/select";
+import CatalogSortSelect from "@/app/components/store/storefront/catalog-sort-select";
 import type { BaseProductWithImages } from "@/app/lib/products/definitions";
 import type { MerchCollection } from "@/app/lib/merch/definitions";
 import type { PublicBundle } from "@/app/lib/merch/bundle-definitions";
 import type { RentalEligibilityContext } from "@/app/lib/rentals/types";
-import { filterMerchCatalog } from "@/app/lib/merch/catalog";
+import {
+  STOREFRONT_SORT_LABELS,
+  filterMerchCatalog,
+  storefrontSortKey,
+} from "@/app/lib/merch/catalog";
 import { merchCollectionPath } from "@/app/lib/merch/paths";
-
-const SORT_LABELS: Record<string, string> = {
-  featured: "Destacados",
-  newest: "Más recientes",
-  "price-asc": "Menor precio",
-  "price-desc": "Mayor precio",
-};
 
 export type MerchStorefrontProps = {
   products: BaseProductWithImages[];
@@ -57,7 +49,14 @@ export default function MerchStorefront({
     ? merchCollectionPath(pageCollection.slug)
     : "/merch";
   const query = params.get("q") ?? "";
-  const sort = params.get("sort") ?? "featured";
+  // The search sits in the store header, far above the results: a search
+  // (it lands on #catalogo) brings them into view, here or from another page.
+  useEffect(() => {
+    if (query && window.location.hash === "#catalogo") {
+      document.getElementById("catalogo")?.scrollIntoView();
+    }
+  }, [query]);
+  const sort = storefrontSortKey(params.get("sort"));
   const available = params.get("available") === "1";
   const selectedCollection =
     pageCollection ??
@@ -77,6 +76,7 @@ export default function MerchStorefront({
     query,
     sort,
     available,
+    pageCollection,
   });
   const showHero =
     !pageCollection && (products.length > 0 || bundles.length > 0);
@@ -231,39 +231,7 @@ export default function MerchStorefront({
               {selectedCollection.description}
             </p>
           )}
-          <div className="flex flex-col gap-4 border-y py-4 lg:flex-row lg:items-center lg:justify-between">
-            <form
-              className="flex w-full items-center gap-2 rounded-full border bg-background pl-4 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/30 lg:max-w-sm"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const data = new FormData(event.currentTarget);
-                router.push(
-                  catalogUrl({ q: String(data.get("q") ?? "").trim() }),
-                  { scroll: false },
-                );
-              }}
-              role="search"
-            >
-              <Search
-                className="size-4 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <input
-                key={query}
-                defaultValue={query}
-                name="q"
-                type="search"
-                aria-label="Buscar merch"
-                placeholder="Buscá tu merch favorita"
-                className="min-w-0 flex-1 bg-transparent py-3 text-sm outline-none"
-              />
-              <button
-                type="submit"
-                className="min-h-11 rounded-full px-4 text-sm font-medium hover:bg-muted"
-              >
-                Buscar
-              </button>
-            </form>
+          <div className="border-y py-4">
             <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
               <label
                 htmlFor="merch-available"
@@ -281,31 +249,12 @@ export default function MerchStorefront({
                 />
                 Solo disponibles
               </label>
-              <div className="flex items-center gap-2 text-sm">
-                <span className="text-muted-foreground">Ordenar:</span>
-                <Select
-                  value={sort}
-                  onValueChange={(value) =>
-                    router.push(catalogUrl({ sort: value }), {
-                      scroll: false,
-                    })
-                  }
-                >
-                  <SelectTrigger
-                    aria-label="Ordenar productos"
-                    className="w-40"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Object.entries(SORT_LABELS).map(([value, label]) => (
-                      <SelectItem key={value} value={value}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              <CatalogSortSelect
+                value={sort}
+                onChange={(value) =>
+                  router.push(catalogUrl({ sort: value }), { scroll: false })
+                }
+              />
             </div>
           </div>
           {((!pageCollection && collectionId) ||
@@ -318,7 +267,7 @@ export default function MerchStorefront({
                   !pageCollection && selectedCollection?.name,
                   query && `“${query}”`,
                   available && "Disponibles",
-                  sort !== "featured" && SORT_LABELS[sort],
+                  sort !== "featured" && STOREFRONT_SORT_LABELS[sort],
                 ]
                   .filter(Boolean)
                   .join(" · ")}

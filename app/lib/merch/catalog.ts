@@ -15,11 +15,27 @@ export function merchPrice(product: BaseProductWithImages) {
     : getProductPriceAtPurchase(product);
 }
 
-const normalize = (value: string) =>
+/** Lowercase and accent-free, so "plancha" finds "Plánchas". */
+export const normalizeSearchText = (value: string) =>
   value
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLocaleLowerCase("es");
+
+/** The words of a search, normalized; empty for a blank one. */
+export function searchWords(query: string): string[] {
+  return normalizeSearchText(query).split(/\s+/).filter(Boolean);
+}
+
+/**
+ * Whether `name` answers a search: every word typed appears somewhere in it,
+ * in any order and as any part of a word. "pack al" finds "Pack de stickers
+ * · Pequeñas alegrías"; so does "alegrias pack".
+ */
+export function matchesSearch(name: string, words: string[]): boolean {
+  const text = normalizeSearchText(name);
+  return words.every((word) => text.includes(word));
+}
 
 export function filterMerchCatalog(
   products: BaseProductWithImages[],
@@ -29,6 +45,11 @@ export function filterMerchCatalog(
     query: string;
     sort: string;
     available: boolean;
+    /**
+     * The collection whose page this is. It is not in the URL there, so it
+     * cannot come from `collection`; its saved order still has to apply.
+     */
+    pageCollection?: MerchCollection;
   },
 ) {
   const collection = collections.find(
@@ -36,7 +57,7 @@ export function filterMerchCatalog(
       item.slug === filters.collection ||
       String(item.id) === filters.collection,
   );
-  const query = normalize(filters.query.trim());
+  const words = searchWords(filters.query);
   return products
     .filter(
       (product) =>
@@ -44,20 +65,62 @@ export function filterMerchCatalog(
         product.storeCategory === "merch" &&
         (!filters.collection ||
           !!collection?.productIds.includes(product.id)) &&
-        (!query || normalize(product.name).includes(query)) &&
+        matchesSearch(product.name, words) &&
         (!filters.available ||
           (product.isPurchasable && getProductEffectiveStock(product) > 0)),
     )
-    .sort((a, b) => {
-      if (filters.sort === "price-asc")
-        return merchPrice(a) - merchPrice(b) || a.id - b.id;
-      if (filters.sort === "price-desc")
-        return merchPrice(b) - merchPrice(a) || a.id - b.id;
-      if (filters.sort !== "newest" && a.isFeatured !== b.isFeatured)
+    .sort(
+      storefrontSort(
+        filters.sort,
+        (filters.pageCollection ?? collection)?.productIds,
+      ),
+    );
+}
+
+/**
+ * The storefront's orders. "Destacados", the default, follows the admin's
+ * manual order first; products nobody has placed all sit at 0, so they keep
+ * falling back to featured first, then newest.
+ *
+ * Inside a collection the default is the collection's own order instead:
+ * `collectionOrder` is its `productIds`, which arrive in the order an admin
+ * saved in Showcase (a product's position in its category says nothing about
+ * where it belongs in a collection).
+ */
+export function storefrontSort(sort: string, collectionOrder?: number[]) {
+  const position = collectionOrder
+    ? new Map(collectionOrder.map((id, index) => [id, index]))
+    : null;
+  return (a: BaseProductWithImages, b: BaseProductWithImages) => {
+    if (sort === "price-asc")
+      return merchPrice(a) - merchPrice(b) || a.id - b.id;
+    if (sort === "price-desc")
+      return merchPrice(b) - merchPrice(a) || a.id - b.id;
+    if (sort !== "newest" && position) {
+      const inCollection =
+        (position.get(a.id) ?? Infinity) - (position.get(b.id) ?? Infinity);
+      if (inCollection) return inCollection;
+    } else if (sort !== "newest") {
+      const manual = (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
+      if (manual) return manual;
+      if (a.isFeatured !== b.isFeatured)
         return Number(b.isFeatured) - Number(a.isFeatured);
-      return (
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() ||
-        b.id - a.id
-      );
-    });
+    }
+    return (
+      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() ||
+      b.id - a.id
+    );
+  };
+}
+
+export const STOREFRONT_SORT_LABELS: Record<string, string> = {
+  featured: "Destacados",
+  newest: "Más nuevos",
+  "price-asc": "Precio menor a mayor",
+  "price-desc": "Precio mayor a menor",
+};
+
+/** An unknown `sort` in a shared link reads as the default. */
+export function storefrontSortKey(value: string | null | undefined) {
+  return value && value in STOREFRONT_SORT_LABELS ? value : "featured";
 }

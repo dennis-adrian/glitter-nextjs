@@ -19,6 +19,10 @@ const product = (
   isFeatured: false,
   isVisible: true,
   storeCategory: "merch",
+  productCategoryId: null,
+  sortOrder: 0,
+  discountStartsAt: null,
+  discountEndsAt: null,
   availableDate: null,
   discount: 0,
   discountUnit: "percentage",
@@ -157,6 +161,19 @@ describe("merch catalog", () => {
       ids(filterMerchCatalog(items, [], { ...filters, sort: "newest" })),
     ).toEqual([2, 1]);
   });
+  it("puts the admin's manual order ahead of featured and newest", () => {
+    const items = [
+      product(1, { isFeatured: true, sortOrder: 2 }),
+      product(2, { sortOrder: 1 }),
+      product(3, { sortOrder: 1, createdAt: new Date("2026-03-01") }),
+      product(4, { sortOrder: 1, isFeatured: true }),
+    ];
+    expect(ids(filterMerchCatalog(items, [], filters))).toEqual([4, 3, 2, 1]);
+    // Only "Destacados" follows it: the other orders say what they sort by.
+    expect(
+      ids(filterMerchCatalog(items, [], { ...filters, sort: "newest" })),
+    ).toEqual([3, 4, 2, 1]);
+  });
   it("excludes rental-only merch from the purchase availability filter", () => {
     expect(
       filterMerchCatalog(
@@ -165,5 +182,53 @@ describe("merch catalog", () => {
         { ...filters, available: true },
       ),
     ).toEqual([]);
+  });
+
+  it("follows a collection's saved order by default, on its page and when filtered by it", () => {
+    // Category positions and featured say 1, 2, 3; the collection says 3, 1, 2.
+    const items = [
+      product(1, { sortOrder: 0, isFeatured: true }),
+      product(2, { sortOrder: 1 }),
+      product(3, { sortOrder: 2 }),
+    ];
+    const ordered = { ...collections[0], productIds: [3, 1, 2] };
+    const ids = (filters: Parameters<typeof filterMerchCatalog>[2]) =>
+      filterMerchCatalog(items, [ordered], filters).map((item) => item.id);
+    const base = {
+      collection: "",
+      query: "",
+      sort: "featured",
+      available: false,
+    };
+
+    expect(ids({ ...base, pageCollection: ordered })).toEqual([3, 1, 2]);
+    expect(ids({ ...base, collection: ordered.slug })).toEqual([3, 1, 2]);
+    // Outside a collection the category order still rules.
+    expect(ids(base)).toEqual([1, 2, 3]);
+    // An explicit sort wins over the saved order.
+    expect(
+      ids({ ...base, pageCollection: ordered, sort: "newest" }),
+    ).not.toEqual([3, 1, 2]);
+  });
+
+  it("searches by words in any order, like the header's search panel", () => {
+    const items = [
+      product(1, { name: "Pack de stickers · Pequeñas alegrías" }),
+      product(3, { name: "Pack de stickers Navidad" }),
+    ];
+    const ids = (query: string) =>
+      filterMerchCatalog(items, collections, {
+        collection: "",
+        query,
+        sort: "featured",
+        available: false,
+      })
+        .map((item) => item.id)
+        .sort();
+
+    expect(ids("pack al")).toEqual([1]);
+    expect(ids("alegrias pack")).toEqual([1]);
+    expect(ids("pack stick")).toEqual([1, 3]);
+    expect(ids("pack tote")).toEqual([]);
   });
 });

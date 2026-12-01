@@ -2269,6 +2269,13 @@
       "when": 1795874285663,
       "tag": "0324_festival_activity_visibility",
       "breakpoints": true
+    },
+    {
+      "idx": 325,
+      "version": "7",
+      "when": 1796072111512,
+      "tag": "0325_product_categories_ordering_discount_windows",
+      "breakpoints": true
     }
   ]
 }

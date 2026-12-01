@@ -3,6 +3,10 @@
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
+import {
+  resetMovedProductPositions,
+  snapshotPlacements,
+} from "@/app/lib/products/category-position";
 import { ensureUniqueSlug, slugifyName } from "@/app/lib/products/slug";
 import { syncMerchCollections } from "@/app/lib/merch/collections";
 import {
@@ -10,6 +14,13 @@ import {
   findBundleProductReferences,
   findBundleVariantReferences,
 } from "@/app/lib/merch/bundles";
+import {
+  DISCOUNT_WINDOW_INVALID_DATE,
+  DISCOUNT_WINDOW_ORDER_ERROR,
+  isDiscountWindowOrdered,
+  parseDiscountWindowBound,
+  type DiscountWindowInput,
+} from "@/app/lib/products/discount-window";
 import { isLowStockLevel } from "@/app/lib/products/low-stock";
 import { buildProductQuery } from "@/app/lib/products/queries";
 import { validateProductRentalSettings } from "@/app/lib/rentals/validation";
@@ -20,6 +31,7 @@ import {
   cartBundleSelections,
   cartItems,
   orderItems,
+  productCategories,
   productImages,
   productOptions,
   productOptionValues,
@@ -62,9 +74,14 @@ type NewProductData = {
   stock?: number | null;
   lowStockThreshold?: number | null;
   storeCategory?: StoreCategory;
+  /** The product's kind. Must belong to the product's own store section. */
+  productCategoryId?: number | null;
   status?: "available" | "presale" | "sale";
   discount?: number | null;
   discountUnit?: "percentage" | "amount";
+  /** `datetime-local` values are read as Bolivia time; null leaves a side open. */
+  discountStartsAt?: DiscountWindowInput;
+  discountEndsAt?: DiscountWindowInput;
   availableDate?: Date | string | null;
   isFeatured?: boolean;
   isNew?: boolean;
@@ -93,6 +110,51 @@ function revalidateStorefrontPaths() {
   revalidatePath("/store");
   revalidatePath("/(site)/(routes)/(storefront)/merch", "layout");
   revalidatePath("/supplies");
+}
+
+const PRODUCT_CATEGORY_SECTION_ERROR =
+  "La categoría de producto no pertenece a esta sección de la tienda.";
+
+/** Thrown inside a product transaction to return its message to the form. */
+function productInputError(message: string): Error {
+  return new Error(message, { cause: "product_input" });
+}
+
+/**
+ * Both sides of the discount window as instants. `undefined` keeps what the
+ * product has; a string is a Bolivia wall-clock value.
+ */
+function parseDiscountWindow(data: {
+  discountStartsAt?: DiscountWindowInput;
+  discountEndsAt?: DiscountWindowInput;
+}):
+  | {
+      ok: true;
+      startsAt: Date | null | undefined;
+      endsAt: Date | null | undefined;
+    }
+  | { ok: false; message: string } {
+  const startsAt = parseDiscountWindowBound(data.discountStartsAt);
+  const endsAt = parseDiscountWindowBound(data.discountEndsAt);
+  if (!startsAt.ok || !endsAt.ok) {
+    return { ok: false, message: DISCOUNT_WINDOW_INVALID_DATE };
+  }
+  return { ok: true, startsAt: startsAt.value, endsAt: endsAt.value };
+}
+
+/** The category has to exist and belong to the product's store section. */
+async function assertProductCategoryInSection(
+  tx: ProductTx,
+  productCategoryId: number,
+  storeCategory: StoreCategory,
+) {
+  const [category] = await tx
+    .select({ storeCategory: productCategories.storeCategory })
+    .from(productCategories)
+    .where(eq(productCategories.id, productCategoryId));
+  if (!category || category.storeCategory !== storeCategory) {
+    throw productInputError(PRODUCT_CATEGORY_SECTION_ERROR);
+  }
 }
 
 function normalizeAvailableDate(
@@ -566,6 +628,16 @@ export async function createProduct(data: NewProductData) {
     );
   }
 
+  const discountWindow = parseDiscountWindow(productData);
+  if (!discountWindow.ok) {
+    return { success: false, message: discountWindow.message };
+  }
+  if (
+    !isDiscountWindowOrdered(discountWindow.startsAt, discountWindow.endsAt)
+  ) {
+    return { success: false, message: DISCOUNT_WINDOW_ORDER_ERROR };
+  }
+
   let createdSlug: string | undefined;
   let createdProductId: number | undefined;
 
@@ -577,7 +649,21 @@ export async function createProduct(data: NewProductData) {
           productData.availableDate != null
             ? normalizeAvailableDate(productData.availableDate)
             : productData.availableDate,
-      } as typeof productData & { availableDate?: Date | null };
+        discountStartsAt: discountWindow.startsAt,
+        discountEndsAt: discountWindow.endsAt,
+      } as Omit<typeof productData, "discountStartsAt" | "discountEndsAt"> & {
+        availableDate?: Date | null;
+        discountStartsAt?: Date | null;
+        discountEndsAt?: Date | null;
+      };
+
+      if (productData.productCategoryId != null) {
+        await assertProductCategoryInSection(
+          tx,
+          productData.productCategoryId,
+          productData.storeCategory ?? "merch",
+        );
+      }
 
       const baseSlug = slugifyName(productData.name);
       const slug = await ensureUniqueSlug(tx, baseSlug);
@@ -608,7 +694,8 @@ export async function createProduct(data: NewProductData) {
     if (
       error instanceof Error &&
       (error.cause === "variant_in_active_cart" ||
-        error.cause === "variant_in_order")
+        error.cause === "variant_in_order" ||
+        error.cause === "product_input")
     ) {
       return { success: false, message: error.message };
     }
@@ -674,11 +761,25 @@ export async function updateProduct(id: number, data: NewProductData) {
     );
   }
 
+  const discountWindow = parseDiscountWindow(productData);
+  if (!discountWindow.ok) {
+    return { success: false, message: discountWindow.message };
+  }
+
   let previousSlug: string | undefined;
   let nextSlug: string | undefined;
 
   try {
     await db.transaction(async (tx) => {
+      // Locked before it is read: the category check and the stored side of
+      // the discount window below must hold until this update commits, so a
+      // concurrent edit cannot move the product to the other section in
+      // between.
+      await tx
+        .select({ id: products.id })
+        .from(products)
+        .where(eq(products.id, id))
+        .for("update");
       const existing = await tx.query.products.findFirst({
         where: eq(products.id, id),
       });
@@ -693,12 +794,47 @@ export async function updateProduct(id: number, data: NewProductData) {
           productData.availableDate != null
             ? normalizeAvailableDate(productData.availableDate)
             : productData.availableDate,
+        discountStartsAt: discountWindow.startsAt,
+        discountEndsAt: discountWindow.endsAt,
         updatedAt: new Date(),
-      } as typeof productData & {
+      } as Omit<typeof productData, "discountStartsAt" | "discountEndsAt"> & {
         availableDate?: Date | null;
+        discountStartsAt?: Date | null;
+        discountEndsAt?: Date | null;
         updatedAt: Date;
         slug?: string;
       };
+
+      // A side this update leaves alone is checked against the stored one.
+      const nextStartsAt =
+        discountWindow.startsAt === undefined
+          ? existing.discountStartsAt
+          : discountWindow.startsAt;
+      const nextEndsAt =
+        discountWindow.endsAt === undefined
+          ? existing.discountEndsAt
+          : discountWindow.endsAt;
+      if (!isDiscountWindowOrdered(nextStartsAt, nextEndsAt)) {
+        throw productInputError(DISCOUNT_WINDOW_ORDER_ERROR);
+      }
+
+      const nextStoreCategory =
+        productData.storeCategory ?? existing.storeCategory;
+      if (productData.productCategoryId === undefined) {
+        // Moving a product to the other section leaves its category behind.
+        if (
+          existing.productCategoryId != null &&
+          nextStoreCategory !== existing.storeCategory
+        ) {
+          updateData.productCategoryId = null;
+        }
+      } else if (productData.productCategoryId !== null) {
+        await assertProductCategoryInSection(
+          tx,
+          productData.productCategoryId,
+          nextStoreCategory,
+        );
+      }
 
       if (productData.name !== existing.name) {
         const baseSlug = slugifyName(productData.name);
@@ -706,7 +842,10 @@ export async function updateProduct(id: number, data: NewProductData) {
         updateData.slug = nextSlug;
       }
 
+      const placement = await snapshotPlacements(tx, [id]);
       await tx.update(products).set(updateData).where(eq(products.id, id));
+      // A product that changed category or section starts over at position 0.
+      await resetMovedProductPositions(tx, placement);
       await syncMerchCollections(
         tx,
         id,
@@ -727,7 +866,8 @@ export async function updateProduct(id: number, data: NewProductData) {
       error instanceof Error &&
       (error.cause === "variant_in_active_cart" ||
         error.cause === "variant_in_order" ||
-        error.cause === "variant_in_bundle")
+        error.cause === "variant_in_bundle" ||
+        error.cause === "product_input")
     ) {
       return { success: false, message: error.message };
     }
