@@ -422,13 +422,49 @@ function useViewportFill(
     update();
     window.addEventListener("resize", update);
     // Anything above the table can change height — filters wrapping, chips
-    // appearing, a banner — and each of those moves where the rows start.
+    // appearing, a bulk bar, a banner — and each of those moves where the
+    // rows start. Watching `body` alone misses most of them: on a page
+    // shorter than the screen, body stays as tall as the viewport whatever
+    // happens inside it, so a bar that went away left the rows capped for
+    // the room they had while it was there. What moves the rows is always
+    // an ancestor or something before one, so those are what is watched.
     // Absent in some test environments; the resize listener still applies.
-    const observer =
+    const sizes =
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
-    observer?.observe(document.body);
+    // An element that mounts above the rows was not there to be watched.
+    const children =
+      typeof MutationObserver === "undefined"
+        ? null
+        : new MutationObserver(() => {
+            watch();
+            update();
+          });
+    function watch() {
+      sizes?.disconnect();
+      children?.disconnect();
+      for (
+        let node: HTMLElement | null = rows;
+        node;
+        node = node.parentElement
+      ) {
+        if (node !== rows) {
+          sizes?.observe(node);
+          children?.observe(node, { childList: true });
+        }
+        for (
+          let before = node.previousElementSibling;
+          before;
+          before = before.previousElementSibling
+        ) {
+          sizes?.observe(before);
+        }
+        if (node === document.body) break;
+      }
+    }
+    watch();
     return () => {
-      observer?.disconnect();
+      sizes?.disconnect();
+      children?.disconnect();
       window.removeEventListener("resize", update);
     };
   }, [rowsRef, pagerRef]);
