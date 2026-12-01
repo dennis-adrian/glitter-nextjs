@@ -74,3 +74,25 @@ it("blames stock only when stock stops a guest quick add", async () => {
   await quickAdd();
   expect(mocks.toast.error).toHaveBeenCalledWith("No hay stock disponible.");
 });
+
+it("stamps the discount next to the price whatever the product's status", () => {
+  render(
+    <StoreItemCard
+      product={
+        {
+          ...tote,
+          discount: 50,
+          discountUnit: "percentage",
+        } as BaseProductWithImages
+      }
+    />,
+  );
+  expect(screen.getByText("Bs30")).toBeTruthy();
+  expect(screen.getByText("Bs60")).toBeTruthy();
+  expect(screen.getByText("-50%")).toBeTruthy();
+});
+
+it("shows no discount stamp on a product without a discount", () => {
+  render(<StoreItemCard product={tote} />);
+  expect(screen.queryByText(/^-/)).toBeNull();
+});
