@@ -3365,6 +3365,9 @@ export const storeCampaignBanners = pgTable(
     uniqueIndex("store_campaign_banners_category_unique")
       .on(t.campaignId, t.productCategoryId)
       .where(sql`${t.productCategoryId} IS NOT NULL`),
+    // Both unique indexes are partial, so neither serves "this campaign's
+    // banners" or the cascade from a deleted campaign.
+    index("store_campaign_banners_campaign_idx").on(t.campaignId),
     index("store_campaign_banners_category_idx").on(t.productCategoryId),
   ],
 );

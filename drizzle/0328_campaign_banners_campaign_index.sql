@@ -1,0 +1,1 @@
+CREATE INDEX "store_campaign_banners_campaign_idx" ON "store_campaign_banners" USING btree ("campaign_id");

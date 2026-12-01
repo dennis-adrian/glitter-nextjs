@@ -124,7 +124,18 @@ export async function fetchActiveCampaignsAt(
 /**
  * The campaigns running now. Cached for the request: the store header and
  * the page under it both ask.
+ *
+ * A campaign only dresses the store. If they cannot be read, the store shows
+ * without them rather than not at all: the header is in every storefront
+ * page's layout, so a failure here would take the whole store down.
  */
-export const fetchActiveCampaigns = cache(() =>
-  fetchActiveCampaignsAt(new Date()),
+export const fetchActiveCampaigns = cache(
+  async (): Promise<CampaignDetail[]> => {
+    try {
+      return await fetchActiveCampaignsAt(new Date());
+    } catch (error) {
+      console.error("[fetchActiveCampaigns]", error);
+      return [];
+    }
+  },
 );

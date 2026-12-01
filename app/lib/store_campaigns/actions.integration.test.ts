@@ -86,11 +86,36 @@ describe.skipIf(!connectionString)("store campaigns", () => {
     name: string,
     storeCategory: "merch" | "supplies" = "merch",
   ) {
+    // Merch fixtures are filed under a category of this suite's own. The
+    // ordering suite runs alongside and asserts on the whole uncategorized
+    // merch list, which a stray product here would join.
+    const productCategoryId =
+      storeCategory === "merch" ? await fixtureCategoryId() : null;
     const [product] = await state.db
       .insert(products)
-      .values({ name, slug: `${PREFIX}${name}`, price: 10, storeCategory })
+      .values({
+        name,
+        slug: `${PREFIX}${name}`,
+        price: 10,
+        storeCategory,
+        productCategoryId,
+      })
       .returning({ id: products.id });
     return product.id;
+  }
+
+  async function fixtureCategoryId() {
+    const slug = `${PREFIX}fixtures`;
+    const [existing] = await state.db
+      .select({ id: productCategories.id })
+      .from(productCategories)
+      .where(eq(productCategories.slug, slug));
+    if (existing) return existing.id;
+    const [created] = await state.db
+      .insert(productCategories)
+      .values({ name: "Campaign fixtures", slug, storeCategory: "merch" })
+      .returning({ id: productCategories.id });
+    return created.id;
   }
 
   async function createCategory(name: string) {
