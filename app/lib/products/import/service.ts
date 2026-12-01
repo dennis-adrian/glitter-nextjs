@@ -9,6 +9,7 @@ import { UTFile } from "uploadthing/server";
 
 import { fetchPublicImage } from "@/app/lib/links/link-image";
 import { isStoredImageUrl } from "@/app/lib/links/thumbnail";
+import { watchBundlePrices } from "@/app/lib/merch/bundles";
 import { deleteStoredFile } from "@/app/lib/uploadthing/storage";
 import { utapi } from "@/app/server/uploadthing";
 import { db } from "@/db";
@@ -49,6 +50,9 @@ class StaleImportError extends Error {
     super("stale import");
   }
 }
+
+/** Thrown inside the import transaction when a new price breaks a combo. */
+class BundlePriceImportError extends Error {}
 
 async function loadContext(
   executor: Executor,
@@ -184,6 +188,7 @@ export type RunImportResult =
       images: ImportReview["images"];
     }
   | { ok: false; reason: "stale"; review: ImportReview }
+  | { ok: false; reason: "bundle"; message: string }
   | { ok: false; reason: "nothing" };
 
 /**
@@ -241,6 +246,16 @@ export async function runProductImport(input: {
             : [],
         ),
       );
+      // A new price must not leave a published combo costing more than its
+      // products bought separately: the store would drop it.
+      const bundleProblem = await watchBundlePrices(
+        tx,
+        planned.flatMap((entry) =>
+          entry.plan?.kind === "update" && entry.plan.patch.price !== undefined
+            ? [entry.plan.productId]
+            : [],
+        ),
+      );
       for (const entry of planned) {
         const plan = entry.plan;
         if (plan?.kind !== "update") continue;
@@ -250,6 +265,8 @@ export async function runProductImport(input: {
           .set({ ...plan.patch, updatedAt: now })
           .where(eq(products.id, plan.productId));
       }
+      const bundleMessage = await bundleProblem();
+      if (bundleMessage) throw new BundlePriceImportError(bundleMessage);
       // Updated products that changed category start over at position 0.
       await resetMovedProductPositions(tx, placements);
 
@@ -280,6 +297,9 @@ export async function runProductImport(input: {
   } catch (error) {
     if (error instanceof StaleImportError) {
       return { ok: false, reason: "stale", review: error.review };
+    }
+    if (error instanceof BundlePriceImportError) {
+      return { ok: false, reason: "bundle", message: error.message };
     }
     throw error;
   }

@@ -112,7 +112,6 @@ export function toGuestItemInputs(
   }));
 }
 
-/** Told when equal bundle lines merge past the per-line limit. */
 function toTimestamp(bound: Date | string | null | undefined): number | null {
   if (bound == null) return null;
   const time = bound instanceof Date ? bound.getTime() : Date.parse(bound);
@@ -173,6 +172,7 @@ export function applyGuestItemPricing(
   return changed ? next : items;
 }
 
+/** Told when equal bundle lines merge past the per-line limit. */
 export const MERGED_BUNDLE_LINES_NOTICE = `Juntamos las líneas iguales de este combo. Podés llevar hasta ${MAX_CART_BUNDLE_QUANTITY} unidades.`;
 
 /**

@@ -30,6 +30,7 @@ import {
   bundleUnitDemand,
   canonicalBundleSelections,
   evaluateBundle,
+  withScheduledDiscountsOn,
   maxBundleQuantity,
   resolveBundleSelection,
   type StockDemandLine,
@@ -509,19 +510,8 @@ async function findUndercutBundles(
   });
   if (records.length === 0) return new Map();
 
-  const now = Date.now();
-  const catalog = await loadBundleCatalog(
-    database,
-    componentProductIds(records),
-  );
-  const discountsOn = new Map(
-    [...catalog].map(([id, product]) => [
-      id,
-      // A window that already closed never applies again; any other does.
-      product.discountEndsAt && product.discountEndsAt.getTime() <= now
-        ? product
-        : { ...product, discountStartsAt: null, discountEndsAt: null },
-    ]),
+  const discountsOn = withScheduledDiscountsOn(
+    await loadBundleCatalog(database, componentProductIds(records)),
   );
   return new Map(
     records

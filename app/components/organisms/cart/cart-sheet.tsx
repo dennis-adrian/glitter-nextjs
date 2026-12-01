@@ -142,6 +142,7 @@ export default function CartSheet() {
     updateGuestBundleQuantity,
     replaceGuestBundle,
     reconcileGuestBundles,
+    refreshGuestItemPricing,
   } = useCartContext();
   const router = useRouter();
   const [cartData, setCartData] = useState<CartWithItems | null>(null);
@@ -236,6 +237,7 @@ export default function CartSheet() {
       .then((resolution) => {
         if (generation !== guestBundleGenerationRef.current) return;
         setGuestResolution(resolution);
+        refreshGuestItemPricing(resolution.items);
         notifyReconcile(reconcileGuestBundles(resolution));
       })
       .catch(() => {
@@ -249,6 +251,32 @@ export default function CartSheet() {
     guestBundles,
     guestItems,
     reconcileGuestBundles,
+    refreshGuestItemPricing,
+  ]);
+
+  // Without bundles nothing above asks the server, so the saved prices of the
+  // lines are brought up to date here: an admin may have changed a price or a
+  // discount since the product was added. A refresh that changes nothing
+  // keeps the same lines, so this does not ask again.
+  useEffect(() => {
+    if (isAuthenticated || !isOpen) return;
+    if (guestBundles.length > 0 || guestItems.length === 0) return;
+    let cancelled = false;
+    validateGuestCartStock(toGuestItemInputs(guestItems))
+      .then((checks) => {
+        if (!cancelled) refreshGuestItemPricing(checks);
+      })
+      // The saved prices stay; checkout corrects them before the order.
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isAuthenticated,
+    isOpen,
+    guestBundles.length,
+    guestItems,
+    refreshGuestItemPricing,
   ]);
 
   // The totals follow the same clock as the rows above them.

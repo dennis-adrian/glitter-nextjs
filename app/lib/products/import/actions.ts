@@ -90,6 +90,12 @@ export async function importProducts(
           review: result.review,
         };
       }
+      if (result.reason === "bundle") {
+        return {
+          success: false,
+          message: `No se importó nada. ${result.message}`,
+        };
+      }
       return { success: false, message: "No hay filas para importar." };
     }
 
