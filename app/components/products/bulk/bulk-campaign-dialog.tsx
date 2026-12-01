@@ -82,12 +82,21 @@ export default function BulkCampaignDialog({
           onValueChange={setValue}
           disabled={campaigns.length === 0}
         >
-          <SelectTrigger id="bulk-campaign">
+          {/* A campaign's name can run to 80 characters and nothing else in
+              the dialog repeats it, so it wraps instead of being cut. */}
+          <SelectTrigger
+            id="bulk-campaign"
+            className="h-auto min-h-10 text-left [&>span]:line-clamp-none [&>span]:min-w-0 [&>span]:break-words"
+          >
             <SelectValue placeholder="Elegí una campaña" />
           </SelectTrigger>
           <SelectContent>
             {campaigns.map((campaign) => (
-              <SelectItem key={campaign.id} value={String(campaign.id)}>
+              <SelectItem
+                key={campaign.id}
+                value={String(campaign.id)}
+                className="break-words"
+              >
                 {campaign.name}
               </SelectItem>
             ))}

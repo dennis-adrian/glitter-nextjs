@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 import ScaledPreview from "@/app/components/store/campaigns/scaled-preview";
 import CampaignBanner, {
   type CampaignBannerProps,
@@ -65,6 +67,10 @@ export default function CampaignBannerFields({
   onMobileUploading,
 }: CampaignBannerFieldsProps) {
   const id = `campaign-banner-${banner.key}`;
+  // An upload that finishes after its image was removed would put the image
+  // back, so an image cannot be removed while one for it is on its way.
+  const [uploadingMain, setUploadingMain] = useState(false);
+  const [uploadingMobile, setUploadingMobile] = useState(false);
   const isMain = banner.productCategoryId === null;
   const ownColors = !!banner.backgroundColor && !!banner.textColor;
   const lowContrast =
@@ -139,19 +145,23 @@ export default function CampaignBannerFields({
             endpoint="bannerImage"
             hasImage={!!banner.imageUrl}
             onUploadComplete={(imageUrl) => onChange({ imageUrl })}
-            onUploading={onUploading}
+            onUploading={(uploading) => {
+              setUploadingMain(uploading);
+              onUploading(uploading);
+            }}
           />
           {banner.imageUrl && (
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => {
-                onMobileUploading(false);
-                onChange({ imageUrl: "", mobileImageUrl: "" });
-              }}
+              // Removing it removes the phone image too.
+              disabled={uploadingMain || uploadingMobile}
+              onClick={() => onChange({ imageUrl: "", mobileImageUrl: "" })}
             >
-              Quitar imagen
+              {uploadingMain || uploadingMobile
+                ? "Esperá a que termine de subir"
+                : "Quitar imagen"}
             </Button>
           )}
         </div>
@@ -171,16 +181,22 @@ export default function CampaignBannerFields({
               onUploadComplete={(mobileImageUrl) =>
                 onChange({ mobileImageUrl })
               }
-              onUploading={onMobileUploading}
+              onUploading={(uploading) => {
+                setUploadingMobile(uploading);
+                onMobileUploading(uploading);
+              }}
             />
             {banner.mobileImageUrl && (
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
+                disabled={uploadingMobile}
                 onClick={() => onChange({ mobileImageUrl: "" })}
               >
-                Quitar imagen para teléfono
+                {uploadingMobile
+                  ? "Esperá a que termine de subir"
+                  : "Quitar imagen para teléfono"}
               </Button>
             )}
           </div>

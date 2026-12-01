@@ -196,7 +196,7 @@ describe("campaign banners on the storefront", () => {
     const slides = campaignHomeSlides([campaign], categories, products);
     expect(slides.map((slide) => slide.banner.href)).toEqual([
       "/merch/campaign/cyber-week",
-      "/merch/category/totebags",
+      "/merch/category/totebags?campaign=cyber-week",
     ]);
     expect(slides[1].banner.cta).toBe("Ver Totebags");
     expect(slides[0].banner.eyebrow).toBe("Cyber Week");
@@ -205,6 +205,34 @@ describe("campaign banners on the storefront", () => {
   it("skips a category that is not public", () => {
     const slides = campaignHomeSlides([campaign], [categories[1]], products);
     expect(slides).toHaveLength(1);
+  });
+
+  it("shows the banner of the campaign that led to the category page", () => {
+    const other = {
+      ...campaign,
+      id: 2,
+      name: "Navidad",
+      slug: "navidad",
+      banners: [banner(9, 10)],
+    };
+    const both = [campaign, other];
+    // With nothing to go by, the first running campaign's.
+    expect(campaignCategorySlide(both, 10, products)?.banner.eyebrow).toBe(
+      "Cyber Week",
+    );
+    expect(
+      campaignCategorySlide(both, 10, products, "navidad")?.banner.eyebrow,
+    ).toBe("Navidad");
+    // A campaign that is not running, or has nothing in the category, is
+    // not honoured.
+    expect(
+      campaignCategorySlide(both, 10, products, "ya-termino")?.banner.eyebrow,
+    ).toBe("Cyber Week");
+    const empty = { ...other, productIds: [] };
+    expect(
+      campaignCategorySlide([campaign, empty], 10, products, "navidad")?.banner
+        .eyebrow,
+    ).toBe("Cyber Week");
   });
 
   it("gives a category page its banner only while it has offers", () => {

@@ -78,7 +78,15 @@ function SheetVariantRow({
       ? null
       : priceWithDiscount(basePrice, discount, productDiscountUnit);
   // An amount that is not below a variant's own price is not taken off it.
-  const discountSkipped = !inherits && finalPrice === 0;
+  // Judged on what was typed, as the charge is: a rounded final price of 0
+  // would also flag a 100% discount, which is not skipped.
+  const discountSkipped =
+    !inherits &&
+    productDiscountUnit === "amount" &&
+    ownPrice != null &&
+    discount != null &&
+    discount > 0 &&
+    discount >= ownPrice;
 
   return (
     <TableRow className="bg-muted/30">

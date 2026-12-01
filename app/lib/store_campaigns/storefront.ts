@@ -1,5 +1,9 @@
 import { storeCategoryPath } from "@/app/lib/merch/category-catalog";
-import { campaignPath, type CampaignDetail } from "./definitions";
+import {
+  CAMPAIGN_PARAM,
+  campaignPath,
+  type CampaignDetail,
+} from "./definitions";
 import { campaignEndsLabel } from "./labels";
 
 /**
@@ -98,7 +102,9 @@ export function campaignHomeSlides(
         toSlide(
           campaign,
           banner,
-          storeCategoryPath("merch", category.slug),
+          // Says which campaign sent the visitor, so the category page shows
+          // this campaign's banner and not another's.
+          `${storeCategoryPath("merch", category.slug)}?${CAMPAIGN_PARAM}=${encodeURIComponent(campaign.slug)}`,
           `Ver ${category.name}`,
         ),
       );
@@ -110,13 +116,24 @@ export function campaignHomeSlides(
 /**
  * The banner for a category's own page: the first running campaign that has
  * one for it and a product in it. It leads to the campaign's offers.
+ *
+ * `preferredSlug` is the campaign whose banner the visitor followed here. It
+ * goes first while it still qualifies; a slug that is unknown, over or has
+ * nothing in the category changes nothing.
  */
 export function campaignCategorySlide(
   campaigns: readonly CampaignDetail[],
   categoryId: number,
   products: readonly VisibleProduct[],
+  preferredSlug?: string | null,
 ): CampaignSlide | null {
-  for (const campaign of campaigns) {
+  const ordered = preferredSlug
+    ? [
+        ...campaigns.filter((campaign) => campaign.slug === preferredSlug),
+        ...campaigns.filter((campaign) => campaign.slug !== preferredSlug),
+      ]
+    : campaigns;
+  for (const campaign of ordered) {
     const banner = campaign.banners.find(
       (item) => item.productCategoryId === categoryId,
     );

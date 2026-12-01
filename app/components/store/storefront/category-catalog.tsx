@@ -30,6 +30,7 @@ import type { MerchCollection } from "@/app/lib/merch/definitions";
 import type { BaseProductWithImages } from "@/app/lib/products/definitions";
 import type { RentalEligibilityContext } from "@/app/lib/rentals/types";
 import type { StoreCategory } from "@/app/lib/store/category";
+import { CAMPAIGN_PARAM } from "@/app/lib/store_campaigns/definitions";
 
 export type CategoryCatalogProps = {
   section: StoreCategory;
@@ -63,12 +64,20 @@ export default function CategoryCatalog({
   emptyTitle = "Todavía no hay productos en esta categoría",
 }: CategoryCatalogProps) {
   const router = useRouter();
-  const filters = parseCategoryFilters(useSearchParams());
+  const searchParams = useSearchParams();
+  const filters = parseCategoryFilters(searchParams);
   const basePath = pagePath ?? storeCategoryPath(section, category.slug);
+  // The campaign that led here stays in the address while the visitor
+  // filters, so its banner does not swap for another's under them.
+  const campaign = searchParams.get(CAMPAIGN_PARAM);
+  const keepCampaign = (href: string) =>
+    campaign
+      ? `${href}${href.includes("?") ? "&" : "?"}${CAMPAIGN_PARAM}=${encodeURIComponent(campaign)}`
+      : href;
   const filtered = filterCategoryCatalog(products, collections, filters);
   const facets = categoryFacets(products, collections, filters);
   const url = (changes: Partial<Filters>) =>
-    categoryFilterUrl(basePath, { ...filters, ...changes });
+    keepCampaign(categoryFilterUrl(basePath, { ...filters, ...changes }));
   const change = (changes: Partial<Filters>) =>
     router.push(url(changes), { scroll: false });
 
@@ -92,13 +101,15 @@ export default function CategoryCatalog({
     }
   }
   // Clearing the filters keeps the order: it is not one of them.
-  const clearHref = categoryFilterUrl(basePath, {
-    collection: "",
-    sale: false,
-    available: false,
-    presale: false,
-    sort: filters.sort,
-  });
+  const clearHref = keepCampaign(
+    categoryFilterUrl(basePath, {
+      collection: "",
+      sale: false,
+      available: false,
+      presale: false,
+      sort: filters.sort,
+    }),
+  );
   const filtering = hasActiveCategoryFilters(filters);
 
   return (

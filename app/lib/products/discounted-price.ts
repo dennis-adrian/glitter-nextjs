@@ -19,6 +19,16 @@ export function priceWithDiscount(
   if (value <= 0) return null;
   const result =
     discountUnit === "percentage" ? price * (1 - value / 100) : price - value;
-  // Money has two decimals; floats would otherwise show 103.99999.
-  return Math.round(result * 100) / 100;
+  return roundToCents(result);
+}
+
+/**
+ * To two decimals, half up. Shifting the decimal point in the number's text
+ * instead of multiplying by 100 keeps a half cent a half cent: 1.005 * 100
+ * is 100.49999999999999 in binary, which rounds down to 1.00.
+ */
+function roundToCents(value: number): number {
+  const [mantissa, exponent = "0"] = String(value).split("e");
+  const cents = Math.round(Number(`${mantissa}e${Number(exponent) + 2}`));
+  return Number(`${cents}e-2`);
 }

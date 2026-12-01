@@ -26,5 +26,8 @@ describe("priceWithDiscount", () => {
 
   it("rounds to cents", () => {
     expect(priceWithDiscount(19.99, 33, "percentage")).toBe(13.39);
+    // A half cent goes up: 1.005 is 100.4999… once multiplied by 100.
+    expect(priceWithDiscount(2.01, 50, "percentage")).toBe(1.01);
+    expect(priceWithDiscount(0.03, 50, "percentage")).toBe(0.02);
   });
 });

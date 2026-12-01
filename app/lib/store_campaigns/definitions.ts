@@ -71,4 +71,10 @@ export function campaignPath(slug: string) {
   return `/merch/campaign/${encodeURIComponent(slug)}`;
 }
 
+/**
+ * On a category page: the campaign whose banner brought the visitor there,
+ * so the page shows that campaign's banner when several run at once.
+ */
+export const CAMPAIGN_PARAM = "campaign";
+
 export const MAX_CAMPAIGN_BANNERS = 50;

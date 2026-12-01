@@ -18,9 +18,12 @@ import { campaignCategorySlide } from "@/app/lib/store_campaigns/storefront";
 export default async function StoreCategoryPage({
   section,
   slug,
+  campaignSlug,
 }: {
   section: StoreCategory;
   slug: string;
+  /** The campaign whose banner led here, when one did. */
+  campaignSlug?: string | null;
 }) {
   const category = await fetchPublicProductCategoryBySlug(section, slug);
   if (!category) notFound();
@@ -31,7 +34,12 @@ export default async function StoreCategoryPage({
     // Campaigns are Tiendita's only.
     section === "merch" ? fetchActiveCampaigns() : [],
   ]);
-  const slide = campaignCategorySlide(campaigns, category.id, products);
+  const slide = campaignCategorySlide(
+    campaigns,
+    category.id,
+    products,
+    campaignSlug,
+  );
   return (
     <>
       <ScreenTitle title={category.name} />
