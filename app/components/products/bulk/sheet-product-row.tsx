@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { memo } from "react";
 
 import SheetCell from "@/app/components/products/bulk/sheet-cell";
@@ -86,10 +87,36 @@ function SheetProductRow({
         scope="row"
         className="sticky left-0 z-10 w-36 min-w-36 max-w-36 border-r bg-background p-2 align-top sm:w-64 sm:min-w-64 sm:max-w-64"
       >
-        <span className="block break-words font-medium">{product.name}</span>
-        <span className="block text-xs text-muted-foreground">
-          {getStoreCategoryBadgeLabel(product.storeCategory)}
-        </span>
+        {/* The image stays with the name while the columns scroll: it is
+            what tells apart products whose names are nearly the same. */}
+        <div className="flex flex-col gap-1.5 sm:flex-row sm:gap-3">
+          {product.imageUrl ? (
+            <div className="relative size-10 shrink-0 overflow-hidden rounded-md border sm:size-14">
+              <Image
+                src={product.imageUrl}
+                alt=""
+                fill
+                sizes="56px"
+                className="object-cover"
+              />
+            </div>
+          ) : (
+            <div
+              aria-hidden="true"
+              className="flex size-10 shrink-0 items-center justify-center rounded-md border bg-muted text-xs text-muted-foreground sm:size-14"
+            >
+              —
+            </div>
+          )}
+          <div className="min-w-0">
+            <span className="block break-words font-medium">
+              {product.name}
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              {getStoreCategoryBadgeLabel(product.storeCategory)}
+            </span>
+          </div>
+        </div>
       </TableCell>
 
       <SheetCell {...cell("category")}>

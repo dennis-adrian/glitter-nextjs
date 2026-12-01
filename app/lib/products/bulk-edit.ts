@@ -383,6 +383,8 @@ export type SheetVariant = {
 export type SheetProduct = {
   id: number;
   name: string;
+  /** Its main image, to tell apart products with similar names. */
+  imageUrl: string | null;
   storeCategory: StoreCategory;
   /** `yyyy-MM-dd`, empty when the product has none. "Preventa" needs one. */
   availableDate: string;

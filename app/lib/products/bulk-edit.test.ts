@@ -49,6 +49,7 @@ function product(overrides: Partial<SheetProduct> = {}): SheetProduct {
   return {
     id: 1,
     name: "Totebag negra",
+    imageUrl: null,
     storeCategory: "merch",
     availableDate: "",
     isFeatured: false,

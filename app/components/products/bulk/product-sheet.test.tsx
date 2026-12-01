@@ -27,6 +27,7 @@ const products: SheetProduct[] = [
   {
     id: 1,
     name: "Totebag negra",
+    imageUrl: null,
     storeCategory: "merch",
     availableDate: "",
     isFeatured: false,
@@ -47,6 +48,7 @@ const products: SheetProduct[] = [
   {
     id: 2,
     name: "Papel kraft",
+    imageUrl: "/img/seed-merch/tote.svg",
     storeCategory: "supplies",
     availableDate: "",
     isFeatured: false,
