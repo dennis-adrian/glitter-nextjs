@@ -1,5 +1,6 @@
 "use client";
 
+import { ShoppingCartIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -43,6 +44,8 @@ type StoreItemCardProps = {
   rentalEligible?: boolean;
   rentalContexts?: RentalEligibilityContext[];
 };
+
+const ADD_TO_CART_LABEL = "Agregar al carrito";
 
 function formatCardPrice(amount: number): string {
   const rounded = Math.round(amount * 100) / 100;
@@ -160,10 +163,10 @@ export default function StoreItemCard({
   const quickAddLabel = !inStock
     ? "Agotado"
     : purchaseInStock
-      ? "Agregar al carrito"
+      ? ADD_TO_CART_LABEL
       : rentalInStock
         ? "Alquilar"
-        : "Agregar al carrito";
+        : ADD_TO_CART_LABEL;
 
   async function handleQuickAdd() {
     if (shouldOpenModal) {
@@ -350,7 +353,7 @@ export default function StoreItemCard({
               variant={presentation === "merch" ? "outline" : "default"}
               className={
                 presentation === "merch"
-                  ? "w-fit max-w-full"
+                  ? "w-full"
                   : inStock
                     ? isPresale
                       ? "w-full bg-amber-600 hover:bg-amber-700"
@@ -365,6 +368,20 @@ export default function StoreItemCard({
                 <span className="text-xs md:text-sm">Agotado</span>
               ) : submitting ? (
                 <span className="text-xs md:text-sm">Agregando...</span>
+              ) : quickAddLabel === ADD_TO_CART_LABEL ? (
+                // A phone card is too narrow for the full label on one line,
+                // so it is shortened there and the icon says the rest. The
+                // aria-label carries the full wording at every width.
+                <>
+                  <span className="text-xs sm:hidden">Agregar</span>
+                  <span className="hidden text-xs sm:inline md:text-sm">
+                    {quickAddLabel}
+                  </span>
+                  <ShoppingCartIcon
+                    className="ml-1.5 size-4 shrink-0 sm:hidden"
+                    aria-hidden
+                  />
+                </>
               ) : (
                 <span className="text-xs md:text-sm">{quickAddLabel}</span>
               )}
