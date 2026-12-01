@@ -132,15 +132,24 @@ function matches(
   );
 }
 
-/** `products` are one category's, which is what lets its manual order apply. */
+/**
+ * `products` are one category's, which is what lets its manual order apply.
+ * With `givenOrder` the featured order is the one they came in instead (a
+ * search's best matches first); `sort` keeps them stable.
+ */
 export function filterCategoryCatalog(
   products: BaseProductWithImages[],
   collections: MerchCollection[],
   filters: CategoryFilters,
+  { givenOrder = false }: { givenOrder?: boolean } = {},
 ) {
-  return products
-    .filter((product) => matches(product, collections, filters))
-    .sort(storefrontSort(filters.sort, undefined, { manualOrder: true }));
+  const matching = products.filter((product) =>
+    matches(product, collections, filters),
+  );
+  if (givenOrder && filters.sort === "featured") return matching;
+  return matching.sort(
+    storefrontSort(filters.sort, undefined, { manualOrder: true }),
+  );
 }
 
 export type CategoryFacets = {

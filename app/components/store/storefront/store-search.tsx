@@ -9,10 +9,9 @@ import type { StoreSearchProduct } from "@/app/lib/merch/store-search";
 import { cn } from "@/app/lib/utils";
 
 /**
- * The store's search, in its header on a wide screen (a phone gets
- * `StoreSearchScreen`). Matching products show under the field as the person
- * types; Enter, or the panel's last row, takes them to the full list in the
- * catalog.
+ * The store's search, in its header on a wide screen (a phone types in the
+ * search page). Matching products show under the field as the person types;
+ * Enter, or the panel's last row, takes them to the results page.
  */
 export default function StoreSearch({
   products,

@@ -46,6 +46,17 @@ export type CategoryCatalogProps = {
   /** A campaign banner, between the breadcrumbs and the title. */
   banner?: React.ReactNode;
   emptyTitle?: string;
+  /** The page's heading, when it is not the category's name (a search). */
+  title?: string;
+  /** Under `emptyTitle`, what to try next. */
+  emptyDescription?: string;
+  /**
+   * An address parameter that says what the page lists and so stays while
+   * the visitor filters: the campaign that led here, a search's words.
+   */
+  keepParam?: string;
+  /** "Destacados" keeps the order the products came in (a search's). */
+  givenOrder?: boolean;
 };
 
 /**
@@ -62,19 +73,26 @@ export default function CategoryCatalog({
   basePath: pagePath,
   banner,
   emptyTitle = "Todavía no hay productos en esta categoría",
+  title,
+  emptyDescription,
+  keepParam = CAMPAIGN_PARAM,
+  givenOrder = false,
 }: CategoryCatalogProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const filters = parseCategoryFilters(searchParams);
   const basePath = pagePath ?? storeCategoryPath(section, category.slug);
   // The campaign that led here stays in the address while the visitor
-  // filters, so its banner does not swap for another's under them.
-  const campaign = searchParams.get(CAMPAIGN_PARAM);
+  // filters, so its banner does not swap for another's under them. A
+  // search's words stay for the same reason.
+  const kept = searchParams.get(keepParam);
   const keepCampaign = (href: string) =>
-    campaign
-      ? `${href}${href.includes("?") ? "&" : "?"}${CAMPAIGN_PARAM}=${encodeURIComponent(campaign)}`
+    kept
+      ? `${href}${href.includes("?") ? "&" : "?"}${keepParam}=${encodeURIComponent(kept)}`
       : href;
-  const filtered = filterCategoryCatalog(products, collections, filters);
+  const filtered = filterCategoryCatalog(products, collections, filters, {
+    givenOrder,
+  });
   const facets = categoryFacets(products, collections, filters);
   const url = (changes: Partial<Filters>) =>
     keepCampaign(categoryFilterUrl(basePath, { ...filters, ...changes }));
@@ -117,7 +135,7 @@ export default function CategoryCatalog({
       <PageBreadcrumbs className="mb-5" current={category.name} />
       {banner ? <div className="mb-6">{banner}</div> : null}
       <h1 className="break-words font-display text-3xl sm:text-4xl">
-        {category.name}
+        {title ?? category.name}
       </h1>
 
       {products.length === 0 ? (
@@ -126,7 +144,12 @@ export default function CategoryCatalog({
             className="mb-4 size-8 text-muted-foreground"
             aria-hidden="true"
           />
-          <h2 className="font-display text-2xl">{emptyTitle}</h2>
+          <h2 className="break-words font-display text-2xl">{emptyTitle}</h2>
+          {emptyDescription ? (
+            <p className="mt-2 max-w-md text-sm text-muted-foreground">
+              {emptyDescription}
+            </p>
+          ) : null}
           <Link
             href={STORE_SECTION_PATHS[section]}
             className={buttonVariants({ className: "mt-5" })}

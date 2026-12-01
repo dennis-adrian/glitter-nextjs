@@ -186,6 +186,25 @@ describe("category page filters", () => {
     expect(ids(placed)).toEqual([1, 2, 3]);
   });
 
+  it("keeps the order it was given for a search, until another is chosen", () => {
+    const found = [
+      product(2, { sortOrder: 9, price: 300 }),
+      product(3, { sortOrder: 1, isFeatured: true, price: 200 }),
+      product(1, { sortOrder: 5, price: 100 }),
+    ];
+    const run = (sort: string) =>
+      ids(
+        filterCategoryCatalog(
+          found,
+          [],
+          { ...none, sort },
+          { givenOrder: true },
+        ),
+      );
+    expect(run("featured")).toEqual([2, 3, 1]);
+    expect(run("price-asc")).toEqual([1, 3, 2]);
+  });
+
   it("counts what each option would show, given the other filters", () => {
     expect(categoryFacets(items, collections, none)).toEqual({
       collections: [

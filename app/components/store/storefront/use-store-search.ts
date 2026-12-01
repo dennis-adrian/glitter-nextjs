@@ -3,6 +3,7 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
+import { STORE_SEARCH_PATH, storeSearchPath } from "@/app/lib/merch/paths";
 import {
   searchStoreProducts,
   STORE_SEARCH_LIMIT,
@@ -11,8 +12,9 @@ import {
 
 /**
  * What the store's search field holds and where it leads, shared by the
- * header's field and the phone's search screen. It always searches the whole
- * merch catalog, from whichever store page it is used on.
+ * header's field and the search page's own. It always searches the whole
+ * merch catalog, from whichever store page it is used on, and its results
+ * have a page to themselves.
  */
 export function useStoreSearch(
   products: StoreSearchProduct[],
@@ -21,8 +23,8 @@ export function useStoreSearch(
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const onCatalog = pathname === "/merch";
-  const urlQuery = onCatalog ? (params.get("q") ?? "") : "";
+  const urlQuery =
+    pathname === STORE_SEARCH_PATH ? (params.get("q") ?? "") : "";
 
   const [value, setValue] = useState(urlQuery);
   // The URL can change the search from outside this field (a cleared filter,
@@ -36,22 +38,26 @@ export function useStoreSearch(
   const query = value.trim();
   const { results, total } = searchStoreProducts(products, query, limit);
 
-  // On the catalog itself the order and availability stay as chosen.
-  const next = new URLSearchParams(onCatalog ? params.toString() : "");
-  next.delete("collection");
-  if (query) next.set("q", query);
-  else next.delete("q");
-  const allResultsHref = `/merch${next.size ? `?${next}` : ""}#catalogo`;
+  // A new search starts clean: the filters of the last one may not fit it.
+  const allResultsHref = storeSearchPath(query);
 
   /**
-   * Goes to the full list. `false` when there was nowhere to go: an empty
-   * field has nothing to take anyone to the catalog for.
+   * Goes to the results. `false` when there was nowhere to go: an empty
+   * field has nothing to look for.
    */
   function submit(): boolean {
-    if (!query && !onCatalog) return false;
-    router.push(allResultsHref, { scroll: !onCatalog });
+    if (!query) return false;
+    router.push(allResultsHref);
     return true;
   }
 
-  return { value, setValue, query, results, total, allResultsHref, submit };
+  return {
+    value,
+    setValue,
+    query,
+    results,
+    total,
+    allResultsHref,
+    submit,
+  };
 }

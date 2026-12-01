@@ -2,13 +2,15 @@
 
 import { useCartContext } from "@/app/components/providers/cart-provider";
 import { ScreenAction } from "@/app/components/navbar/screen-bar";
-import { Button } from "@/app/components/ui/button";
+import { Button, buttonVariants } from "@/app/components/ui/button";
 import StoreSearch from "@/app/components/store/storefront/store-search";
-import StoreSearchScreen from "@/app/components/store/storefront/store-search-screen";
+import { primeKeyboard } from "@/app/components/store/storefront/prime-keyboard";
+import { STORE_SEARCH_PATH } from "@/app/lib/merch/paths";
 import type { StoreSearchProduct } from "@/app/lib/merch/store-search";
 import { SearchIcon, ShoppingCartIcon } from "lucide-react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useMemo } from "react";
 
 function CartButton({
   itemCount,
@@ -60,7 +62,6 @@ export default function StoreSubheader({
   const isSupplies = pathname === "/supplies";
   // The search covers the merch catalog; Insumos has none of its own.
   const showSearch = !pathname.startsWith("/supplies");
-  const [searchOpen, setSearchOpen] = useState(false);
   const Title = pathname.startsWith("/merch") ? "p" : "h1";
   // Below the store's own pages (a product, a collection, a combo), the
   // installed app's top bar carries the cart, so this strip steps aside there.
@@ -106,17 +107,21 @@ export default function StoreSubheader({
             )}
 
             <div className="flex shrink-0 items-center gap-2">
-              {showSearch && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="md:hidden"
+              {/* A phone has no room for the field here: the icon leads to
+                  the search page, which has one. There, it is the field. */}
+              {showSearch && pathname !== STORE_SEARCH_PATH && (
+                <Link
+                  href={STORE_SEARCH_PATH}
                   aria-label="Buscar en la tiendita"
-                  aria-haspopup="dialog"
-                  onClick={() => setSearchOpen(true)}
+                  className={buttonVariants({
+                    variant: "outline",
+                    size: "sm",
+                    className: "md:hidden",
+                  })}
+                  onClick={primeKeyboard}
                 >
                   <SearchIcon className="w-4 h-4" />
-                </Button>
+                </Link>
               )}
               <CartButton itemCount={itemCount} onOpen={openCart} />
             </div>
@@ -124,17 +129,6 @@ export default function StoreSubheader({
         </div>
         {categoryBar}
       </div>
-      {/* Mounted only while open, so each visit starts from the URL's search
-          and not from what was typed and cancelled the last time. */}
-      {showSearch && searchOpen && (
-        <Suspense fallback={null}>
-          <StoreSearchScreen
-            products={searchProducts}
-            open
-            onOpenChange={setSearchOpen}
-          />
-        </Suspense>
-      )}
     </>
   );
 }
