@@ -7,6 +7,7 @@ import { Input } from "@/app/components/ui/input";
 import { Switch } from "@/app/components/ui/switch";
 import { DataTableColumnHeader } from "@/app/components/ui/data_table/column-header";
 import { formatMoney } from "@/app/lib/formatters";
+import { priceWithDiscount } from "@/app/lib/products/discounted-price";
 import {
   formatDiscount,
   formatDiscountWindow,
@@ -238,6 +239,12 @@ function DiscountCell({ product }: { product: ProductListRow }) {
     product.discountStartsAt,
     product.discountEndsAt,
   );
+  // What the listed price becomes while the discount runs.
+  const finalPrice = priceWithDiscount(
+    product.price,
+    discount,
+    product.discountUnit,
+  );
   return (
     <div className="flex min-w-32 flex-col gap-0.5">
       <span
@@ -248,6 +255,12 @@ function DiscountCell({ product }: { product: ProductListRow }) {
       >
         {formatDiscount(discount, product.discountUnit)}
       </span>
+      {finalPrice != null && !ended && (
+        <span className="whitespace-nowrap text-sm tabular-nums">
+          Queda en{" "}
+          <span className="font-semibold">{formatMoney(finalPrice)}</span>
+        </span>
+      )}
       {window && (
         <span className="whitespace-normal text-xs text-muted-foreground">
           {ended ? "Ya terminó. " : ""}

@@ -14,6 +14,7 @@ import {
 } from "@/app/components/ui/dropdown-menu";
 import { Checkbox } from "@/app/components/ui/checkbox";
 import { formatMoney } from "@/app/lib/formatters";
+import { priceWithDiscount } from "@/app/lib/products/discounted-price";
 import {
   formatDiscount,
   PRODUCT_STATUS_LABELS,
@@ -70,6 +71,11 @@ export default function ProductCard({
   // "Disponible" is the default, so it earns no pill; the other states do.
   const showStatusBadge = product.status !== "available";
   const discount = product.discount ?? 0;
+  const finalPrice = priceWithDiscount(
+    product.price,
+    discount,
+    product.discountUnit,
+  );
 
   async function handleVisibilityToggle(checked: boolean) {
     const prev = visible;
@@ -151,7 +157,11 @@ export default function ProductCard({
           <p className="break-words text-xs text-muted-foreground">
             {product.productCategoryName ?? "Sin categoría"}
             {discount > 0 &&
-              ` · ${formatDiscount(discount, product.discountUnit)} de descuento`}
+              ` · ${formatDiscount(discount, product.discountUnit)} de descuento${
+                finalPrice == null
+                  ? ""
+                  : `, queda en ${formatMoney(finalPrice)}`
+              }`}
           </p>
           {(showStatusBadge || categoryScope === "all") && (
             <div className="flex flex-wrap gap-1.5">

@@ -20,6 +20,7 @@ import {
 import { TableCell, TableRow } from "@/app/components/ui/table";
 import {
   isProductFieldChanged,
+  parseSheetNumber,
   NO_PRODUCT_CATEGORY,
   PRODUCT_STATUS_OPTIONS,
   SHEET_COLUMNS,
@@ -31,6 +32,8 @@ import {
   type SheetCategoryOption,
   type SheetProduct,
 } from "@/app/lib/products/bulk-edit";
+import { formatMoney } from "@/app/lib/formatters";
+import { priceWithDiscount } from "@/app/lib/products/discounted-price";
 import { getStoreCategoryBadgeLabel } from "@/app/lib/store/category";
 
 type SheetProductRowProps = {
@@ -80,6 +83,14 @@ function SheetProductRow({
   const hasVariants = product.variants.length > 0;
   const isMerch = product.storeCategory === "merch";
   const isPresale = draft.status === "presale";
+  // What the price in the draft becomes with the discount in the draft, as
+  // typed, before anything is saved.
+  const draftPrice = parseSheetNumber(draft.price);
+  const draftDiscount = parseSheetNumber(draft.discount);
+  const finalPrice =
+    draftPrice == null || draftDiscount == null
+      ? null
+      : priceWithDiscount(draftPrice, draftDiscount, draft.discountUnit);
 
   return (
     <TableRow>
@@ -193,6 +204,14 @@ function SheetProductRow({
             {draft.discountUnit === "percentage" ? "%" : "Bs"}
           </Button>
         </div>
+        {finalPrice != null && (
+          <p className="mt-1 whitespace-nowrap text-xs text-muted-foreground tabular-nums">
+            Queda en{" "}
+            <span className="font-semibold text-foreground">
+              {formatMoney(finalPrice)}
+            </span>
+          </p>
+        )}
       </SheetCell>
 
       <SheetCell {...cell("window")}>
