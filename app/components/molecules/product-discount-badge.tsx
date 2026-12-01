@@ -29,7 +29,7 @@ export function ProductDiscountBadge({
   return (
     <Badge
       variant="destructive"
-      className={cn("rounded-[0.25rem] px-1.5 py-0 font-semibold", className)}
+      className={cn("px-1.5 py-0 font-semibold", className)}
     >
       <span className="sr-only">Descuento de {label}</span>
       <span aria-hidden>-{label}</span>
