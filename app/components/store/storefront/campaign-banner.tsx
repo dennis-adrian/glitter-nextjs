@@ -4,6 +4,63 @@ import Link from "next/link";
 import { Button } from "@/app/components/ui/button";
 import type { CampaignTextTone } from "@/app/lib/store_campaigns/definitions";
 
+/**
+ * How the banner lays itself out. On the storefront it follows the screen.
+ * The admin preview has no screen of its own to follow: it sits in a narrow
+ * column on a wide monitor, so it asks for one layout or the other outright.
+ */
+export type CampaignBannerLayout = "responsive" | "stacked" | "overlay";
+
+type LayoutClasses = Record<CampaignBannerLayout, string>;
+
+const HEADING_SIZE: LayoutClasses = {
+  responsive: "text-3xl sm:text-4xl lg:text-5xl",
+  stacked: "text-3xl",
+  overlay: "text-5xl",
+};
+
+/** The main image: a strip above the copy, or the whole banner behind it. */
+const IMAGE_BOX: LayoutClasses = {
+  responsive:
+    "relative aspect-[3/2] sm:aspect-[12/5] md:absolute md:inset-0 md:aspect-auto",
+  stacked: "relative aspect-[3/2]",
+  overlay: "absolute inset-0",
+};
+
+const PHONE_IMAGE_BOX: LayoutClasses = {
+  responsive: "relative aspect-[3/2] sm:hidden",
+  stacked: "relative aspect-[3/2]",
+  overlay: "hidden",
+};
+
+/** With a phone image, the main one steps aside where the phone one shows. */
+const IMAGE_BOX_BESIDE_PHONE_IMAGE: LayoutClasses = {
+  responsive: "hidden sm:block",
+  stacked: "hidden",
+  overlay: "",
+};
+
+const FADE: LayoutClasses = {
+  responsive: "hidden md:block",
+  stacked: "hidden",
+  overlay: "block",
+};
+
+const COPY_BOX: LayoutClasses = {
+  responsive:
+    "relative p-6 md:flex md:min-h-[360px] md:w-1/2 md:flex-col md:items-start md:justify-center md:p-9 lg:min-h-[460px] lg:p-12",
+  stacked: "relative p-6",
+  overlay:
+    "relative flex min-h-[460px] w-1/2 flex-col items-start justify-center p-12",
+};
+
+const TEXT_ONLY_BOX: LayoutClasses = {
+  responsive:
+    "p-6 md:flex md:min-h-[360px] md:flex-col md:justify-center md:p-9 lg:min-h-[460px] lg:p-12",
+  stacked: "p-6",
+  overlay: "flex min-h-[460px] flex-col justify-center p-12",
+};
+
 export type CampaignBannerProps = {
   /** The campaign's name, above the title. */
   eyebrow: string;
@@ -31,6 +88,7 @@ export type CampaignBannerProps = {
   heading?: "h1" | "h2" | "h3";
   /** In the admin form: nothing in it is a link. */
   preview?: boolean;
+  layout?: CampaignBannerLayout;
 };
 
 /**
@@ -51,6 +109,7 @@ export default function CampaignBanner({
   cta,
   heading: Heading = "h2",
   preview = false,
+  layout = "responsive",
 }: CampaignBannerProps) {
   const ownColors = !!backgroundColor && !!textColor;
   const lightText = !ownColors && !!imageUrl && textTone === "light";
@@ -61,7 +120,9 @@ export default function CampaignBanner({
   const copy = (
     <>
       <p className="break-words text-sm font-semibold">{eyebrow}</p>
-      <Heading className="mt-2 break-words font-display text-3xl leading-tight tracking-tight sm:text-4xl lg:text-5xl">
+      <Heading
+        className={`mt-2 break-words font-display leading-tight tracking-tight ${HEADING_SIZE[layout]}`}
+      >
         {title}
       </Heading>
       {subtitle && (
@@ -123,7 +184,7 @@ export default function CampaignBanner({
         style={colors}
       >
         {mobileImageUrl && (
-          <div className="relative aspect-[3/2] sm:hidden">
+          <div className={PHONE_IMAGE_BOX[layout]}>
             <Image
               src={mobileImageUrl}
               alt=""
@@ -135,7 +196,7 @@ export default function CampaignBanner({
           </div>
         )}
         <div
-          className={`relative aspect-[3/2] sm:aspect-[12/5] md:absolute md:inset-0 md:aspect-auto ${mobileImageUrl ? "hidden sm:block" : ""}`}
+          className={`${IMAGE_BOX[layout]} ${mobileImageUrl ? IMAGE_BOX_BESIDE_PHONE_IMAGE[layout] : ""}`}
         >
           <Image
             src={imageUrl}
@@ -150,10 +211,10 @@ export default function CampaignBanner({
           aria-hidden="true"
           className={
             ownColors
-              ? "pointer-events-none absolute inset-0 hidden md:block"
+              ? `pointer-events-none absolute inset-0 ${FADE[layout]}`
               : lightText
-                ? "pointer-events-none absolute inset-0 hidden bg-gradient-to-r from-black/90 via-black/60 to-transparent md:block"
-                : "pointer-events-none absolute inset-0 hidden bg-gradient-to-r from-white/95 via-white/60 to-transparent dark:from-background/95 dark:via-background/60 md:block"
+                ? `pointer-events-none absolute inset-0 bg-gradient-to-r from-black/90 via-black/60 to-transparent ${FADE[layout]}`
+                : `pointer-events-none absolute inset-0 bg-gradient-to-r from-white/95 via-white/60 to-transparent dark:from-background/95 dark:via-background/60 ${FADE[layout]}`
           }
           // A fade in the banner's own colour, so it blends into artwork
           // painted on that colour. It is gone by 60% of the width, which
@@ -166,9 +227,7 @@ export default function CampaignBanner({
               : undefined
           }
         />
-        <div className="relative p-6 md:flex md:min-h-[360px] md:w-1/2 md:flex-col md:items-start md:justify-center md:p-9 lg:min-h-[460px] lg:p-12">
-          {copy}
-        </div>
+        <div className={COPY_BOX[layout]}>{copy}</div>
         {bannerLink}
       </section>
     );
@@ -177,7 +236,7 @@ export default function CampaignBanner({
   return (
     <section
       aria-label={`${eyebrow}: ${title}`}
-      className="relative isolate overflow-hidden rounded-2xl bg-brand-lavender p-6 text-brand-ink md:flex md:min-h-[360px] md:flex-col md:justify-center md:p-9 lg:min-h-[460px] lg:p-12"
+      className={`relative isolate overflow-hidden rounded-2xl bg-brand-lavender text-brand-ink ${TEXT_ONLY_BOX[layout]}`}
       style={colors}
     >
       <div className="flex flex-col items-start">{copy}</div>

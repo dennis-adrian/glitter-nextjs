@@ -1,6 +1,9 @@
 "use client";
 
-import CampaignBanner from "@/app/components/store/storefront/campaign-banner";
+import ScaledPreview from "@/app/components/store/campaigns/scaled-preview";
+import CampaignBanner, {
+  type CampaignBannerProps,
+} from "@/app/components/store/storefront/campaign-banner";
 import { Button } from "@/app/components/ui/button";
 import { Input } from "@/app/components/ui/input";
 import {
@@ -20,6 +23,9 @@ import {
   contrastRatio,
 } from "@/app/lib/store_campaigns/colors";
 import type { CampaignTextTone } from "@/app/lib/store_campaigns/definitions";
+
+/** The banner's width on a wide screen: the storefront's content column. */
+const DESKTOP_PREVIEW_WIDTH = 1216;
 
 export type BannerDraft = {
   /** Stable while the form is open; never sent. */
@@ -67,6 +73,24 @@ export default function CampaignBannerFields({
     BANNER_COLOR_PATTERN.test(banner.textColor) &&
     contrastRatio(banner.backgroundColor, banner.textColor) <
       MIN_BANNER_CONTRAST;
+
+  const preview = {
+    preview: true,
+    heading: "h3",
+    eyebrow: campaignName.trim() || "Nombre de la campaña",
+    title: banner.title.trim() || "Título del banner",
+    subtitle: banner.subtitle.trim() || null,
+    imageUrl: isAllowedProgramArtworkUrl(banner.imageUrl)
+      ? banner.imageUrl
+      : null,
+    mobileImageUrl: isAllowedProgramArtworkUrl(banner.mobileImageUrl)
+      ? banner.mobileImageUrl
+      : null,
+    textTone: banner.textTone,
+    backgroundColor: banner.backgroundColor || null,
+    textColor: banner.textColor || null,
+    cta: isMain ? "Ver ofertas" : `Ver ${targetLabel}`,
+  } satisfies CampaignBannerProps;
 
   return (
     <li className="space-y-4 rounded-xl border p-4">
@@ -249,26 +273,16 @@ export default function CampaignBannerFields({
       )}
 
       <div className="space-y-2">
-        <p className="text-sm font-medium">Vista previa</p>
-        <CampaignBanner
-          preview
-          heading="h3"
-          eyebrow={campaignName.trim() || "Nombre de la campaña"}
-          title={banner.title.trim() || "Título del banner"}
-          subtitle={banner.subtitle.trim() || null}
-          imageUrl={
-            isAllowedProgramArtworkUrl(banner.imageUrl) ? banner.imageUrl : null
-          }
-          mobileImageUrl={
-            isAllowedProgramArtworkUrl(banner.mobileImageUrl)
-              ? banner.mobileImageUrl
-              : null
-          }
-          textTone={banner.textTone}
-          backgroundColor={banner.backgroundColor || null}
-          textColor={banner.textColor || null}
-          cta={isMain ? "Ver ofertas" : `Ver ${targetLabel}`}
-        />
+        <p className="text-sm font-medium">Vista previa en pantallas grandes</p>
+        <ScaledPreview width={DESKTOP_PREVIEW_WIDTH}>
+          <CampaignBanner {...preview} layout="overlay" />
+        </ScaledPreview>
+      </div>
+      <div className="space-y-2">
+        <p className="text-sm font-medium">Vista previa en el teléfono</p>
+        <div className="max-w-sm">
+          <CampaignBanner {...preview} layout="stacked" />
+        </div>
       </div>
     </li>
   );
