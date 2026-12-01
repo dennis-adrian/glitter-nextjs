@@ -69,11 +69,13 @@ export default function ProductDetailContent({
     hasVariants && selectedVariant
       ? getProductPriceAtPurchase(product, selectedVariant, now)
       : getLowestVisibleVariantPrice(product, now);
+  // The discount comes off a variant's own price too, so the price it is
+  // struck against is the selected variant's, when it has one.
+  const listedPrice =
+    (hasVariants ? selectedVariant?.price : null) ?? product.price;
   const originalPrice =
-    selectedVariant?.price == null &&
-    getActiveDiscount(product, now) &&
-    Math.abs(product.price - price) > 0.001
-      ? product.price
+    getActiveDiscount(product, now) && listedPrice - price > 0.001
+      ? listedPrice
       : null;
   const selectedImageUrl = selectedVariant
     ? getProductVariantImageUrl(product, selectedVariant)

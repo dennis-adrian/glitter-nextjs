@@ -3288,6 +3288,90 @@ export const merchCollections = pgTable("merch_collections", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
+/**
+ * A sale season on the Tiendita storefront (Cyber Week): a name, a window, an
+ * announcement and banners. Presentation only: prices and discounts stay on
+ * the products, which join a campaign by hand.
+ */
+export const storeCampaigns = pgTable(
+  "store_campaigns",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    /** Public URL segment under /merch/campaign. */
+    slug: text("slug").notNull().unique(),
+    startsAt: timestamp("starts_at").notNull(),
+    /** Exclusive, like a discount window's end. */
+    endsAt: timestamp("ends_at").notNull(),
+    /** Off keeps it a draft, whatever its dates. */
+    isEnabled: boolean("is_enabled").default(false).notNull(),
+    /** One line above the store header while the campaign runs. */
+    announcementText: text("announcement_text"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    check("store_campaigns_window_ordered", sql`${t.endsAt} > ${t.startsAt}`),
+  ],
+);
+
+export const storeCampaignProducts = pgTable(
+  "store_campaign_products",
+  {
+    campaignId: integer("campaign_id")
+      .notNull()
+      .references(() => storeCampaigns.id, { onDelete: "cascade" }),
+    productId: integer("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.campaignId, t.productId] }),
+    index("store_campaign_products_product_idx").on(t.productId),
+  ],
+);
+
+export const storeCampaignBanners = pgTable(
+  "store_campaign_banners",
+  {
+    id: serial("id").primaryKey(),
+    campaignId: integer("campaign_id")
+      .notNull()
+      .references(() => storeCampaigns.id, { onDelete: "cascade" }),
+    /** The category it promotes; null is the campaign's own banner. */
+    productCategoryId: integer("product_category_id").references(
+      () => productCategories.id,
+      { onDelete: "cascade" },
+    ),
+    title: text("title").notNull(),
+    subtitle: text("subtitle"),
+    imageUrl: text("image_url"),
+    /** Artwork drawn for a phone's 3:2 slot; without it the image is cropped. */
+    mobileImageUrl: text("mobile_image_url"),
+    textTone: text("text_tone", { enum: ["dark", "light"] })
+      .notNull()
+      .default("dark"),
+    /** "#rrggbb", set together or not at all. They replace the text tone. */
+    backgroundColor: text("background_color"),
+    textColor: text("text_color"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    // One banner of its own and one per category.
+    uniqueIndex("store_campaign_banners_main_unique")
+      .on(t.campaignId)
+      .where(sql`${t.productCategoryId} IS NULL`),
+    uniqueIndex("store_campaign_banners_category_unique")
+      .on(t.campaignId, t.productCategoryId)
+      .where(sql`${t.productCategoryId} IS NOT NULL`),
+    // Both unique indexes are partial, so neither serves "this campaign's
+    // banners" or the cascade from a deleted campaign.
+    index("store_campaign_banners_campaign_idx").on(t.campaignId),
+    index("store_campaign_banners_category_idx").on(t.productCategoryId),
+  ],
+);
+
 // Products can appear in multiple independently managed collections.
 export const merchCollectionProducts = pgTable(
   "merch_collection_products",

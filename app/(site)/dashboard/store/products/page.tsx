@@ -13,6 +13,7 @@ import {
   toProductListRows,
 } from "@/app/lib/products/bulk-queries";
 import { fetchProducts } from "@/app/lib/products/queries";
+import { fetchCampaigns } from "@/app/lib/store_campaigns/queries";
 import { LOW_STOCK_FILTER_PARAM } from "@/app/lib/products/low-stock";
 import { PRODUCT_CATEGORY_PARAM } from "@/app/lib/product_categories/definitions";
 import { fetchProductCategories } from "@/app/lib/product_categories/queries";
@@ -34,12 +35,15 @@ async function loadProductsList(
     searchParams[STORE_CATEGORY_SCOPE_PARAM],
   );
   const storeCategory = toConcreteStoreCategory(scope) ?? undefined;
-  const [products, categories, collections, memberships] = await Promise.all([
-    fetchProducts("updatedAt", { storeCategory }),
-    fetchProductCategories(storeCategory),
-    fetchCollectionOptions(),
-    fetchCollectionMemberships(),
-  ]);
+  const [products, categories, collections, memberships, campaigns] =
+    await Promise.all([
+      fetchProducts("updatedAt", { storeCategory }),
+      fetchProductCategories(storeCategory),
+      fetchCollectionOptions(),
+      fetchCollectionMemberships(),
+      fetchCampaigns(),
+    ]);
+  const now = new Date();
 
   // `?stock=low` (the dashboard's alert link) and `?tipo=` (a category's
   // "see its products" link) arrive as filters the admin can then change.
@@ -53,6 +57,10 @@ async function loadProductsList(
       storeCategory: section,
     })),
     collections,
+    // A campaign that is over takes no more products.
+    campaigns: campaigns
+      .filter((campaign) => campaign.endsAt.getTime() > now.getTime())
+      .map(({ id, name }) => ({ id, name })),
     initialFilters: {
       productCategory: resolveProductCategoryParam(
         searchParams[PRODUCT_CATEGORY_PARAM],

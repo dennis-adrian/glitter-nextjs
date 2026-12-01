@@ -14,6 +14,7 @@ import {
 } from "@/app/components/ui/dropdown-menu";
 import { Checkbox } from "@/app/components/ui/checkbox";
 import { formatMoney } from "@/app/lib/formatters";
+import { priceWithDiscount } from "@/app/lib/products/discounted-price";
 import {
   formatDiscount,
   formatDiscountWindow,
@@ -71,7 +72,13 @@ export default function ProductCard({
   // "Disponible" is the default, so it earns no pill; the other states do.
   const showStatusBadge = product.status !== "available";
   const discount = product.discount ?? 0;
-  // As the table's discount column: the window, and whether it is over.
+  // As the table's discount column: what the price becomes, the window, and
+  // whether it is over.
+  const finalPrice = priceWithDiscount(
+    product.price,
+    discount,
+    product.discountUnit,
+  );
   const discountEnded =
     product.discountEndsAt != null && product.discountEndsAt <= new Date();
   const discountWindow = formatDiscountWindow(
@@ -160,6 +167,10 @@ export default function ProductCard({
             {product.productCategoryName ?? "Sin categoría"}
             {discount > 0 &&
               ` · ${formatDiscount(discount, product.discountUnit)} de descuento${
+                finalPrice == null || discountEnded
+                  ? ""
+                  : `, queda en ${formatMoney(finalPrice)}`
+              }${
                 discountWindow
                   ? `. ${discountEnded ? "Ya terminó. " : ""}${discountWindow}`
                   : ""

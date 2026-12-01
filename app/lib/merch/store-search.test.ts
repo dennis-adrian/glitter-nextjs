@@ -119,6 +119,20 @@ describe("storeSearchPrice", () => {
     ).toMatchObject({ amount: 100, from: false });
   });
 
+  it("takes the discount off variants' own prices", () => {
+    const onSale = product(1, "A", {
+      discount: 10,
+      variantPrices: [null, 150, 80],
+    });
+    // 90, 135 and 72: the cheapest is the 80 variant at 10% off.
+    expect(storeSearchPrice(onSale, now)).toEqual({
+      amount: expect.closeTo(72, 6),
+      original: 80,
+      from: true,
+      rental: false,
+    });
+  });
+
   it("shows the rental price of a product that is only rented", () => {
     expect(storeSearchPrice(product(1, "A", { rentalPrice: 35 }), now)).toEqual(
       { amount: 35, original: null, from: false, rental: true },

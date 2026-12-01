@@ -208,6 +208,7 @@ export const SCREENS: Record<string, ScreenDef> = {
 
   // Tiendita
   "/merch/category/[slug]": { title: "Categoría", parent: "/merch" },
+  "/merch/campaign/[slug]": { title: "Campaña", parent: "/merch" },
   "/supplies/category/[slug]": { title: "Categoría", parent: "/supplies" },
   "/merch/collections/[slug]": { title: "Colección", parent: "/merch" },
   "/merch/combos/[slug]": { title: "Combo", parent: "/merch" },
@@ -334,6 +335,14 @@ export const SCREENS: Record<string, ScreenDef> = {
   "/dashboard/store/categories/[id]/edit": {
     title: "Editar categoría",
     parent: "/dashboard/store/categories",
+  },
+  "/dashboard/store/campaigns/add": {
+    title: "Nueva campaña",
+    parent: "/dashboard/store/campaigns",
+  },
+  "/dashboard/store/campaigns/[id]/edit": {
+    title: "Editar campaña",
+    parent: "/dashboard/store/campaigns",
   },
   "/dashboard/store/collections/add": {
     title: "Crear colección",

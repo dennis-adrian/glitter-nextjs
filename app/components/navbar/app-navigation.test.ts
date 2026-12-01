@@ -198,6 +198,7 @@ describe("buildAppNavigation groups", () => {
       "/dashboard/store/categories",
       "/dashboard/store/collections",
       "/dashboard/store/bundles",
+      "/dashboard/store/campaigns",
       "/dashboard/store/showcase",
       "/dashboard/store/settings",
     ]);
