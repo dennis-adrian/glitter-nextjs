@@ -1,74 +1,55 @@
 "use client";
 
 import { Search } from "lucide-react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import StoreSearchResults from "@/app/components/store/storefront/store-search-results";
-import {
-  searchStoreProducts,
-  type StoreSearchProduct,
-} from "@/app/lib/merch/store-search";
+import { useStoreSearch } from "@/app/components/store/storefront/use-store-search";
+import type { StoreSearchProduct } from "@/app/lib/merch/store-search";
 import { cn } from "@/app/lib/utils";
 
 /**
- * The store's search, in its header. It always searches the whole merch
- * catalog, from whichever store page it is used on. Matching products show
- * under the field as the person types; Enter, or the panel's last row, takes
- * them to the full list in the catalog.
+ * The store's search, in its header on a wide screen (a phone types in the
+ * search page). Matching products show under the field as the person types;
+ * Enter, or the panel's last row, takes them to the results page.
  */
 export default function StoreSearch({
   products,
   className,
-  autoFocus,
-  onSearch,
 }: {
   /** The catalog to search, already in the browser. */
   products: StoreSearchProduct[];
   className?: string;
-  autoFocus?: boolean;
-  /** Called once the person leaves for a result, to put the field away. */
-  onSearch?: () => void;
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const params = useSearchParams();
   const panelId = useId();
-  const onCatalog = pathname === "/merch";
-  const urlQuery = onCatalog ? (params.get("q") ?? "") : "";
-
-  const [value, setValue] = useState(urlQuery);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const { value, setValue, query, results, total, allResultsHref, submit } =
+    useStoreSearch(products);
   const [open, setOpen] = useState(false);
-  // The URL can change the search from outside this field (a cleared filter,
-  // leaving the catalog). Follow it then.
-  const [seenUrlQuery, setSeenUrlQuery] = useState(urlQuery);
-  if (urlQuery !== seenUrlQuery) {
-    setSeenUrlQuery(urlQuery);
-    setValue(urlQuery);
-  }
-
-  const query = value.trim();
-  const { results, total } = searchStoreProducts(products, query);
   const showPanel = open && query.length > 0;
 
-  // On the catalog itself the order and availability stay as chosen.
-  const next = new URLSearchParams(onCatalog ? params.toString() : "");
-  next.delete("collection");
-  if (query) next.set("q", query);
-  else next.delete("q");
-  const allResultsHref = `/merch${next.size ? `?${next}` : ""}#catalogo`;
-
-  function leave() {
-    setOpen(false);
-    onSearch?.();
-  }
+  // A press anywhere else closes the panel. The field losing focus cannot be
+  // what closes it: Safari and every touch browser leave a tapped link
+  // unfocused, so the blur looks like focus leaving and the panel would be
+  // gone before the tap on a result became a click.
+  useEffect(() => {
+    if (!showPanel) return;
+    function onPointerDown(event: PointerEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [showPanel]);
 
   return (
     <div
+      ref={rootRef}
       className={cn("relative min-w-0", className)}
       onBlur={(event) => {
-        // Focus moving into the panel (a result being chosen) keeps it open.
-        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+        // Tabbing on to something outside closes it. A blur that names no
+        // next element (a tapped link, a dismissed keyboard) does not.
+        const next = event.relatedTarget;
+        if (next && !event.currentTarget.contains(next)) setOpen(false);
       }}
       onKeyDown={(event) => {
         if (event.key === "Escape" && showPanel) {
@@ -82,16 +63,15 @@ export default function StoreSearch({
         className="flex min-w-0 items-center gap-2 rounded-full border bg-background px-4 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/30"
         onSubmit={(event) => {
           event.preventDefault();
-          // An empty field has nothing to take anyone to the catalog for.
-          if (!query && !onCatalog) return;
-          router.push(allResultsHref, { scroll: !onCatalog });
-          leave();
+          if (submit()) setOpen(false);
         }}
       >
         <Search
           className="size-4 shrink-0 text-muted-foreground"
           aria-hidden="true"
         />
+        {/* 16px on a touch screen: iOS zooms the page into any field with
+            smaller text and leaves it zoomed. */}
         <input
           value={value}
           onChange={(event) => {
@@ -103,10 +83,9 @@ export default function StoreSearch({
           type="search"
           enterKeyHint="search"
           autoComplete="off"
-          autoFocus={autoFocus}
           aria-label="Buscar en la tiendita"
           placeholder="Buscar en la tiendita"
-          className="min-h-10 min-w-0 flex-1 bg-transparent py-2 text-sm outline-none"
+          className="min-h-10 min-w-0 flex-1 bg-transparent py-2 text-sm outline-none [@media(pointer:coarse)]:text-base"
         />
       </form>
       {showPanel ? (
@@ -116,7 +95,7 @@ export default function StoreSearch({
           results={results}
           total={total}
           allResultsHref={allResultsHref}
-          onNavigate={leave}
+          onNavigate={() => setOpen(false)}
         />
       ) : null}
     </div>

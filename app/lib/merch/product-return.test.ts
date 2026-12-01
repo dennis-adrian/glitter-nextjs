@@ -28,6 +28,20 @@ it("returns to the filtered full store", async () => {
   });
 });
 
+it("returns to a search's results, by its words alone", async () => {
+  await expect(
+    resolveMerchProductReturn(1, "/merch/search?sale=1&q=tote%20gatos"),
+  ).resolves.toEqual({
+    href: "/merch/search?q=tote%20gatos",
+    label: "Volver a los resultados",
+  });
+  // A search page with no search has no results to go back to.
+  await expect(resolveMerchProductReturn(1, "/merch/search")).resolves.toEqual({
+    href: "/merch",
+    label: "Volver a la tienda",
+  });
+});
+
 it("defaults direct product visits to the merch store", async () => {
   await expect(resolveMerchProductReturn(1, undefined)).resolves.toEqual({
     href: "/merch",

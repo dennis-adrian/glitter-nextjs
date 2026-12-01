@@ -1,6 +1,10 @@
 import { fetchPublicMerchCollection } from "./collections";
 import type { MerchCollection } from "./definitions";
-import { merchCollectionPath } from "./paths";
+import {
+  merchCollectionPath,
+  STORE_SEARCH_PATH,
+  storeSearchPath,
+} from "./paths";
 
 type ReturnLink = { href: string; label: string };
 
@@ -64,6 +68,9 @@ async function resolveMerchReturn(
 
   if (url.pathname === "/merch")
     return { href: `/merch${suffix}`, label: fallback.label };
+  // A search's results: back to the same words. Its filters are not kept.
+  if (url.pathname === STORE_SEARCH_PATH && query && query.length <= 200)
+    return { href: storeSearchPath(query), label: "Volver a los resultados" };
 
   const slug = collectionPath.exec(url.pathname)?.[1];
   if (!slug) return fallback;

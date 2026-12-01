@@ -209,6 +209,7 @@ export const SCREENS: Record<string, ScreenDef> = {
   // Tiendita
   "/merch/category/[slug]": { title: "Categoría", parent: "/merch" },
   "/merch/campaign/[slug]": { title: "Campaña", parent: "/merch" },
+  "/merch/search": { title: "Buscar", parent: "/merch" },
   "/supplies/category/[slug]": { title: "Categoría", parent: "/supplies" },
   "/merch/collections/[slug]": { title: "Colección", parent: "/merch" },
   "/merch/combos/[slug]": { title: "Combo", parent: "/merch" },

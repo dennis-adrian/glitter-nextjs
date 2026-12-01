@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { StoreSearchProduct } from "@/app/lib/merch/store-search";
 
 const state = vi.hoisted(() => ({
-  pathname: "/merch",
+  pathname: "/merch/search",
   search: "",
   push: vi.fn(),
 }));
@@ -35,7 +35,7 @@ const products = [
 ];
 
 beforeEach(() => {
-  state.pathname = "/merch";
+  state.pathname = "/merch/search";
   state.search = "";
   state.push.mockClear();
 });
@@ -58,13 +58,15 @@ const resultLinks = () =>
 it("shows matching products under the field as the person types, with nothing to press", () => {
   render(<StoreSearch products={products} />);
   expect(screen.queryByRole("button")).toBeNull();
+  // 16px on a touch screen, or iOS zooms into the field and stays zoomed.
+  expect(field().className).toContain("[@media(pointer:coarse)]:text-base");
   expect(panel()).toBeNull();
 
   type("tote");
   expect(resultLinks()).toEqual([
     ["Totebag GatosBs100", "/store/products/p-1"],
     ["Tote clásicaBs100", "/store/products/p-2"],
-    ["Ver los 2 resultados", "/merch?q=tote#catalogo"],
+    ["Ver los 2 resultados", "/merch/search?q=tote"],
   ]);
   // Typing alone takes nobody anywhere.
   expect(state.push).not.toHaveBeenCalled();
@@ -77,7 +79,7 @@ it("shows a few results and says how many there are in all", () => {
   expect(links).toHaveLength(7);
   expect(links.at(-1)).toEqual([
     "Ver los 8 resultados",
-    "/merch?q=sticker#catalogo",
+    "/merch/search?q=sticker",
   ]);
 });
 
@@ -90,18 +92,13 @@ it("says so when nothing matches, and closes without a search", () => {
   expect(panel()).toBeNull();
 });
 
-it("goes to the full list on Enter, keeping the catalog's other choices", () => {
-  state.search = "sort=price-asc&collection=festicker";
-  const onSearch = vi.fn();
-  render(<StoreSearch products={products} onSearch={onSearch} />);
+it("goes to the results page on Enter, as a new search without the last one's filters", () => {
+  state.search = "q=pin&sort=price-asc&sale=1";
+  render(<StoreSearch products={products} />);
 
   type("tote");
   fireEvent.submit(field().closest("form")!);
-  expect(state.push).toHaveBeenCalledWith(
-    "/merch?sort=price-asc&q=tote#catalogo",
-    { scroll: false },
-  );
-  expect(onSearch).toHaveBeenCalledTimes(1);
+  expect(state.push).toHaveBeenCalledWith("/merch/search?q=tote");
   expect(panel()).toBeNull();
 });
 
@@ -113,7 +110,7 @@ it("searches the whole catalog from another store page", () => {
   type("pin");
   expect(resultLinks().at(-1)).toEqual([
     "Ver el resultado en la tienda",
-    "/merch?q=pin#catalogo",
+    "/merch/search?q=pin",
   ]);
 
   // An empty search is no reason to leave the page.
@@ -123,8 +120,7 @@ it("searches the whole catalog from another store page", () => {
 });
 
 it("closes on Escape and when a result is chosen", () => {
-  const onSearch = vi.fn();
-  render(<StoreSearch products={products} onSearch={onSearch} />);
+  render(<StoreSearch products={products} />);
 
   type("tote");
   fireEvent.keyDown(field(), { key: "Escape" });
@@ -134,7 +130,36 @@ it("closes on Escape and when a result is chosen", () => {
   type("tote");
   fireEvent.click(screen.getByRole("link", { name: /Totebag Gatos/ }));
   expect(panel()).toBeNull();
-  expect(onSearch).toHaveBeenCalledTimes(1);
+});
+
+it("stays open when the field loses focus to nothing, as a tapped result does on a touch screen", () => {
+  render(<StoreSearch products={products} />);
+  type("tote");
+
+  // Safari and touch browsers do not focus a tapped link: the field blurs
+  // with no next element, before the tap becomes a click.
+  fireEvent.blur(field(), { relatedTarget: null });
+  expect(resultLinks()).toHaveLength(3);
+});
+
+it("closes on a press outside it and on tabbing out of it", () => {
+  render(
+    <>
+      <StoreSearch products={products} />
+      <button type="button">Afuera</button>
+    </>,
+  );
+  const outside = screen.getByRole("button", { name: "Afuera" });
+
+  type("tote");
+  fireEvent.pointerDown(panel()!.querySelector("a")!);
+  expect(panel()).not.toBeNull();
+  fireEvent.pointerDown(outside);
+  expect(panel()).toBeNull();
+
+  type("tote");
+  fireEvent.blur(field(), { relatedTarget: outside });
+  expect(panel()).toBeNull();
 });
 
 it("follows the URL when the search is cleared from outside the field", () => {
