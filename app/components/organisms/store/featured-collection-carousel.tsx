@@ -9,6 +9,8 @@ import {
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { Button } from "@/app/components/ui/button";
 import type { MerchCollection } from "@/app/lib/merch/definitions";
+import CampaignBanner from "@/app/components/store/storefront/campaign-banner";
+import type { CampaignSlide } from "@/app/lib/store_campaigns/storefront";
 import CollectionBanner from "./collection-banner";
 
 const ROTATION_MS = 8000;
@@ -35,9 +37,21 @@ function getPageHidden() {
 
 export default function FeaturedCollectionCarousel({
   collections,
+  campaignSlides = [],
 }: {
   collections: MerchCollection[];
+  /** Running campaigns' banners. They go first. */
+  campaignSlides?: CampaignSlide[];
 }) {
+  const slides = [
+    ...campaignSlides.map((slide) => (
+      <CampaignBanner key={slide.id} {...slide.banner} heading="h1" />
+    )),
+    ...collections.map((collection) => (
+      <CollectionBanner key={collection.id} collection={collection} />
+    )),
+  ];
+  const onlyCollections = campaignSlides.length === 0;
   const [activeIndex, setActiveIndex] = useState(0);
   const [manualPause, setManualPause] = useState<boolean | null>(null);
   const [interacting, setInteracting] = useState(false);
@@ -52,23 +66,22 @@ export default function FeaturedCollectionCarousel({
     () => false,
   );
   const paused = manualPause ?? reducedMotion;
-  const currentIndex = activeIndex < collections.length ? activeIndex : 0;
+  const currentIndex = activeIndex < slides.length ? activeIndex : 0;
 
   useEffect(() => {
-    if (collections.length < 2 || paused || interacting || pageHidden) return;
+    if (slides.length < 2 || paused || interacting || pageHidden) return;
     const timer = window.setInterval(
-      () => setActiveIndex((index) => (index + 1) % collections.length),
+      () => setActiveIndex((index) => (index + 1) % slides.length),
       ROTATION_MS,
     );
     return () => window.clearInterval(timer);
-  }, [collections.length, paused, interacting, pageHidden]);
+  }, [slides.length, paused, interacting, pageHidden]);
 
-  if (collections.length === 0) return null;
-  if (collections.length === 1)
-    return <CollectionBanner collection={collections[0]} />;
+  if (slides.length === 0) return null;
+  if (slides.length === 1) return slides[0];
 
   function showIndex(index: number) {
-    setActiveIndex((index + collections.length) % collections.length);
+    setActiveIndex((index + slides.length) % slides.length);
     setManualPause(true);
   }
 
@@ -81,7 +94,9 @@ export default function FeaturedCollectionCarousel({
   return (
     <div
       role="region"
-      aria-label="Colecciones destacadas"
+      aria-label={
+        onlyCollections ? "Colecciones destacadas" : "Campañas y colecciones"
+      }
       aria-roledescription="carrusel"
     >
       <div
@@ -92,18 +107,20 @@ export default function FeaturedCollectionCarousel({
         onFocusCapture={() => setInteracting(true)}
         onBlurCapture={onBannerBlur}
       >
-        <CollectionBanner collection={collections[currentIndex]} />
+        {slides[currentIndex]}
       </div>
       <div className="mt-3 flex items-center justify-end gap-2">
         <span className="mr-2 text-xs text-muted-foreground">
-          {currentIndex + 1} / {collections.length}
+          {currentIndex + 1} / {slides.length}
         </span>
         <Button
           type="button"
           variant="outline"
           size="icon"
           className="size-9"
-          aria-label="Ver colección anterior"
+          aria-label={
+            onlyCollections ? "Ver colección anterior" : "Ver banner anterior"
+          }
           onClick={() => showIndex(currentIndex - 1)}
         >
           <ChevronLeft className="size-4" aria-hidden="true" />
@@ -113,7 +130,9 @@ export default function FeaturedCollectionCarousel({
           variant="outline"
           size="icon"
           className="size-9"
-          aria-label="Ver siguiente colección"
+          aria-label={
+            onlyCollections ? "Ver siguiente colección" : "Ver siguiente banner"
+          }
           onClick={() => showIndex(currentIndex + 1)}
         >
           <ChevronRight className="size-4" aria-hidden="true" />

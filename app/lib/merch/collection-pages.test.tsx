@@ -28,6 +28,9 @@ vi.mock("@/app/lib/products/queries", () => ({ fetchProducts: vi.fn() }));
 vi.mock("@/app/lib/product_categories/queries", () => ({
   fetchPublicProductCategories: vi.fn().mockResolvedValue([]),
 }));
+vi.mock("@/app/lib/store_campaigns/queries", () => ({
+  fetchActiveCampaigns: vi.fn().mockResolvedValue([]),
+}));
 vi.mock("@/app/lib/merch/bundles", () => ({
   fetchPublicBundles: async () => [],
 }));

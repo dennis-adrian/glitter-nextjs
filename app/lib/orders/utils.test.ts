@@ -367,9 +367,34 @@ describe("getActiveDiscount", () => {
     ).toBe(70);
   });
 
-  it("leaves a variant's own price alone", () => {
-    expect(getProductPriceAtPurchase(product(), { price: 55 }, inside)).toBe(
-      55,
+  it("takes the discount off a variant's own price", () => {
+    // 20% off 55, not off the product's 100.
+    expect(
+      getProductPriceAtPurchase(product(), { price: 55 }, inside),
+    ).toBeCloseTo(44, 6);
+    expect(
+      getProductPriceAtPurchase(
+        product({ discount: 30, discountUnit: "amount" }),
+        { price: 55 },
+        inside,
+      ),
+    ).toBe(25);
+    // A variant without a price of its own sells at the product's.
+    expect(getProductPriceAtPurchase(product(), { price: null }, inside)).toBe(
+      80,
     );
+  });
+
+  it("leaves a variant's own price alone outside the window", () => {
+    const item = product({ discountStartsAt: start, discountEndsAt: end });
+    expect(getProductPriceAtPurchase(item, { price: 55 }, before)).toBe(55);
+    expect(getProductPriceAtPurchase(item, { price: 55 }, end)).toBe(55);
+  });
+
+  it("never gives a variant away to an amount that is not below its price", () => {
+    const item = product({ discount: 30, discountUnit: "amount" });
+    expect(getProductPriceAtPurchase(item, { price: 30 }, inside)).toBe(30);
+    expect(getProductPriceAtPurchase(item, { price: 20 }, inside)).toBe(20);
+    expect(getProductPriceAtPurchase(item, { price: 31 }, inside)).toBe(1);
   });
 });

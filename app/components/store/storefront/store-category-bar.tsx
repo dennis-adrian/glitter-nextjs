@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import CategoryBar from "@/app/components/store/storefront/category-bar";
 import { fetchPublicProductCategories } from "@/app/lib/product_categories/queries";
 import type { StoreCategory } from "@/app/lib/store/category";
+import { fetchActiveCampaigns } from "@/app/lib/store_campaigns/queries";
 import { resolveSectionClosure } from "@/app/lib/store_settings/closure";
 import { getCurrentUserProfile } from "@/app/lib/users/helpers";
 
@@ -14,7 +15,8 @@ import { getCurrentUserProfile } from "@/app/lib/users/helpers";
  * The header renders outside the pages' own gates, so the bar applies them
  * itself. It shows nothing while the section is closed, nothing in Insumos
  * to anyone but a verified profile, and nothing while the section has no
- * category to offer, so a store without categories looks as it always did.
+ * category or campaign to offer, so a store without them looks as it always
+ * did.
  */
 export default async function StoreCategoryBar({
   section,
@@ -30,12 +32,17 @@ export default async function StoreCategoryBar({
     if (profile?.status !== "verified") return null;
   }
 
-  const categories = await fetchPublicProductCategories(section);
-  if (categories.length === 0) return null;
+  // Campaigns are Tiendita's only.
+  const [categories, campaigns] = await Promise.all([
+    fetchPublicProductCategories(section),
+    section === "merch" ? fetchActiveCampaigns() : [],
+  ]);
+  if (categories.length === 0 && campaigns.length === 0) return null;
   return (
     <CategoryBar
       section={section}
       categories={categories.map(({ slug, name }) => ({ slug, name }))}
+      campaigns={campaigns.map(({ slug, name }) => ({ slug, name }))}
     />
   );
 }

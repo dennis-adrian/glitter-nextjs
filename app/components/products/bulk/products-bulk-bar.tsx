@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BadgePercentIcon,
   EyeIcon,
   EyeOffIcon,
   FolderIcon,
@@ -18,6 +19,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import BulkCategoryDialog from "@/app/components/products/bulk/bulk-category-dialog";
+import BulkCampaignDialog from "@/app/components/products/bulk/bulk-campaign-dialog";
 import BulkCollectionDialog from "@/app/components/products/bulk/bulk-collection-dialog";
 import BulkDeleteDialog from "@/app/components/products/bulk/bulk-delete-dialog";
 import BulkDiscountDialog from "@/app/components/products/bulk/bulk-discount-dialog";
@@ -37,14 +39,22 @@ import {
   BULK_MAX_PRODUCTS,
   bulkEditHref,
   categoryActionBlockedReason,
+  campaignActionBlockedReason,
   collectionActionBlockedReason,
+  type CampaignOption,
   type CollectionOption,
   type ProductListRow,
   type SheetCategoryOption,
 } from "@/app/lib/products/bulk-edit";
 import { cn } from "@/lib/utils";
 
-type DialogKey = "price" | "discount" | "category" | "collection" | "delete";
+type DialogKey =
+  | "price"
+  | "discount"
+  | "category"
+  | "collection"
+  | "campaign"
+  | "delete";
 
 type BarAction = {
   key: string;
@@ -60,6 +70,7 @@ type ProductsBulkBarProps = {
   selected: ProductListRow[];
   categories: SheetCategoryOption[];
   collections: CollectionOption[];
+  campaigns: CampaignOption[];
   onClear: () => void;
   /**
    * `inline` sits above the table, which keeps itself inside the viewport.
@@ -73,6 +84,7 @@ export default function ProductsBulkBar({
   selected,
   categories,
   collections,
+  campaigns,
   onClear,
   placement,
 }: ProductsBulkBarProps) {
@@ -132,6 +144,13 @@ export default function ProductsBulkBar({
       icon: FolderIcon,
       blocked: overLimit ?? collectionActionBlockedReason(selected),
       onSelect: () => setDialog("collection"),
+    },
+    {
+      key: "campaign",
+      label: "Campaña",
+      icon: BadgePercentIcon,
+      blocked: overLimit ?? campaignActionBlockedReason(selected),
+      onSelect: () => setDialog("campaign"),
     },
     {
       key: "show",
@@ -357,6 +376,9 @@ export default function ProductsBulkBar({
       )}
       {dialog === "collection" && (
         <BulkCollectionDialog {...dialogProps} collections={collections} />
+      )}
+      {dialog === "campaign" && (
+        <BulkCampaignDialog {...dialogProps} campaigns={campaigns} />
       )}
       {dialog === "delete" && <BulkDeleteDialog {...dialogProps} />}
     </>

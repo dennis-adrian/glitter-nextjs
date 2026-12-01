@@ -30,6 +30,7 @@ import type { MerchCollection } from "@/app/lib/merch/definitions";
 import type { BaseProductWithImages } from "@/app/lib/products/definitions";
 import type { RentalEligibilityContext } from "@/app/lib/rentals/types";
 import type { StoreCategory } from "@/app/lib/store/category";
+import { CAMPAIGN_PARAM } from "@/app/lib/store_campaigns/definitions";
 
 export type CategoryCatalogProps = {
   section: StoreCategory;
@@ -40,9 +41,17 @@ export type CategoryCatalogProps = {
   collections?: MerchCollection[];
   rentalEligible?: boolean;
   rentalContexts?: RentalEligibilityContext[];
+  /** The page's own path, when it is not the category's (a campaign). */
+  basePath?: string;
+  /** A campaign banner, between the breadcrumbs and the title. */
+  banner?: React.ReactNode;
+  emptyTitle?: string;
 };
 
-/** A product category's page: its products, filters and order. */
+/**
+ * A product category's page: its products, filters and order. A campaign's
+ * page is the same list under another path.
+ */
 export default function CategoryCatalog({
   section,
   category,
@@ -50,14 +59,25 @@ export default function CategoryCatalog({
   collections = [],
   rentalEligible,
   rentalContexts,
+  basePath: pagePath,
+  banner,
+  emptyTitle = "Todavía no hay productos en esta categoría",
 }: CategoryCatalogProps) {
   const router = useRouter();
-  const filters = parseCategoryFilters(useSearchParams());
-  const basePath = storeCategoryPath(section, category.slug);
+  const searchParams = useSearchParams();
+  const filters = parseCategoryFilters(searchParams);
+  const basePath = pagePath ?? storeCategoryPath(section, category.slug);
+  // The campaign that led here stays in the address while the visitor
+  // filters, so its banner does not swap for another's under them.
+  const campaign = searchParams.get(CAMPAIGN_PARAM);
+  const keepCampaign = (href: string) =>
+    campaign
+      ? `${href}${href.includes("?") ? "&" : "?"}${CAMPAIGN_PARAM}=${encodeURIComponent(campaign)}`
+      : href;
   const filtered = filterCategoryCatalog(products, collections, filters);
   const facets = categoryFacets(products, collections, filters);
   const url = (changes: Partial<Filters>) =>
-    categoryFilterUrl(basePath, { ...filters, ...changes });
+    keepCampaign(categoryFilterUrl(basePath, { ...filters, ...changes }));
   const change = (changes: Partial<Filters>) =>
     router.push(url(changes), { scroll: false });
 
@@ -81,18 +101,21 @@ export default function CategoryCatalog({
     }
   }
   // Clearing the filters keeps the order: it is not one of them.
-  const clearHref = categoryFilterUrl(basePath, {
-    collection: "",
-    sale: false,
-    available: false,
-    presale: false,
-    sort: filters.sort,
-  });
+  const clearHref = keepCampaign(
+    categoryFilterUrl(basePath, {
+      collection: "",
+      sale: false,
+      available: false,
+      presale: false,
+      sort: filters.sort,
+    }),
+  );
   const filtering = hasActiveCategoryFilters(filters);
 
   return (
     <div className="mx-auto max-w-7xl px-4 pb-16 pt-5 sm:px-6 lg:px-8">
       <PageBreadcrumbs className="mb-5" current={category.name} />
+      {banner ? <div className="mb-6">{banner}</div> : null}
       <h1 className="break-words font-display text-3xl sm:text-4xl">
         {category.name}
       </h1>
@@ -103,9 +126,7 @@ export default function CategoryCatalog({
             className="mb-4 size-8 text-muted-foreground"
             aria-hidden="true"
           />
-          <h2 className="font-display text-2xl">
-            Todavía no hay productos en esta categoría
-          </h2>
+          <h2 className="font-display text-2xl">{emptyTitle}</h2>
           <Link
             href={STORE_SECTION_PATHS[section]}
             className={buttonVariants({ className: "mt-5" })}

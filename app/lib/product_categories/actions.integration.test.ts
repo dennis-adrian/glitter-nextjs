@@ -200,14 +200,24 @@ describe.skipIf(!connectionString)("product categories", () => {
     const a = await create("a");
     const b = await create("b");
     const c = await create("c");
-    const others = (await fetchProductCategories("merch"))
-      .map((category) => category.id)
-      .filter((id) => ![a, b, c].includes(id));
+    const otherIds = async () =>
+      (await fetchProductCategories("merch"))
+        .map((category) => category.id)
+        .filter((id) => ![a, b, c].includes(id));
 
-    const reordered = await reorderProductCategories({
-      storeCategory: "merch",
-      orderedIds: [...others, c, a, b],
-    });
+    // A reorder carries the whole section, and the suites running alongside
+    // create and delete Tiendita categories of their own. One that lands
+    // between reading the list and saving it makes the save stale, so it is
+    // read again.
+    let others = await otherIds();
+    let reordered = { success: false, message: "" };
+    for (let attempt = 0; attempt < 5 && !reordered.success; attempt += 1) {
+      others = await otherIds();
+      reordered = await reorderProductCategories({
+        storeCategory: "merch",
+        orderedIds: [...others, c, a, b],
+      });
+    }
     expect(reordered.success, reordered.message).toBe(true);
     expect((await mine()).map((category) => category.name)).toEqual([
       "c",

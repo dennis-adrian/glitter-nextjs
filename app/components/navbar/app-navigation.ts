@@ -1,4 +1,5 @@
 import {
+  BadgePercentIcon,
   BarChart3Icon,
   BookOpenIcon,
   BoxesIcon,
@@ -626,6 +627,13 @@ const STORE_ADMIN: NavSection = {
       label: "Combos",
       href: "/dashboard/store/bundles",
       icon: GiftIcon,
+    },
+    {
+      key: "admin-store-campaigns",
+      label: "Campañas",
+      description: "Temporadas de ofertas, con anuncio y banners",
+      href: "/dashboard/store/campaigns",
+      icon: BadgePercentIcon,
     },
     {
       key: "admin-store-showcase",

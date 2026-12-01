@@ -173,6 +173,8 @@ export default function ProductSheetTable({
                     variant={variant}
                     productName={product.name}
                     productPrice={productDraft.price}
+                    productDiscount={productDraft.discount}
+                    productDiscountUnit={productDraft.discountUnit}
                     row={row + 1 + index}
                     draft={variantDraft}
                     baseline={variantBaseline}

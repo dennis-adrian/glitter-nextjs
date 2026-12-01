@@ -43,6 +43,7 @@ export const PRODUCT_STATUS_OPTIONS = (
 /* ------------------------------------------------------------------ list */
 
 export type CollectionOption = { id: number; name: string };
+export type CampaignOption = { id: number; name: string };
 
 /** A product as the admin list shows it. */
 export type ProductListRow = BaseProductWithImages & {
@@ -146,6 +147,17 @@ export function categoryActionBlockedReason(
   rows: readonly { storeCategory: StoreCategory }[],
 ): string | null {
   return selectionSections(rows).length > 1 ? MIXED_SECTIONS_REASON : null;
+}
+
+export const CAMPAIGNS_MERCH_ONLY_REASON =
+  "Las campañas son solo de Tiendita. Quitá de la selección los productos de Insumos.";
+
+export function campaignActionBlockedReason(
+  rows: readonly { storeCategory: StoreCategory }[],
+): string | null {
+  return rows.some((row) => row.storeCategory !== "merch")
+    ? CAMPAIGNS_MERCH_ONLY_REASON
+    : null;
 }
 
 export function collectionActionBlockedReason(
@@ -337,11 +349,18 @@ export const bulkCollectionSchema = z.object({
   mode: z.enum(["add", "remove"]),
 });
 
+export const bulkCampaignSchema = z.object({
+  ids: idsSchema,
+  campaignId: z.number().int().positive(),
+  mode: z.enum(["add", "remove"]),
+});
+
 export type BulkPriceInput = z.input<typeof bulkPriceSchema>;
 export type BulkDiscountInput = z.input<typeof bulkDiscountSchema>;
 export type BulkIdsInput = z.input<typeof bulkIdsSchema>;
 export type BulkCategoryInput = z.input<typeof bulkCategorySchema>;
 export type BulkCollectionInput = z.input<typeof bulkCollectionSchema>;
+export type BulkCampaignInput = z.input<typeof bulkCampaignSchema>;
 
 export type BulkActionResult = {
   success: boolean;
@@ -364,6 +383,8 @@ export type SheetVariant = {
 export type SheetProduct = {
   id: number;
   name: string;
+  /** Its main image, to tell apart products with similar names. */
+  imageUrl: string | null;
   storeCategory: StoreCategory;
   /** `yyyy-MM-dd`, empty when the product has none. "Preventa" needs one. */
   availableDate: string;

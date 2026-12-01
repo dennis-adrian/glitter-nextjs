@@ -89,6 +89,7 @@ export async function fetchSheetProducts(
     db.query.products.findMany({
       where: inArray(products.id, ids),
       with: {
+        images: { columns: { imageUrl: true, isMain: true, id: true } },
         variants: {
           with: { selections: { with: { option: true, optionValue: true } } },
           orderBy: (variants, { asc: orderAsc }) => [
@@ -107,6 +108,12 @@ export async function fetchSheetProducts(
     .map((row) => ({
       id: row.id,
       name: row.name,
+      // The main image, or the first uploaded when none is marked.
+      imageUrl:
+        (
+          row.images.find((image) => image.isMain) ??
+          [...row.images].sort((a, b) => a.id - b.id)[0]
+        )?.imageUrl ?? null,
       storeCategory: row.storeCategory,
       availableDate: toAvailableDateInput(row.availableDate),
       isFeatured: row.isFeatured,
