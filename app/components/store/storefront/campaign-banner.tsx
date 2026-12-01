@@ -112,7 +112,7 @@ export default function CampaignBanner({
               : "pointer-events-none absolute inset-0 hidden bg-gradient-to-r from-white/95 via-white/60 to-transparent dark:from-background/95 dark:via-background/60 md:block"
           }
         />
-        <div className="relative p-6 md:flex md:min-h-[300px] md:w-1/2 md:flex-col md:items-start md:justify-center md:p-9 lg:min-h-[360px] lg:p-12">
+        <div className="relative p-6 md:flex md:min-h-[360px] md:w-1/2 md:flex-col md:items-start md:justify-center md:p-9 lg:min-h-[460px] lg:p-12">
           {copy}
         </div>
         {bannerLink}
@@ -123,7 +123,7 @@ export default function CampaignBanner({
   return (
     <section
       aria-label={`${eyebrow}: ${title}`}
-      className="relative isolate overflow-hidden rounded-2xl bg-brand-lavender p-6 text-brand-ink md:p-9 lg:p-12"
+      className="relative isolate overflow-hidden rounded-2xl bg-brand-lavender p-6 text-brand-ink md:flex md:min-h-[360px] md:flex-col md:justify-center md:p-9 lg:min-h-[460px] lg:p-12"
     >
       <div className="flex flex-col items-start">{copy}</div>
       {bannerLink}
