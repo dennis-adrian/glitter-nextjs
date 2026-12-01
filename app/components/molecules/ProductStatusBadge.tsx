@@ -9,6 +9,12 @@ type ProductStatusBadgeProps = {
   discountUnit?: BaseProduct["discountUnit"];
   stock: number;
 };
+
+function formatDiscount(value: number): string {
+  const rounded = Math.round(value * 100) / 100;
+  return Number.isInteger(rounded) ? rounded.toString() : rounded.toFixed(2);
+}
+
 export const ProductStatusBadge: FC<ProductStatusBadgeProps> = ({
   status,
   discount,
@@ -24,24 +30,33 @@ export const ProductStatusBadge: FC<ProductStatusBadgeProps> = ({
     );
   }
 
-  if (status === "sale" && discount) {
-    return (
-      <Badge variant="destructive" className="font-medium">
-        <TagIcon className="h-3 w-3 mr-1" />
-        {discount}
-        {discountUnit === "amount" ? "Bs" : "%"} DESC
-      </Badge>
-    );
-  }
+  // A discount is charged whatever the product's status, so it is advertised
+  // whatever the status too: a presale item on discount carries both badges.
+  const hasDiscount = discount != null && discount > 0;
+  const isPresale = status === "presale";
+  if (!hasDiscount && !isPresale) return null;
 
-  if (status === "presale") {
-    return (
-      <Badge className="bg-amber-500 hover:bg-amber-600 font-medium">
-        <ClockIcon className="h-3 w-3 mr-1" />
-        Pre-venta
-      </Badge>
-    );
-  }
+  const discountLabel = hasDiscount
+    ? discountUnit === "amount"
+      ? `Bs${formatDiscount(discount)}`
+      : `${formatDiscount(discount)}%`
+    : null;
 
-  return null;
+  return (
+    <>
+      {isPresale && (
+        <Badge className="bg-amber-500 font-medium">
+          <ClockIcon className="h-3 w-3 mr-1" />
+          Pre-venta
+        </Badge>
+      )}
+      {discountLabel && (
+        <Badge variant="destructive" className="font-medium">
+          <TagIcon className="h-3 w-3 mr-1" aria-hidden />
+          <span className="sr-only">Descuento de {discountLabel}</span>
+          <span aria-hidden>-{discountLabel}</span>
+        </Badge>
+      )}
+    </>
+  );
 };

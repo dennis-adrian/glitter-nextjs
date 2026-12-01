@@ -156,6 +156,12 @@ export default function StoreItemCard({
   const showFromPrefix =
     hasVariants || lowestDisplayPrice < lowestPurchasePrice;
 
+  const showDiscountBadge =
+    activeDiscount != null &&
+    purchaseOriginalPrice != null &&
+    !showRentalPrice &&
+    outOfStockRentalPrice == null;
+
   const quickAddLabel = !inStock
     ? "Agotado"
     : purchaseInStock
@@ -255,10 +261,12 @@ export default function StoreItemCard({
         }
       >
         <Link href={productHref} className="flex-1 block">
-          <div className="absolute top-3 left-3 z-10 flex flex-col gap-2">
+          <div className="absolute top-3 left-3 z-10 flex flex-col items-start gap-1.5">
             <ProductStatusBadge
               status={product.status}
-              discount={activeDiscount?.value ?? 0}
+              // Only advertised next to the price it comes off: a card led
+              // by the rental price shows no discounted price to explain it.
+              discount={showDiscountBadge ? activeDiscount.value : 0}
               discountUnit={activeDiscount?.unit}
               stock={
                 purchaseInStock
