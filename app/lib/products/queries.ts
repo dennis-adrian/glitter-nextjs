@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { and, asc, desc, eq } from "drizzle-orm";
 import type { AnyColumn } from "drizzle-orm/column";
 import type { OrderByOperators } from "drizzle-orm/relations";
@@ -150,19 +151,30 @@ export async function fetchProducts(
     storeCategory?: StoreCategory;
   } = {},
 ) {
-  const { visibleOnly = false, storeCategory } = options;
+  return fetchProductsOnce(
+    sort,
+    options.visibleOnly ?? false,
+    options.storeCategory,
+  );
+}
 
+/**
+ * One query per render for the same list: the storefront layout (header
+ * search) and the page under it ask for the same catalog. Plain arguments,
+ * because `cache` compares them by identity.
+ */
+const fetchProductsOnce = cache(async function fetchProductsOnce(
+  sort: "default" | "updatedAt",
+  visibleOnly: boolean,
+  storeCategory: StoreCategory | undefined,
+) {
   try {
     const fetched = await db.query.products.findMany({
       ...buildProductQuery({ visibleOnly, storeCategory }),
       orderBy:
         sort === "updatedAt"
           ? [desc(products.updatedAt)]
-          : [
-              asc(products.sortOrder),
-              desc(products.isFeatured),
-              desc(products.createdAt),
-            ],
+          : [desc(products.isFeatured), desc(products.createdAt)],
     });
     const rows = visibleOnly ? fetched.map(toStorefrontProduct) : fetched;
 
@@ -170,13 +182,10 @@ export async function fetchProducts(
       return rows;
     }
 
-    // The admin's manual order leads. Until someone sets one every product
-    // sits at 0, and the list falls back to in stock first, newest first.
+    // No `sortOrder` here: it is a position inside one product category and
+    // these lists mix categories. A category page applies it itself
+    // (`filterCategoryCatalog`).
     return rows.sort((a, b) => {
-      if (a.sortOrder !== b.sortOrder) {
-        return a.sortOrder - b.sortOrder;
-      }
-
       const aInStock = getProductEffectiveStock(a) > 0 ? 0 : 1;
       const bInStock = getProductEffectiveStock(b) > 0 ? 0 : 1;
       if (aInStock !== bInStock) {
@@ -189,7 +198,7 @@ export async function fetchProducts(
     console.error(error);
     return [];
   }
-}
+});
 
 export async function fetchProduct(id: number) {
   try {

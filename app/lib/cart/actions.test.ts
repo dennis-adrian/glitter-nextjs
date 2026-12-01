@@ -41,6 +41,7 @@ import {
   checkoutGuestCart,
   validateGuestCartStock,
 } from "@/app/lib/cart/actions";
+import { createGuestOrderInTx } from "@/app/lib/orders/create-order";
 import { fetchProduct } from "@/app/lib/products/queries";
 import { SUPPLIES_VERIFIED_MESSAGE } from "@/app/lib/store/category";
 import { getCurrentBaseProfile } from "@/app/lib/users/helpers";
@@ -84,6 +85,33 @@ describe("checkoutGuestCart supplies gate", () => {
     expect(result.success).toBe(true);
     expect(result.orderId).toBe(42);
     expect(transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses an order whose total is not the one the guest saw", async () => {
+    selectRows.mockResolvedValue([{ storeCategory: "merch" }]);
+    vi.mocked(createGuestOrderInTx).mockResolvedValue({
+      orderId: 42,
+      guestOrderToken: "token",
+      mappedProducts: [],
+      totalAmount: 100,
+    });
+    // Runs the action's own callback, where the totals are compared.
+    transaction.mockImplementation((work: (tx: unknown) => unknown) =>
+      work({}),
+    );
+
+    const stale = await checkoutGuestCart(guestItems, ...contact, [], {}, 80);
+    expect(stale.success).toBe(false);
+    expect(stale.message).toContain("Bs 100.00");
+
+    const current = await checkoutGuestCart(
+      guestItems,
+      ...contact,
+      [],
+      {},
+      100,
+    );
+    expect(current.success).toBe(true);
   });
 
   it("surfaces a transactional supplies rejection to the caller", async () => {

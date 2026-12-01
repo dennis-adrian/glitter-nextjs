@@ -230,6 +230,15 @@ describe("category page filters", () => {
         product(9, { discount: 10, variants: [variant(1, null)] }),
       ),
     ).toBe(true);
+    // A cheaper variant of its own does not hide the discount on another.
+    expect(
+      isProductOnSale(
+        product(9, {
+          discount: 20,
+          variants: [variant(1, 50), variant(2, null)],
+        }),
+      ),
+    ).toBe(true);
     // Hidden variants decide nothing.
     expect(
       isProductOnSale(

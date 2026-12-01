@@ -15,6 +15,7 @@ import {
   type GuestBundleReconcileOutcome,
 } from "@/app/components/providers/cart-provider";
 import { Button } from "@/app/components/ui/button";
+import { useDiscountsClock } from "@/app/hooks/use-discount-clock";
 import {
   acceptCartBundleChanges,
   fetchCartItemCount,
@@ -250,6 +251,13 @@ export default function CartSheet() {
     reconcileGuestBundles,
   ]);
 
+  // The totals follow the same clock as the rows above them.
+  const now = useDiscountsClock(
+    (isAuthenticated ? (cartData?.items ?? []) : guestItems).map(
+      (item) => item.product,
+    ),
+  );
+
   // ── Guest cart ────────────────────────────────────────────────────────────
   if (!isAuthenticated) {
     // Without bundles nothing shares stock, so there is nothing to resolve.
@@ -265,7 +273,8 @@ export default function CartSheet() {
       guestItems.reduce(
         (sum, item) =>
           sum +
-          getProductPriceAtPurchase(item.product, item.variant) * item.quantity,
+          getProductPriceAtPurchase(item.product, item.variant, now) *
+            item.quantity,
         0,
       ) +
       guestDisplayBundles.reduce(
@@ -447,7 +456,12 @@ export default function CartSheet() {
     (cartData?.items.reduce((sum, item) => {
       return (
         sum +
-        getLineUnitPrice(item.product, item.variant, item.transactionType) *
+        getLineUnitPrice(
+          item.product,
+          item.variant,
+          item.transactionType,
+          now,
+        ) *
           item.quantity
       );
     }, 0) ?? 0) +

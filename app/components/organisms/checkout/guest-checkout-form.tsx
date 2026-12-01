@@ -16,6 +16,7 @@ import NewsOptInField from "@/app/components/form/fields/news-opt-in";
 import PhoneInput from "@/app/components/form/fields/phone";
 import TextInput from "@/app/components/form/fields/text";
 import { guestCheckoutContactSchema } from "@/app/components/form/input-validators";
+import { useCheckoutTotal } from "@/app/components/organisms/checkout/checkout-total-context";
 import { Button } from "@/app/components/ui/button";
 import { Card, CardContent } from "@/app/components/ui/card";
 import { Form } from "@/app/components/ui/form";
@@ -46,6 +47,7 @@ export function GuestCheckoutForm({
   blockingMessage = null,
 }: GuestCheckoutFormProps) {
   const router = useRouter();
+  const expectedTotal = useCheckoutTotal();
   const isSubmittingRef = useRef(false);
   const [loading, setLoading] = useState(false);
 
@@ -78,6 +80,7 @@ export function GuestCheckoutForm({
           selections: bundle.selections,
         })),
         { newsOptIn: values.newsOptIn },
+        expectedTotal,
       );
 
       if (result.success && result.orderId && result.guestOrderToken) {

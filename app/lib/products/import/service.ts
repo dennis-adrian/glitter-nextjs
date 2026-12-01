@@ -89,6 +89,8 @@ async function loadContext(
     slug: products.slug,
     description: products.description,
     price: products.price,
+    discount: products.discount,
+    discountUnit: products.discountUnit,
     unitCost: products.unitCost,
     stock: products.stock,
     storeCategory: products.storeCategory,

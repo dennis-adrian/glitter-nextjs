@@ -13,6 +13,7 @@ import {
   findBundleOrderProductReferences,
   findBundleProductReferences,
   findBundleVariantReferences,
+  watchBundlePrices,
 } from "@/app/lib/merch/bundles";
 import {
   DISCOUNT_WINDOW_INVALID_DATE,
@@ -843,6 +844,7 @@ export async function updateProduct(id: number, data: NewProductData) {
       }
 
       const placement = await snapshotPlacements(tx, [id]);
+      const bundleProblem = await watchBundlePrices(tx, [id]);
       await tx.update(products).set(updateData).where(eq(products.id, id));
       // A product that changed category or section starts over at position 0.
       await resetMovedProductPositions(tx, placement);
@@ -859,6 +861,9 @@ export async function updateProduct(id: number, data: NewProductData) {
         normalizedVariants.options,
         normalizedVariants.variants,
       );
+      // After the variants too: their prices count toward a bundle's.
+      const bundleMessage = await bundleProblem();
+      if (bundleMessage) throw productInputError(bundleMessage);
     });
   } catch (error) {
     console.error(error);

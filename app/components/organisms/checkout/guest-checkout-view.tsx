@@ -23,7 +23,6 @@ import {
   toGuestBundleInputs,
   toGuestItemInputs,
 } from "@/app/lib/cart/utils";
-import { getProductPriceAtPurchase } from "@/app/lib/orders/utils";
 import { getVariantLabel } from "@/app/lib/products/variants";
 
 export default function GuestCheckoutView() {
@@ -136,26 +135,10 @@ export default function GuestCheckoutView() {
   const blockingMessage =
     bundleItems.find((bundle) => bundle.issue)?.issue ?? itemIssue ?? null;
 
-  const total =
-    guestItems.reduce(
-      (sum, i) =>
-        sum + getProductPriceAtPurchase(i.product, i.variant) * i.quantity,
-      0,
-    ) +
-    bundleItems.reduce(
-      (sum, bundle) =>
-        // A bundle that cannot be bought shows no price, so it adds none.
-        bundle.unitPriceCents === null
-          ? sum
-          : sum + (bundle.unitPriceCents * bundle.quantity) / 100,
-      0,
-    );
-
   return (
     <CheckoutPageLayout
       orderSummaryItems={orderLines}
       bundleItems={bundleItems}
-      total={total}
       presaleItems={presaleLines}
     >
       <GuestCheckoutForm

@@ -1,3 +1,7 @@
+import {
+  discountProblem,
+  type DiscountUnit,
+} from "@/app/lib/products/bulk-edit";
 import { slugifyName } from "@/app/lib/products/slug";
 import {
   STORE_CATEGORY_BADGE_LABELS,
@@ -40,6 +44,9 @@ export type ExistingProduct = {
   slug: string;
   description: string | null;
   price: number;
+  /** The discount it already has; import never writes one. */
+  discount: number | null;
+  discountUnit: DiscountUnit;
   unitCost: number | null;
   stock: number | null;
   storeCategory: StoreCategory;
@@ -435,6 +442,19 @@ export function reviewRows(
       } else {
         imageUrl = parsed;
       }
+    }
+
+    // The discount the product already has must survive the new price, as
+    // the bulk price action and the planilla require.
+    if (
+      existing &&
+      price !== null &&
+      !sameMoney(price, existing.price) &&
+      discountProblem(price, existing.discount ?? 0, existing.discountUnit)
+    ) {
+      errors.push(
+        `Con el precio ${formatBs(price)}, el descuento que ya tiene el producto lo dejaría en Bs0. Quitá o cambiá ese descuento primero.`,
+      );
     }
 
     const base = {

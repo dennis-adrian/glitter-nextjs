@@ -487,6 +487,74 @@ export async function findBundleVariantReferences(
     .limit(1);
 }
 
+/**
+ * Published bundles containing any of these products that stop being cheaper
+ * than their products bought separately once every discount those products
+ * carry is on. A discount that has not started yet counts: its window opens
+ * by itself, and at that moment `evaluateBundle` takes the bundle out of the
+ * store and out of carts with nobody watching.
+ */
+async function findUndercutBundles(
+  database: BundleDatabase,
+  productIds: readonly number[],
+): Promise<Map<number, string>> {
+  if (productIds.length === 0) return new Map();
+  const references = await database
+    .selectDistinct({ bundleId: merchBundleComponents.bundleId })
+    .from(merchBundleComponents)
+    .where(inArray(merchBundleComponents.productId, [...productIds]));
+  const records = await loadBundleRecords(database, {
+    ids: references.map((reference) => reference.bundleId),
+    visibleOnly: true,
+  });
+  if (records.length === 0) return new Map();
+
+  const now = Date.now();
+  const catalog = await loadBundleCatalog(
+    database,
+    componentProductIds(records),
+  );
+  const discountsOn = new Map(
+    [...catalog].map(([id, product]) => [
+      id,
+      // A window that already closed never applies again; any other does.
+      product.discountEndsAt && product.discountEndsAt.getTime() <= now
+        ? product
+        : { ...product, discountStartsAt: null, discountEndsAt: null },
+    ]),
+  );
+  return new Map(
+    records
+      .filter((record) =>
+        evaluateBundle(record, discountsOn, { mode: "sale" }).issues.some(
+          (issue) => issue.code === "not_discounted",
+        ),
+      )
+      .map((record) => [record.id, record.name]),
+  );
+}
+
+/**
+ * Guards a write to products' prices or discounts. Call it inside the
+ * transaction before writing, then call what it returns after: it answers
+ * with why the write must not be kept (it would take a published bundle off
+ * the store, now or when a scheduled discount starts), or null. Bundles the
+ * products already undercut before the write are not blamed on it.
+ */
+export async function watchBundlePrices(
+  database: BundleDatabase,
+  productIds: readonly number[],
+): Promise<() => Promise<string | null>> {
+  const before = await findUndercutBundles(database, productIds);
+  return async () => {
+    const after = await findUndercutBundles(database, productIds);
+    const broken = [...after].find(([id]) => !before.has(id));
+    return broken
+      ? `Con ese cambio, el combo "${broken[1]}" dejaría de costar menos que sus productos por separado y saldría de la tienda mientras dure el descuento. Bajá el descuento, o cambiá el precio del combo primero.`
+      : null;
+  };
+}
+
 export async function findBundleProductReferences(
   database: BundleDatabase,
   productIds: readonly number[],

@@ -19,20 +19,20 @@ vi.mock("sonner", () => ({ toast: { info: vi.fn() } }));
 vi.mock("@/app/components/organisms/checkout/checkout-page-layout", () => ({
   CheckoutPageLayout: ({
     children,
+    orderSummaryItems,
     bundleItems,
-    total,
   }: {
     children: React.ReactNode;
-    bundleItems: { key: string; name: string; unitPriceCents: number | null }[];
-    total: number;
+    orderSummaryItems: CheckoutLineItem[];
+    bundleItems: CheckoutBundleItem[];
   }) => (
     <div>
       {bundleItems.map((bundle) => (
-        <p key={bundle.key} data-testid="bundle">
+        <p key={String(bundle.key)} data-testid="bundle">
           {`${bundle.name}: ${bundle.unitPriceCents ?? "sin precio"}`}
         </p>
       ))}
-      <p data-testid="total">{total}</p>
+      <p data-testid="total">{checkoutTotal(orderSummaryItems, bundleItems)}</p>
       {children}
     </div>
   ),
@@ -45,6 +45,11 @@ vi.mock("@/app/components/organisms/checkout/guest-checkout-form", () => ({
   }) => <p data-testid="blocking">{blockingMessage ?? ""}</p>,
 }));
 
+import {
+  checkoutTotal,
+  type CheckoutBundleItem,
+  type CheckoutLineItem,
+} from "./checkout-line-item";
 import GuestCheckoutView from "./guest-checkout-view";
 
 const tote = {

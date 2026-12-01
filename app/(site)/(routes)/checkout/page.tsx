@@ -10,7 +10,6 @@ import CheckoutRentalIneligible from "@/app/components/organisms/checkout/checko
 import GuestCheckoutView from "@/app/components/organisms/checkout/guest-checkout-view";
 import { fetchCartWithItems } from "@/app/lib/cart/actions";
 import { isCartLineUnavailable } from "@/app/lib/cart/utils";
-import { getLineUnitPrice } from "@/app/lib/orders/utils";
 import { getRentalEligibilityForCurrentUser } from "@/app/lib/rentals/eligibility";
 import { getVariantLabel } from "@/app/lib/products/variants";
 import { getCurrentUserProfile } from "@/app/lib/users/helpers";
@@ -98,27 +97,10 @@ export default async function CheckoutPage() {
         ? rentalEligibility.contexts
         : [];
 
-  const total =
-    cart.items.reduce(
-      (sum, i) =>
-        sum +
-        getLineUnitPrice(i.product, i.variant, i.transactionType) * i.quantity,
-      0,
-    ) +
-    bundleItems.reduce(
-      (sum, bundle) =>
-        // A bundle that cannot be bought shows no price, so it adds none.
-        bundle.unitPriceCents === null
-          ? sum
-          : sum + (bundle.unitPriceCents * bundle.quantity) / 100,
-      0,
-    );
-
   return (
     <CheckoutPageLayout
       orderSummaryItems={orderLines}
       bundleItems={bundleItems}
-      total={total}
       presaleItems={presaleLines}
     >
       <CheckoutActions
