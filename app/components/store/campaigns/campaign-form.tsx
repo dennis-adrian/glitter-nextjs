@@ -44,7 +44,10 @@ function toDraft(banner: CampaignDetail["banners"][number]): BannerDraft {
     title: banner.title,
     subtitle: banner.subtitle ?? "",
     imageUrl: banner.imageUrl ?? "",
+    mobileImageUrl: banner.mobileImageUrl ?? "",
     textTone: banner.textTone,
+    backgroundColor: banner.backgroundColor ?? "",
+    textColor: banner.textColor ?? "",
   };
 }
 
@@ -110,7 +113,10 @@ export default function CampaignForm({
         title: "",
         subtitle: "",
         imageUrl: "",
+        mobileImageUrl: "",
         textTone: "dark",
+        backgroundColor: "",
+        textColor: "",
       },
     ]);
     setNextKey((key) => key + 1);
@@ -157,7 +163,10 @@ export default function CampaignForm({
               title: banner.title,
               subtitle: banner.subtitle,
               imageUrl: banner.imageUrl,
+              mobileImageUrl: banner.mobileImageUrl,
               textTone: banner.textTone,
+              backgroundColor: banner.backgroundColor,
+              textColor: banner.textColor,
             })),
           });
           if (!result.success) {
@@ -292,12 +301,16 @@ export default function CampaignForm({
                 onChange={(changes) => changeBanner(banner.key, changes)}
                 onRemove={() => {
                   setBannerUploading(banner.key, false);
+                  setBannerUploading(`${banner.key}:mobile`, false);
                   setBanners((current) =>
                     current.filter((item) => item.key !== banner.key),
                   );
                 }}
                 onUploading={(isUploading) =>
                   setBannerUploading(banner.key, isUploading)
+                }
+                onMobileUploading={(isUploading) =>
+                  setBannerUploading(`${banner.key}:mobile`, isUploading)
                 }
               />
             ))}

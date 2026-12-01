@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { isAllowedProgramArtworkUrl } from "@/app/lib/programs/artwork";
 import { parseStoreDateTimeLocal } from "@/app/lib/schedule-time";
+import { BANNER_COLOR_PATTERN } from "./colors";
 import { MAX_CAMPAIGN_BANNERS } from "./definitions";
 
 /** A `datetime-local` value on Bolivia's clock, as the form sends it. */
@@ -11,20 +12,35 @@ const wallTime = (message: string) =>
     .trim()
     .refine((value) => parseStoreDateTimeLocal(value) !== null, message);
 
+const artworkUrl = z
+  .string()
+  .trim()
+  .refine(
+    (value) => !value || isAllowedProgramArtworkUrl(value),
+    "Subí una imagen o usá una URL de imagen permitida.",
+  )
+  .default("");
+
+/** "#rrggbb", or empty for none. */
+const color = z
+  .string()
+  .trim()
+  .refine(
+    (value) => !value || BANNER_COLOR_PATTERN.test(value),
+    "Elegí los colores del banner con el selector.",
+  )
+  .default("");
+
 export const campaignBannerInputSchema = z.object({
   /** Null is the campaign's own banner. */
   productCategoryId: z.number().int().positive().nullable(),
   title: z.string().trim().min(1, "Escribí el título de cada banner.").max(120),
   subtitle: z.string().trim().max(300).default(""),
-  imageUrl: z
-    .string()
-    .trim()
-    .refine(
-      (value) => !value || isAllowedProgramArtworkUrl(value),
-      "Subí una imagen o usá una URL de imagen permitida.",
-    )
-    .default(""),
+  imageUrl: artworkUrl,
+  mobileImageUrl: artworkUrl,
   textTone: z.enum(["dark", "light"]).default("dark"),
+  backgroundColor: color,
+  textColor: color,
 });
 
 export const campaignInputSchema = z
@@ -54,6 +70,17 @@ export const campaignInputSchema = z
         code: "custom",
         path: ["endsAt"],
         message: "La campaña tiene que terminar después de que empieza.",
+      });
+    if (
+      value.banners.some(
+        (banner) => !banner.backgroundColor !== !banner.textColor,
+      )
+    )
+      context.addIssue({
+        code: "custom",
+        path: ["banners"],
+        message:
+          "Un banner con colores propios necesita los dos: el de fondo y el del texto.",
       });
     const targets = value.banners.map((banner) => banner.productCategoryId);
     if (new Set(targets).size !== targets.length)

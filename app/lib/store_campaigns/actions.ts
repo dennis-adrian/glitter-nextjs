@@ -98,7 +98,13 @@ export async function saveCampaign(
             title: banner.title,
             subtitle: banner.subtitle || null,
             imageUrl: banner.imageUrl || null,
+            // A phone image belongs to the main one.
+            mobileImageUrl: banner.imageUrl
+              ? banner.mobileImageUrl || null
+              : null,
             textTone: banner.textTone,
+            backgroundColor: banner.backgroundColor.toLowerCase() || null,
+            textColor: banner.textColor.toLowerCase() || null,
           })),
         );
       return saved.id;

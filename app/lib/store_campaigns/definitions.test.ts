@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { contrastRatio } from "./colors";
 import { campaignPath, campaignStatus, isCampaignActive } from "./definitions";
 import { discountsDuring } from "./discounts";
 import { campaignEndsLabel } from "./labels";
@@ -58,6 +59,20 @@ describe("campaignEndsLabel", () => {
   });
 });
 
+describe("contrastRatio", () => {
+  it("measures black on white as 21 and a colour on itself as 1", () => {
+    expect(contrastRatio("#000000", "#ffffff")).toBeCloseTo(21, 5);
+    expect(contrastRatio("#ff3b5c", "#FF3B5C")).toBeCloseTo(1, 5);
+  });
+
+  it("does not depend on the order", () => {
+    expect(contrastRatio("#2a1158", "#ffffff")).toBe(
+      contrastRatio("#ffffff", "#2a1158"),
+    );
+    expect(contrastRatio("#2a1158", "#ffffff")).toBeGreaterThan(4.5);
+  });
+});
+
 describe("discountsDuring", () => {
   const campaign = { startsAt, endsAt };
   const product = (
@@ -113,6 +128,20 @@ describe("campaignInputSchema", () => {
     expect(result.success).toBe(false);
   });
 
+  it("takes a banner's colours together or not at all", () => {
+    const banner = { productCategoryId: null, title: "Ofertas" };
+    const parse = (colors: object) =>
+      campaignInputSchema.safeParse({
+        ...valid,
+        banners: [{ ...banner, ...colors }],
+      }).success;
+    expect(parse({ backgroundColor: "#ff3b5c", textColor: "#ffffff" })).toBe(
+      true,
+    );
+    expect(parse({ backgroundColor: "#ff3b5c" })).toBe(false);
+    expect(parse({ backgroundColor: "red", textColor: "#ffffff" })).toBe(false);
+  });
+
   it("refuses a date that is not one", () => {
     expect(
       campaignInputSchema.safeParse({ ...valid, startsAt: "mañana" }).success,
@@ -127,7 +156,10 @@ describe("campaign banners on the storefront", () => {
     title: `Banner ${id}`,
     subtitle: null,
     imageUrl: null,
+    mobileImageUrl: null,
     textTone: "dark" as const,
+    backgroundColor: null,
+    textColor: null,
   });
   const campaign = {
     id: 1,

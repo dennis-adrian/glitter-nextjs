@@ -2283,6 +2283,13 @@
       "when": 1796091474221,
       "tag": "0326_store_campaigns",
       "breakpoints": true
+    },
+    {
+      "idx": 327,
+      "version": "7",
+      "when": 1796135078178,
+      "tag": "0327_campaign_banner_phone_image_and_colors",
+      "breakpoints": true
     }
   ]
 }

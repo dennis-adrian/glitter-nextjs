@@ -39,7 +39,10 @@ async function withDetails(campaigns: Campaign[]): Promise<CampaignDetail[]> {
         title: storeCampaignBanners.title,
         subtitle: storeCampaignBanners.subtitle,
         imageUrl: storeCampaignBanners.imageUrl,
+        mobileImageUrl: storeCampaignBanners.mobileImageUrl,
         textTone: storeCampaignBanners.textTone,
+        backgroundColor: storeCampaignBanners.backgroundColor,
+        textColor: storeCampaignBanners.textColor,
       })
       .from(storeCampaignBanners)
       .where(inArray(storeCampaignBanners.campaignId, ids))
@@ -63,7 +66,10 @@ async function withDetails(campaigns: Campaign[]): Promise<CampaignDetail[]> {
           title: banner.title,
           subtitle: banner.subtitle,
           imageUrl: banner.imageUrl,
+          mobileImageUrl: banner.mobileImageUrl,
           textTone: banner.textTone,
+          backgroundColor: banner.backgroundColor,
+          textColor: banner.textColor,
         }),
       ),
     productIds: members

@@ -3346,9 +3346,14 @@ export const storeCampaignBanners = pgTable(
     title: text("title").notNull(),
     subtitle: text("subtitle"),
     imageUrl: text("image_url"),
+    /** Artwork drawn for a phone's 3:2 slot; without it the image is cropped. */
+    mobileImageUrl: text("mobile_image_url"),
     textTone: text("text_tone", { enum: ["dark", "light"] })
       .notNull()
       .default("dark"),
+    /** "#rrggbb", set together or not at all. They replace the text tone. */
+    backgroundColor: text("background_color"),
+    textColor: text("text_color"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },

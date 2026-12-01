@@ -18,7 +18,10 @@ export type CampaignSlideBanner = {
   title: string;
   subtitle: string | null;
   imageUrl: string | null;
+  mobileImageUrl: string | null;
   textTone: "dark" | "light";
+  backgroundColor: string | null;
+  textColor: string | null;
   endsLabel: string;
   href: string;
   cta: string;
@@ -40,7 +43,10 @@ function toSlide(
       title: banner.title,
       subtitle: banner.subtitle,
       imageUrl: banner.imageUrl,
+      mobileImageUrl: banner.mobileImageUrl,
       textTone: banner.textTone,
+      backgroundColor: banner.backgroundColor,
+      textColor: banner.textColor,
       endsLabel: campaignEndsLabel(campaign.endsAt),
       href,
       cta,

@@ -168,6 +168,32 @@ describe.skipIf(!connectionString)("store campaigns", () => {
     expect(after?.banners.map((banner) => banner.title)).toEqual(["Otra"]);
   });
 
+  it("stores a banner's colours, and a phone image only with a main one", async () => {
+    const image = "https://utfs.io/f/campaign-test-banner.png";
+    const created = await saveCampaign(
+      input("colors", {
+        banners: [
+          {
+            productCategoryId: null,
+            title: "Con colores",
+            mobileImageUrl: image,
+            backgroundColor: "#FF3B5C",
+            textColor: "#ffffff",
+          },
+        ],
+      }),
+    );
+    expect(created.success).toBe(true);
+    const [banner] = (await fetchCampaignById(created.campaignId!))!.banners;
+    expect(banner).toMatchObject({
+      backgroundColor: "#ff3b5c",
+      textColor: "#ffffff",
+      // No main image: the phone image has nothing to stand in for.
+      imageUrl: null,
+      mobileImageUrl: null,
+    });
+  });
+
   it("refuses a URL another campaign has", async () => {
     await saveCampaign(input("dup"));
     const second = await saveCampaign(input("dup"));

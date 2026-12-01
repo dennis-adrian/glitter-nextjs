@@ -15,7 +15,12 @@ export type CampaignBanner = {
   title: string;
   subtitle: string | null;
   imageUrl: string | null;
+  /** Artwork for a phone's 3:2 slot. Without it the image is cropped. */
+  mobileImageUrl: string | null;
   textTone: CampaignTextTone;
+  /** "#rrggbb". Set together with `textColor`, or both null. */
+  backgroundColor: string | null;
+  textColor: string | null;
 };
 
 export type Campaign = {

@@ -46,7 +46,10 @@ export default async function StoreCampaignPage({ slug }: { slug: string }) {
               title={main.title}
               subtitle={main.subtitle}
               imageUrl={main.imageUrl}
+              mobileImageUrl={main.mobileImageUrl}
               textTone={main.textTone}
+              backgroundColor={main.backgroundColor}
+              textColor={main.textColor}
               endsLabel={endsLabel}
             />
           ) : (

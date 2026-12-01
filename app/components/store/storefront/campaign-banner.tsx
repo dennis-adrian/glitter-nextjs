@@ -10,7 +10,19 @@ export type CampaignBannerProps = {
   title: string;
   subtitle?: string | null;
   imageUrl?: string | null;
+  /**
+   * Artwork for a phone's 3:2 slot. Without it the phone shows a crop of
+   * `imageUrl`.
+   */
+  mobileImageUrl?: string | null;
   textTone?: CampaignTextTone;
+  /**
+   * "#rrggbb", both or neither. They colour the copy and what is behind it:
+   * the block under the image on a phone, the fade over it on a desktop.
+   * They replace `textTone`.
+   */
+  backgroundColor?: string | null;
+  textColor?: string | null;
   /** When it ends, in words. */
   endsLabel?: string;
   /** Where the banner leads. Leave out on the page it would lead to. */
@@ -30,15 +42,22 @@ export default function CampaignBanner({
   title,
   subtitle,
   imageUrl,
+  mobileImageUrl,
   textTone = "dark",
+  backgroundColor,
+  textColor,
   endsLabel,
   href,
   cta,
   heading: Heading = "h2",
   preview = false,
 }: CampaignBannerProps) {
-  const lightText = !!imageUrl && textTone === "light";
+  const ownColors = !!backgroundColor && !!textColor;
+  const lightText = !ownColors && !!imageUrl && textTone === "light";
   const linked = !!href && !!cta && !preview;
+  const colors = ownColors
+    ? { backgroundColor: backgroundColor!, color: textColor! }
+    : undefined;
   const copy = (
     <>
       <p className="break-words text-sm font-semibold">{eyebrow}</p>
@@ -59,9 +78,17 @@ export default function CampaignBanner({
           size="sm"
           wrap
           className={
-            lightText
-              ? "relative z-10 mt-5 bg-white text-brand-deep hover:bg-white/90"
-              : "relative z-10 mt-5"
+            ownColors
+              ? "relative z-10 mt-5 hover:opacity-90"
+              : lightText
+                ? "relative z-10 mt-5 bg-white text-brand-deep hover:bg-white/90"
+                : "relative z-10 mt-5"
+          }
+          // The button is the banner's colours the other way round.
+          style={
+            ownColors
+              ? { backgroundColor: textColor!, color: backgroundColor! }
+              : undefined
           }
         >
           {linked ? (
@@ -93,8 +120,23 @@ export default function CampaignBanner({
             ? "relative isolate overflow-hidden rounded-2xl bg-brand-deep text-white"
             : "relative isolate overflow-hidden rounded-2xl bg-background text-foreground"
         }
+        style={colors}
       >
-        <div className="relative aspect-[3/2] sm:aspect-[12/5] md:absolute md:inset-0 md:aspect-auto">
+        {mobileImageUrl && (
+          <div className="relative aspect-[3/2] sm:hidden">
+            <Image
+              src={mobileImageUrl}
+              alt=""
+              fill
+              priority={!preview}
+              sizes="100vw"
+              className="object-cover"
+            />
+          </div>
+        )}
+        <div
+          className={`relative aspect-[3/2] sm:aspect-[12/5] md:absolute md:inset-0 md:aspect-auto ${mobileImageUrl ? "hidden sm:block" : ""}`}
+        >
           <Image
             src={imageUrl}
             alt=""
@@ -107,9 +149,21 @@ export default function CampaignBanner({
         <div
           aria-hidden="true"
           className={
-            lightText
-              ? "pointer-events-none absolute inset-0 hidden bg-gradient-to-r from-black/90 via-black/60 to-transparent md:block"
-              : "pointer-events-none absolute inset-0 hidden bg-gradient-to-r from-white/95 via-white/60 to-transparent dark:from-background/95 dark:via-background/60 md:block"
+            ownColors
+              ? "pointer-events-none absolute inset-0 hidden md:block"
+              : lightText
+                ? "pointer-events-none absolute inset-0 hidden bg-gradient-to-r from-black/90 via-black/60 to-transparent md:block"
+                : "pointer-events-none absolute inset-0 hidden bg-gradient-to-r from-white/95 via-white/60 to-transparent dark:from-background/95 dark:via-background/60 md:block"
+          }
+          // A fade in the banner's own colour, so it blends into artwork
+          // painted on that colour. It is gone by 60% of the width, which
+          // leaves the artwork on the right as it was drawn.
+          style={
+            ownColors
+              ? {
+                  backgroundImage: `linear-gradient(to right, ${backgroundColor}f2 0%, ${backgroundColor}99 35%, ${backgroundColor}00 60%)`,
+                }
+              : undefined
           }
         />
         <div className="relative p-6 md:flex md:min-h-[360px] md:w-1/2 md:flex-col md:items-start md:justify-center md:p-9 lg:min-h-[460px] lg:p-12">
@@ -124,6 +178,7 @@ export default function CampaignBanner({
     <section
       aria-label={`${eyebrow}: ${title}`}
       className="relative isolate overflow-hidden rounded-2xl bg-brand-lavender p-6 text-brand-ink md:flex md:min-h-[360px] md:flex-col md:justify-center md:p-9 lg:min-h-[460px] lg:p-12"
+      style={colors}
     >
       <div className="flex flex-col items-start">{copy}</div>
       {bannerLink}
