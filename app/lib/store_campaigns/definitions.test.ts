@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { campaignPath, campaignStatus, isCampaignActive } from "./definitions";
 import { discountsDuring } from "./discounts";
+import { campaignEndsLabel } from "./labels";
 import { campaignInputSchema } from "./schema";
 import { campaignCategorySlide, campaignHomeSlides } from "./storefront";
 
@@ -43,6 +44,17 @@ describe("campaign state", () => {
 
   it("builds its public path", () => {
     expect(campaignPath("cyber-week")).toBe("/merch/campaign/cyber-week");
+  });
+});
+
+describe("campaignEndsLabel", () => {
+  it("names the last day the campaign runs, without the hour", () => {
+    // Midnight of the 8th in La Paz: it runs through the 7th.
+    expect(campaignEndsLabel(endsAt)).toBe("Hasta el 7 de diciembre");
+    // 23:59 of the 4th in La Paz.
+    expect(campaignEndsLabel(new Date("2026-12-05T03:59:00Z"))).toBe(
+      "Hasta el 4 de diciembre",
+    );
   });
 });
 
