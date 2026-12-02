@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { ImageResponse } from "next/og";
 
 import { CULTURAL_ACTIVITY_COPY } from "@/app/lib/live_acts/definitions";
+import { OG_BODY_FONT, OG_DISPLAY_FONT, loadOgFonts } from "@/app/lib/og-fonts";
 
 /**
  * The link preview for /actividades-culturales (Instagram, WhatsApp). Static
@@ -32,7 +33,8 @@ export default async function CulturalActivitiesOpenGraphImage() {
         padding: "80px",
         background: BRAND_PRIMARY,
         color: "#ffffff",
-        fontFamily: "sans-serif",
+        fontFamily: OG_BODY_FONT,
+        fontWeight: 500,
       }}
     >
       {/* eslint-disable-next-line jsx-a11y/alt-text */}
@@ -43,6 +45,7 @@ export default async function CulturalActivitiesOpenGraphImage() {
       />
       <div
         style={{
+          fontFamily: OG_DISPLAY_FONT,
           fontSize: 96,
           fontWeight: 800,
           lineHeight: 1.05,
@@ -55,6 +58,6 @@ export default async function CulturalActivitiesOpenGraphImage() {
         {CULTURAL_ACTIVITY_COPY.ogSubtitle}
       </div>
     </div>,
-    size,
+    { ...size, fonts: await loadOgFonts() },
   );
 }

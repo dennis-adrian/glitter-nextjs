@@ -1,5 +1,7 @@
 import { ImageResponse } from "next/og";
 
+import { OG_BODY_FONT, OG_DISPLAY_FONT, loadOgFonts } from "@/app/lib/og-fonts";
+
 /**
  * The link preview for /voluntarios (Instagram, WhatsApp). Static copy only,
  * so it renders without the database. Placeholder art until the mockups land.
@@ -8,7 +10,7 @@ export const alt = "Sé voluntario/a en Glitter";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-export default function VolunteersOpenGraphImage() {
+export default async function VolunteersOpenGraphImage() {
   return new ImageResponse(
     <div
       style={{
@@ -21,12 +23,14 @@ export default function VolunteersOpenGraphImage() {
         background:
           "linear-gradient(135deg, #2a1650 0%, #6d28d9 55%, #ec4899 100%)",
         color: "#ffffff",
-        fontFamily: "sans-serif",
+        fontFamily: OG_BODY_FONT,
+        fontWeight: 500,
       }}
     >
       <div style={{ fontSize: 40, opacity: 0.9 }}>Productora Glitter</div>
       <div
         style={{
+          fontFamily: OG_DISPLAY_FONT,
           fontSize: 96,
           fontWeight: 800,
           lineHeight: 1.05,
@@ -39,6 +43,6 @@ export default function VolunteersOpenGraphImage() {
         Elegí tus turnos y tu rol · Postulá
       </div>
     </div>,
-    size,
+    { ...size, fonts: await loadOgFonts() },
   );
 }
