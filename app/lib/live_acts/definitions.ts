@@ -46,7 +46,7 @@ export const CULTURAL_ACTIVITY_CATEGORIES = [
 /** `?tipo=` on the apply page, in Spanish. */
 export const CULTURAL_ACTIVITY_TIPO_SLUGS = {
   music: "musica",
-  dance: "baile",
+  dance: "danza",
   talk: "charla",
   workshop: "taller",
   other: "otro",
@@ -110,19 +110,19 @@ export type CulturalActivityStep =
 export const CULTURAL_ACTIVITY_COPY = {
   title: "Actividades culturales",
   metaDescription:
-    "Música, baile, charlas, talleres y otras propuestas culturales para los festivales de Glitter. Contanos qué hacés y postulá.",
+    "Música, danza, charlas, talleres y otras propuestas culturales para los festivales de Glitter. Contanos qué hacés y postulá.",
   heroTitleLead: "Actividades",
   heroTitleAccent: "culturales",
   heroSubhead: "Traé tu actividad a los festivales de Glitter.",
   heroLead:
-    "Buscamos música, baile, charlas, talleres y otras propuestas culturales para los festivales de Glitter. Contanos qué hacés y te escribimos si encaja en la programación.",
+    "Buscamos música, danza, charlas, talleres y otras propuestas culturales para los festivales de Glitter. Contanos qué hacés y te escribimos si encaja en la programación.",
   applyCta: "Postular mi actividad",
   seeCategories: "Ver qué buscamos",
   howTitle: "Cómo funciona",
   howSteps: [
     {
       title: "Elegí el tipo de actividad",
-      text: "Música, baile, charla, taller u otra actividad.",
+      text: "Música, danza, charla, taller u otra actividad.",
     },
     {
       title: "Contanos tu propuesta",
@@ -215,6 +215,11 @@ export const CULTURAL_ACTIVITY_FAQ = [
       "No. Los talleres no deben tener costo para quienes participan, pero sí pueden ser la introducción a un curso o programa más grande: contanos cuál en el formulario y presentalo durante el taller.",
   },
   {
+    question: "¿La participación es paga?",
+    answer:
+      "No. Las actividades son abiertas y quienes las presentan participan de forma voluntaria.",
+  },
+  {
     question: "Mi actividad no entra en ninguna categoría",
     answer:
       "Elegí «Otra actividad» y contanos de qué se trata. Revisamos todas las propuestas.",
@@ -280,12 +285,12 @@ export const CULTURAL_ACTIVITY_CATEGORY_CONFIG: Record<
     resourceLinkHint: VIDEO_LINK_HINT,
   },
   dance: {
-    title: "Baile",
+    title: "Danza",
     explanation:
       "Presentá una coreografía en vivo durante el festival, en grupo o como solista.",
     needs: "Un video y una descripción del género y tu experiencia.",
-    linkLabel: "Postular baile",
-    short: "Grupos de baile o presentaciones solistas.",
+    linkLabel: "Postular danza",
+    short: "Grupos de danza o presentaciones solistas.",
     lead: "Contanos sobre el grupo y compartí un video para que podamos evaluarte.",
     actNameLabel: "Nombre del grupo o solista",
     actNamePlaceholder: "Ej: La Danza de Theo",

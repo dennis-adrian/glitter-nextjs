@@ -23,7 +23,7 @@ async function initialCategory(tipo?: string | string[]) {
 describe("/actividades-culturales/postular", () => {
   it.each([
     ["musica", "music"],
-    ["baile", "dance"],
+    ["danza", "dance"],
     ["charla", "talk"],
     ["taller", "workshop"],
     ["otro", "other"],
@@ -33,7 +33,7 @@ describe("/actividades-culturales/postular", () => {
   });
 
   it("takes the first value when tipo repeats", async () => {
-    expect(await initialCategory(["charla", "baile"])).toBe("talk");
+    expect(await initialCategory(["charla", "danza"])).toBe("talk");
   });
 
   it.each([undefined, "", "music", "teatro"])(
