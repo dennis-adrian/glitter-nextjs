@@ -216,8 +216,9 @@ function SocialLinks() {
     useFormContext<CulturalActivityFormValues>();
   const links = useWatch({ control, name: "socialLinks" }) ?? [];
 
-  function update(next: string[]) {
-    setValue("socialLinks", next, { shouldDirty: true });
+  // Removing a row shifts the ones after it, so errors are worked out again.
+  function update(next: string[], shouldValidate = false) {
+    setValue("socialLinks", next, { shouldDirty: true, shouldValidate });
   }
 
   return (
@@ -245,7 +246,10 @@ function SocialLinks() {
             className="size-11 flex-none text-muted-foreground hover:text-destructive"
             aria-label={`Quitar enlace ${index + 1}`}
             onClick={() =>
-              update(getValues("socialLinks").filter((__, i) => i !== index))
+              update(
+                getValues("socialLinks").filter((__, i) => i !== index),
+                true,
+              )
             }
           >
             <Trash2Icon className="size-4" aria-hidden />

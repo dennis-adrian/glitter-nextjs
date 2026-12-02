@@ -37,10 +37,14 @@ const optionalText = (max: number) =>
     .optional()
     .transform((value) => (value ? value : null));
 
+const LINK_MAX_LENGTH = 500;
+const CONTACT_NAME_MAX_LENGTH = 120;
+
 /** A full http(s) link: `javascript:` and bare handles never reach an href. */
 const httpLink = z
   .string({ error: E.link })
   .trim()
+  .max(LINK_MAX_LENGTH, E.tooLong)
   .refine((value) => isHttpUrl(value), { error: E.link });
 
 const fields = {
@@ -61,14 +65,24 @@ const fields = {
     .max(CULTURAL_ACTIVITY_DESCRIPTION_MAX_LENGTH, E.tooLong),
   optionalDescription: optionalText(CULTURAL_ACTIVITY_DESCRIPTION_MAX_LENGTH),
   resourceLink: httpLink,
+  // Each row is checked where it sits, so an error lands on the input that
+  // caused it. Empty rows are allowed and dropped afterwards.
   socialLinks: z
-    .array(z.string())
-    .optional()
-    .transform((links) =>
-      (links ?? []).map((link) => link.trim()).filter(Boolean),
+    .array(
+      z
+        .string()
+        .trim()
+        .max(LINK_MAX_LENGTH, E.tooLong)
+        .refine((value) => value === "" || isHttpUrl(value), {
+          error: E.link,
+        }),
     )
+    .optional()
+    .transform((links) => (links ?? []).filter(Boolean))
     .pipe(
-      z.array(httpLink).max(CULTURAL_ACTIVITY_MAX_SOCIAL_LINKS, E.tooManyLinks),
+      z
+        .array(z.string())
+        .max(CULTURAL_ACTIVITY_MAX_SOCIAL_LINKS, E.tooManyLinks),
     ),
   workshopCapacity: z.coerce
     .number({ error: E.capacity })
@@ -111,7 +125,9 @@ const ACTIVIDAD_SHAPES = {
 } as const satisfies Record<LiveActCategory, z.ZodRawShape>;
 
 const contactoShape = {
-  contactName: nameValidator(),
+  contactName: nameValidator().pipe(
+    z.string().max(CONTACT_NAME_MAX_LENGTH, E.tooLong),
+  ),
   contactEmail: z
     .string({ error: E.email })
     .trim()

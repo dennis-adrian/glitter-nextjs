@@ -165,9 +165,11 @@ export function LiveActActionsCell({ liveAct }: { liveAct: LiveAct }) {
 
       <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="break-words">{liveAct.actName}</DialogTitle>
-            <DialogDescription className="break-words">
+          <DialogHeader className="min-w-0">
+            <DialogTitle className="wrap-anywhere">
+              {liveAct.actName}
+            </DialogTitle>
+            <DialogDescription className="wrap-anywhere">
               {culturalActivityCategoryLabel(
                 liveAct.category,
                 liveAct.otherType,
@@ -254,13 +256,13 @@ function LiveActDetails({ liveAct }: { liveAct: LiveAct }) {
     { label: "Notas internas", value: liveAct.adminNotes },
   ];
   return (
-    <dl className="grid gap-3 text-sm">
+    <dl className="grid min-w-0 gap-3 text-sm">
       {rows
         .filter((row) => row.value)
         .map((row) => (
           <div key={row.label} className="grid min-w-0 gap-0.5">
             <dt className="font-medium text-muted-foreground">{row.label}</dt>
-            <dd className="min-w-0 break-words whitespace-pre-line">
+            <dd className="min-w-0 wrap-anywhere whitespace-pre-line">
               {row.value}
             </dd>
           </div>

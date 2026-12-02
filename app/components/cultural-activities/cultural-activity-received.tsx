@@ -49,7 +49,8 @@ export default function CulturalActivityReceived({
           {copy.receivedTitle}
         </h1>
         <p className="break-words text-brand-neutral-strong">
-          Gracias por contarnos sobre <strong>{actName}</strong>.
+          Gracias por contarnos sobre{" "}
+          <strong className="wrap-anywhere">{actName}</strong>.
         </p>
         <p className="text-sm leading-5 break-words text-brand-neutral">
           {copy.receivedReview}

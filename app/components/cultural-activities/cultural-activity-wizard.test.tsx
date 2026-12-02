@@ -119,7 +119,9 @@ describe("CulturalActivityWizard", () => {
     clickPrimary("Continuar");
 
     await waitFor(() =>
-      expect(screen.getByText("Contanos qué tipo de actividad es")).toBeTruthy(),
+      expect(
+        screen.getByText("Contanos qué tipo de actividad es"),
+      ).toBeTruthy(),
     );
     expect(stepTitle()).toBe("¿Qué vas a hacer?");
 

@@ -184,6 +184,38 @@ describe("culturalActivitySchema", () => {
     expect(blanks.data?.socialLinks).toEqual(["https://instagram.com/x"]);
   });
 
+  it("reports a bad social link on its own row, after an empty one", () => {
+    const result = culturalActivitySchema.safeParse(
+      valid({ socialLinks: ["", "instagram.com/x"] }),
+    );
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual([
+      ["socialLinks", 1],
+    ]);
+  });
+
+  it("does not count empty rows towards the link limit", () => {
+    expect(
+      culturalActivitySchema.safeParse(
+        valid({
+          socialLinks: [...Array(5).fill("https://instagram.com/x"), "", ""],
+        }),
+      ).success,
+    ).toBe(true);
+  });
+
+  it("rejects over-long links and contact names", () => {
+    const long = "a".repeat(600);
+    for (const override of [
+      { resourceLink: `https://example.com/${long}` },
+      { socialLinks: [`https://example.com/${long}`] },
+      { contactName: long },
+    ]) {
+      expect(culturalActivitySchema.safeParse(valid(override)).success).toBe(
+        false,
+      );
+    }
+  });
+
   it("checks the contact fields", () => {
     const result = culturalActivitySchema.safeParse(
       valid({ contactEmail: "no", contactPhone: "123", contactName: "" }),
