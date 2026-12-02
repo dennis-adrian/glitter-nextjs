@@ -16,6 +16,7 @@ import {
 import { STORE_TIMEZONE } from "@/app/lib/formatters";
 import { serializeCsvRows } from "@/app/lib/orders/csv";
 import { formatStandLabel } from "@/app/lib/stands/helpers";
+import { socialsUrls } from "@/app/lib/users/utils";
 
 export type LineupStand = {
   label: string | null;
@@ -57,6 +58,19 @@ export type LineupData = {
   festival: { id: number; name: string };
   reservations: LineupReservation[];
 };
+
+/**
+ * A profile stores its Instagram as a handle and an external as a link; the
+ * column is a link for both. A value that already is one is kept as it is.
+ */
+export function instagramUrl(handle: string | null | undefined): string | null {
+  const value = handle?.trim() ?? "";
+  if (!value) return null;
+  if (/^https?:\/\//i.test(value)) return value;
+  if (/^(www\.)?instagram\.com\//i.test(value)) return `https://${value}`;
+  const name = value.replace(/^@+/, "");
+  return name ? `${socialsUrls.instagram}${name}` : null;
+}
 
 /** A cell is text or a whole number; nothing else reaches either file. */
 export type LineupCell = string | number;

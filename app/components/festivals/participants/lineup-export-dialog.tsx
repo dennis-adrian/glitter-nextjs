@@ -10,7 +10,6 @@ import {
   DrawerDialogClose,
   DrawerDialogContent,
   DrawerDialogDescription,
-  DrawerDialogFooter,
   DrawerDialogHeader,
   DrawerDialogTitle,
   DrawerDialogTrigger,
@@ -125,6 +124,25 @@ export default function LineupExportDialog({
     </>
   );
 
+  const formatGroup = (
+    <Group legend="Formato">
+      <div className="flex flex-wrap gap-2">
+        {LINEUP_EXPORT_FORMATS.map((format) => (
+          <Button
+            key={format}
+            type="button"
+            size="sm"
+            variant={options.format === format ? "default" : "outline"}
+            aria-pressed={options.format === format}
+            onClick={() => setOptions((current) => ({ ...current, format }))}
+          >
+            {FORMAT_LABELS[format]}
+          </Button>
+        ))}
+      </div>
+    </Group>
+  );
+
   return (
     <DrawerDialog isDesktop={isDesktop} open={open} onOpenChange={setOpen}>
       <DrawerDialogTrigger isDesktop={isDesktop}>
@@ -150,10 +168,13 @@ export default function LineupExportDialog({
           </DrawerDialogDescription>
         </DrawerDialogHeader>
 
+        {/* On a phone everything but the download scrolls as one piece: the
+            drawer is at most 80vh, and pinning more than one button left a
+            short phone a few lines of list. */}
         <div
           className={cn(
-            "flex max-h-[60vh] flex-col gap-5 overflow-y-auto",
-            !isDesktop && "px-4",
+            "flex flex-col gap-5 overflow-y-auto",
+            isDesktop ? "max-h-[60vh]" : "min-h-0 flex-1 px-4 pb-2",
           )}
         >
           <Group legend="Columnas del line-up">
@@ -167,56 +188,55 @@ export default function LineupExportDialog({
             </div>
           </Group>
           <Group legend="Reservas">
-            {LINEUP_EXPORT_STATUSES.map((status) => (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {LINEUP_EXPORT_STATUSES.map((status) => (
+                <Option
+                  key={status}
+                  checked={options.statuses.includes(status)}
+                  onCheckedChange={(on) =>
+                    setOptions((current) => ({
+                      ...current,
+                      statuses: toggled<LineupExportStatus>(
+                        current.statuses,
+                        status,
+                        on,
+                      ),
+                    }))
+                  }
+                >
+                  {LINEUP_EXPORT_STATUS_LABELS[status]}
+                </Option>
+              ))}
               <Option
-                key={status}
-                checked={options.statuses.includes(status)}
+                checked={options.includeExternals}
                 onCheckedChange={(on) =>
                   setOptions((current) => ({
                     ...current,
-                    statuses: toggled<LineupExportStatus>(
-                      current.statuses,
-                      status,
-                      on,
-                    ),
+                    includeExternals: on,
                   }))
                 }
               >
-                {LINEUP_EXPORT_STATUS_LABELS[status]}
+                Incluir participantes externos
               </Option>
-            ))}
-            <Option
-              checked={options.includeExternals}
-              onCheckedChange={(on) =>
-                setOptions((current) => ({ ...current, includeExternals: on }))
-              }
-            >
-              Incluir participantes externos
-            </Option>
-          </Group>
-        </div>
-
-        {/* Outside the scrolling list, so the format and the download stay
-            in view however many columns there are. */}
-        <div className={cn("flex flex-col gap-3", !isDesktop && "px-4 pt-2")}>
-          <Group legend="Formato">
-            <div className="flex flex-wrap gap-2">
-              {LINEUP_EXPORT_FORMATS.map((format) => (
-                <Button
-                  key={format}
-                  type="button"
-                  size="sm"
-                  variant={options.format === format ? "default" : "outline"}
-                  aria-pressed={options.format === format}
-                  onClick={() =>
-                    setOptions((current) => ({ ...current, format }))
-                  }
-                >
-                  {FORMAT_LABELS[format]}
-                </Button>
-              ))}
             </div>
           </Group>
+          {!isDesktop && formatGroup}
+          {!isDesktop && (
+            <DrawerDialogClose isDesktop={false}>
+              <Button variant="outline">Cerrar</Button>
+            </DrawerDialogClose>
+          )}
+        </div>
+
+        {/* Outside the scrolling list, so the download stays in view
+            however many columns there are. */}
+        <div
+          className={cn(
+            "flex shrink-0 flex-col gap-3",
+            !isDesktop && "px-4 pt-2 pb-4",
+          )}
+        >
+          {isDesktop && formatGroup}
           {canExport ? (
             // A plain link: the browser downloads the file.
             <a
@@ -237,11 +257,6 @@ export default function LineupExportDialog({
             </>
           )}
         </div>
-        <DrawerDialogFooter isDesktop={isDesktop} className="pt-2">
-          <DrawerDialogClose isDesktop={isDesktop}>
-            <Button variant="outline">Cerrar</Button>
-          </DrawerDialogClose>
-        </DrawerDialogFooter>
       </DrawerDialogContent>
     </DrawerDialog>
   );

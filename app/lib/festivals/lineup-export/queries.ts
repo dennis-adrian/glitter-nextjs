@@ -3,10 +3,11 @@ import "server-only";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 
 import { getExternalParticipantCategoryLabel } from "@/app/lib/external_participants/definitions";
-import type {
-  LineupData,
-  LineupPerson,
-  LineupReservation,
+import {
+  instagramUrl,
+  type LineupData,
+  type LineupPerson,
+  type LineupReservation,
 } from "@/app/lib/festivals/lineup-export/build";
 import { LINEUP_EXPORT_STATUSES } from "@/app/lib/festivals/lineup-export/definitions";
 import { getUserName } from "@/app/lib/users/utils";
@@ -196,9 +197,9 @@ export async function fetchLineupData(
             (subcategory) => subcategory.label,
           ),
           participationType: row.participationType,
-          instagram:
-            socials.find((social) => social.type === "instagram")?.username ??
-            null,
+          instagram: instagramUrl(
+            socials.find((social) => social.type === "instagram")?.username,
+          ),
           otherSocials: socials.filter((social) => social.type !== "instagram"),
           email: row.email,
           phone: row.phoneNumber,
@@ -216,7 +217,7 @@ export async function fetchLineupData(
         imageUrl: row.imageUrl,
         subcategories: [],
         participationType: null,
-        instagram: row.instagramUrl,
+        instagram: instagramUrl(row.instagramUrl),
         otherSocials: [],
         email: row.contactEmail,
         phone: row.contactPhone,

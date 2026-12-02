@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildLineupTable,
+  instagramUrl,
   lineupExportFilename,
   serializeLineupCsv,
   type LineupPerson,
@@ -242,7 +243,7 @@ describe("buildLineupTable", () => {
             [
               person("Ana", {
                 subcategories: ["Stickers", "Prints"],
-                instagram: "ana.dibuja",
+                instagram: "https://www.instagram.com/ana.dibuja",
                 otherSocials: [{ type: "tiktok", username: "ana" }],
                 participationType: "live_activity",
               }),
@@ -283,7 +284,7 @@ describe("buildLineupTable", () => {
         "Stickers, Prints",
         "Actividad en vivo",
         "Ana Apellido",
-        "ana.dibuja",
+        "https://www.instagram.com/ana.dibuja",
         "TikTok: ana",
         "Ana@example.com",
         "70000000",
@@ -329,5 +330,25 @@ describe("lineupExportFilename", () => {
     expect(lineupExportFilename({ id: 4, name: "¡¡!!" }, "csv", today)).toBe(
       "line-up-4-2026-12-01.csv",
     );
+  });
+});
+
+describe("instagramUrl", () => {
+  it("turns a handle into a profile link and keeps a link as it is", () => {
+    expect(instagramUrl("patuju.art")).toBe(
+      "https://www.instagram.com/patuju.art",
+    );
+    expect(instagramUrl(" @patuju.art ")).toBe(
+      "https://www.instagram.com/patuju.art",
+    );
+    expect(instagramUrl("https://instagram.com/cafe")).toBe(
+      "https://instagram.com/cafe",
+    );
+    expect(instagramUrl("instagram.com/cafe")).toBe(
+      "https://instagram.com/cafe",
+    );
+    expect(instagramUrl("")).toBeNull();
+    expect(instagramUrl("@")).toBeNull();
+    expect(instagramUrl(null)).toBeNull();
   });
 });

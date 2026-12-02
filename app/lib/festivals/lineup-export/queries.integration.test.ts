@@ -366,7 +366,7 @@ describeDatabase("fetchLineupData", () => {
       "Patuju",
       subcategory!.label,
       "Ana Rojas",
-      "patuju.art",
+      "https://www.instagram.com/patuju.art",
       "TikTok: patuju",
       "70000001",
     ]);
