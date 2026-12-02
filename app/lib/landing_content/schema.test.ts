@@ -407,4 +407,27 @@ describe("landing page content schema", () => {
       expect(migratedSponsor?.featured).toBe(true);
     }
   });
+
+  it("moves links to the old live acts URLs, keeping edited labels", () => {
+    const content = structuredClone(DEFAULT_LANDING_PAGE_CONTENT);
+    content.footer.description = "/presentaciones-en-vivo";
+    content.footer.communityLinks = [
+      {
+        label: "Participá en nuestro escenario",
+        href: "/presentaciones-en-vivo",
+      },
+      { label: "Subite al escenario", href: "/live-acts" },
+      { label: "Participá en nuestro escenario", href: "/voluntarios" },
+    ];
+    const result = parseLandingPageContent(content);
+    expect(result.data?.footer.communityLinks).toEqual([
+      {
+        label: "Participá con tu actividad cultural",
+        href: "/actividades-culturales",
+      },
+      { label: "Subite al escenario", href: "/actividades-culturales" },
+      { label: "Participá en nuestro escenario", href: "/voluntarios" },
+    ]);
+    expect(result.data?.footer.description).toBe("/presentaciones-en-vivo");
+  });
 });
