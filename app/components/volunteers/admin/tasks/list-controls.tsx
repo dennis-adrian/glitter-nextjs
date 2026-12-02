@@ -482,7 +482,7 @@ export default function VolunteerListControls<S extends Sort>({
             {options.shifts.length > 0 && (
               <Group
                 title="Turnos que puede"
-                hint="Quienes pueden en todos los que marques."
+                hint="Quienes pueden en al menos uno de los que marques."
               >
                 <CheckList
                   idPrefix={`${id}-turno`}

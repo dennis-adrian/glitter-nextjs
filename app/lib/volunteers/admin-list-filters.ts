@@ -93,7 +93,7 @@ export type VolunteerListFilters = {
   image: VolunteerYesNo | null;
   /** Named any of these as their 1st or 2nd choice. */
   roleIds: number[];
-  /** Marked every one of these shifts. */
+  /** Marked at least one of these shifts. */
   shiftIds: number[];
   /** Ticked every one of these on the form. */
   skills: VolunteerExperience[];

@@ -2370,9 +2370,13 @@ describeDatabase("volunteer admin", () => {
       expect(
         await pending({ roleIds: [call.roleIds[0]!, call.roleIds[1]!] }),
       ).toEqual([maria, beto, ana]);
-      // Every shift asked for; every skill asked for.
+      // Any of the shifts asked for; every skill asked for.
+      expect(await pending({ shiftIds: [third] })).toEqual([ana]);
       expect(await pending({ shiftIds: [second] })).toEqual([maria, ana]);
-      expect(await pending({ shiftIds: [second, third] })).toEqual([ana]);
+      expect(await pending({ shiftIds: [second, third] })).toEqual([
+        maria,
+        ana,
+      ]);
       expect(await pending({ skills: ["photography"] })).toEqual([maria, beto]);
       expect(await pending({ skills: ["photography", "own_camera"] })).toEqual([
         maria,

@@ -271,12 +271,12 @@ function listFilterConditions(
       )!,
     );
   }
-  // Every shift asked for, not any of them: who can cover all of these.
-  for (const shiftId of filters.shiftIds) {
+  // Any of the shifts asked for: who is free for at least one of these.
+  if (filters.shiftIds.length > 0) {
     conditions.push(sql`exists (
       select 1 from ${volunteerApplicationAvailableShifts}
       where ${volunteerApplicationAvailableShifts.applicationId} = ${OUTER_APPLICATION_ID}
-        and ${volunteerApplicationAvailableShifts.shiftId} = ${shiftId}
+        and ${inArray(volunteerApplicationAvailableShifts.shiftId, filters.shiftIds)}
     )`);
   }
   if (filters.skills.length > 0) {
