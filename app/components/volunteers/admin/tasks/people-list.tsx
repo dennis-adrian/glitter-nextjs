@@ -2,11 +2,24 @@
 
 import { ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback } from "react";
 
 import { Badge } from "@/app/components/ui/badge";
 import InfiniteList from "@/app/components/volunteers/admin/tasks/infinite-list";
+import VolunteerListControls, {
+  NoMatches,
+} from "@/app/components/volunteers/admin/tasks/list-controls";
 import { loadVolunteerPeoplePage } from "@/app/lib/volunteers/admin-actions";
+import {
+  DEFAULT_VOLUNTEER_PEOPLE_SORT,
+  hasVolunteerListFilters,
+  NO_VOLUNTEER_LIST_FILTERS,
+  VOLUNTEER_PEOPLE_SORTS,
+  type VolunteerFilterOptions,
+  type VolunteerListFilters,
+  type VolunteerPeopleSort,
+} from "@/app/lib/volunteers/admin-list-filters";
 import type {
   VolunteerPersonItem,
   VolunteerTaskShift,
@@ -15,6 +28,8 @@ import {
   busiestDayOverLimit,
   formatWeekdayName,
   plural,
+  volunteerPeopleHref,
+  volunteerPeopleQuery,
   volunteerPersonHref,
   VOLUNTEER_LIST_BATCH,
 } from "@/app/lib/volunteers/admin-tasks";
@@ -27,10 +42,13 @@ function PersonCard({
   festivalId,
   person,
   shifts,
+  listQuery,
 }: {
   festivalId: number;
   person: VolunteerPersonItem;
   shifts: VolunteerTaskShift[];
+  /** The list's order and filters, for the way back and flipping. */
+  listQuery: string;
 }) {
   const marked = shifts.filter(
     (shift) => shift.isActive && person.availableShiftIds.includes(shift.id),
@@ -41,7 +59,13 @@ function PersonCard({
   const over = busiestDayOverLimit(held);
   return (
     <Link
-      href={volunteerPersonHref(festivalId, person.id, { kind: "personas" })}
+      href={volunteerPersonHref(
+        festivalId,
+        person.id,
+        { kind: "personas" },
+        null,
+        listQuery,
+      )}
       className="flex min-w-0 items-center gap-3 rounded-lg border bg-card px-4 py-3 text-card-foreground shadow-xs transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
       <span className="flex min-w-0 flex-1 flex-col gap-1">
@@ -83,24 +107,48 @@ function PersonCard({
 }
 
 /**
- * "Elegí una persona para darle turnos": the accepted people, those without
- * shifts first, loading more as it scrolls.
+ * "Elegí una persona para darle turnos": the accepted people the search and
+ * filters leave, those without shifts first unless another order is picked,
+ * loading more as it scrolls.
  */
 export default function VolunteerPeopleList({
   festivalId,
   items,
   total,
+  matches = total,
+  sort = DEFAULT_VOLUNTEER_PEOPLE_SORT,
+  filters = NO_VOLUNTEER_LIST_FILTERS,
+  options,
   shifts,
 }: {
   festivalId: number;
   items: VolunteerPersonItem[];
+  /** Every accepted person. */
   total: number;
+  /** Those the search and filters leave. */
+  matches?: number;
+  sort?: VolunteerPeopleSort;
+  filters?: VolunteerListFilters;
+  /** The roles and shifts the filters offer. */
+  options: VolunteerFilterOptions;
   shifts: VolunteerTaskShift[];
 }) {
+  const router = useRouter();
+  const view = volunteerPeopleQuery(sort, filters);
   const loadMore = useCallback(
-    (seenIds: number[]) => loadVolunteerPeoplePage({ festivalId, seenIds }),
-    [festivalId],
+    (seenIds: number[]) =>
+      loadVolunteerPeoplePage({ festivalId, view, seenIds }),
+    [festivalId, view],
   );
+  const show = (
+    next: { sort: VolunteerPeopleSort; filters: VolunteerListFilters },
+    how: "typed" | "picked" = "picked",
+  ) => {
+    const href = volunteerPeopleHref(festivalId, next.sort, next.filters);
+    // Typing rewrites the entry it started from; the page stays where it is.
+    if (how === "typed") router.replace(href, { scroll: false });
+    else router.push(href, { scroll: false });
+  };
   return (
     <section
       aria-labelledby="people-title"
@@ -114,21 +162,50 @@ export default function VolunteerPeopleList({
           Todavía no hay personas aceptadas.
         </p>
       ) : (
-        <InfiniteList
-          initialItems={items}
-          batchSize={VOLUNTEER_LIST_BATCH}
-          loadMore={loadMore}
-          loadingLabel="Cargando más personas"
-          className="gap-2"
-          skeletonClassName="mt-2"
-          renderItem={(person) => (
-            <PersonCard
-              festivalId={festivalId}
-              person={person}
-              shifts={shifts}
-            />
+        <>
+          <VolunteerListControls
+            sort={sort}
+            sorts={VOLUNTEER_PEOPLE_SORTS}
+            filters={filters}
+            options={options}
+            people
+            onChange={show}
+            className="mb-1.5"
+          />
+          {hasVolunteerListFilters(filters) && (
+            <p aria-live="polite" className="text-muted-foreground">
+              {matches} de{" "}
+              {plural(total, "persona aceptada", "personas aceptadas")}
+            </p>
           )}
-        />
+          <InfiniteList
+            // Another order or other filters are another list.
+            key={view}
+            initialItems={items}
+            batchSize={VOLUNTEER_LIST_BATCH}
+            loadMore={loadMore}
+            loadingLabel="Cargando más personas"
+            className="gap-2"
+            skeletonClassName="mt-2"
+            empty={
+              <NoMatches
+                filters={filters}
+                noun="persona aceptada"
+                onClear={() =>
+                  show({ sort, filters: NO_VOLUNTEER_LIST_FILTERS })
+                }
+              />
+            }
+            renderItem={(person) => (
+              <PersonCard
+                festivalId={festivalId}
+                person={person}
+                shifts={shifts}
+                listQuery={view}
+              />
+            )}
+          />
+        </>
       )}
     </section>
   );
