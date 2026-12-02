@@ -124,9 +124,15 @@ export default function InfiniteList<T extends { id: number }>({
   // again and swap it in when it arrives.
   const [seenToken, setSeenToken] = useState(refreshToken);
   const [reloading, setReloading] = useState(false);
+  // Counts the changes, so one that lands while a reload is still on its way
+  // drops that request and asks again: its rows may be from before.
+  const [reloads, setReloads] = useState(0);
   if (seenToken !== refreshToken) {
     setSeenToken(refreshToken);
-    if (initialItems === null) setReloading(true);
+    if (initialItems === null) {
+      setReloading(true);
+      setReloads(reloads + 1);
+    }
   }
   useEffect(() => {
     if (!reloading) return;
@@ -147,7 +153,7 @@ export default function InfiniteList<T extends { id: number }>({
     return () => {
       dropped = true;
     };
-  }, [reloading, loadMore, batchSize]);
+  }, [reloading, reloads, loadMore, batchSize]);
 
   useEffect(() => {
     const node = sentinel.current;
