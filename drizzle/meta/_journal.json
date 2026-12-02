@@ -2304,13 +2304,6 @@
       "when": 1796244267499,
       "tag": "0329_cultural_activities",
       "breakpoints": true
-    },
-    {
-      "idx": 330,
-      "version": "7",
-      "when": 1796244277331,
-      "tag": "0330_cultural_activities_landing_links",
-      "breakpoints": true
     }
   ]
 }

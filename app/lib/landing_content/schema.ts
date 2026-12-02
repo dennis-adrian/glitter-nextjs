@@ -337,6 +337,33 @@ export const landingPageContentSchema = z.strictObject({
   }),
 });
 
+const LEGACY_LIVE_ACTS_HREFS = new Set([
+  "/presentaciones-en-vivo",
+  "/live-acts",
+]);
+const LEGACY_LIVE_ACTS_LABEL = "Participá en nuestro escenario";
+
+/**
+ * Stored content still links to the old live acts URLs. Every link that
+ * does is pointed at the cultural activities page, and takes that page's
+ * default label when its own was never edited. Only `href` values change:
+ * text that merely mentions the old URL is left alone.
+ */
+function moveLegacyLiveActsLinks(node: unknown) {
+  if (Array.isArray(node)) {
+    node.forEach(moveLegacyLiveActsLinks);
+    return;
+  }
+  if (!node || typeof node !== "object") return;
+  const link = node as { href?: unknown; label?: unknown };
+  if (typeof link.href === "string" && LEGACY_LIVE_ACTS_HREFS.has(link.href)) {
+    const current = DEFAULT_LANDING_PAGE_CONTENT.footer.communityLinks[0];
+    link.href = current.href;
+    if (link.label === LEGACY_LIVE_ACTS_LABEL) link.label = current.label;
+  }
+  Object.values(node).forEach(moveLegacyLiveActsLinks);
+}
+
 export function parseLandingPageContent(value: unknown) {
   const result = landingPageContentSchema.safeParse(
     value,
@@ -378,6 +405,7 @@ export function parseLandingPageContent(value: unknown) {
     });
   }
   if (result.success) {
+    moveLegacyLiveActsLinks(result.data);
     if (result.data.footer.logo.url === "/img/landing-v4/logo-wordmark.png") {
       result.data.footer.logo = {
         ...DEFAULT_LANDING_PAGE_CONTENT.footer.logo,
