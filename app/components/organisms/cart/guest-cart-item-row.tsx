@@ -1,5 +1,6 @@
 "use client";
 
+import { useDiscountClock } from "@/app/hooks/use-discount-clock";
 import { CartLineRowLayout } from "@/app/components/organisms/cart/cart-line-row-layout";
 import { useCartContext } from "@/app/components/providers/cart-provider";
 import {
@@ -54,7 +55,8 @@ export default function GuestCartItemRow({
     Math.min(MAX_CART_LINE_QUANTITY, Number(item.quantity) || 1),
   );
   const maxQty = Math.max(stockCap, sanitizedQuantity);
-  const unitPrice = getProductPriceAtPurchase(item.product, item.variant);
+  const now = useDiscountClock(item.product);
+  const unitPrice = getProductPriceAtPurchase(item.product, item.variant, now);
   const subtotal = unitPrice * item.quantity;
 
   const imageUrl =

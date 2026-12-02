@@ -181,9 +181,31 @@ describe("buildAppNavigation groups", () => {
     ]);
     const operation = group(nav, "operation")!;
     expect(operation.sections?.map((section) => section.label)).toEqual([
+      "Tienda",
       "Programas",
       "Configuración",
     ]);
+    // The store's pages live in the sidebar, not in a strip inside the page:
+    // the section lists them, and the Tienda tab offers the same ones.
+    const store = operation.sections![0];
+    expect(store.href).toBe("/dashboard/store/analytics");
+    expect(hrefs(store.items)).toEqual([
+      "/dashboard/store/analytics",
+      "/dashboard/store/orders",
+      "/dashboard/store/payments",
+      "/dashboard/store/rentals",
+      "/dashboard/store/products",
+      "/dashboard/store/categories",
+      "/dashboard/store/collections",
+      "/dashboard/store/bundles",
+      "/dashboard/store/campaigns",
+      "/dashboard/store/showcase",
+      "/dashboard/store/settings",
+    ]);
+    expect(hrefs(operation.items)).not.toContain("/dashboard/store/analytics");
+    expect(
+      hrefs(nav.tabs.find((tab) => tab.key === "store")!.children ?? []),
+    ).toEqual(hrefs(store.items));
     // No participant pages: staff do not take part in festivals.
     expect(nav.groups.flatMap((entry) => hrefs(entry.items))).not.toContain(
       "/my_participations",
@@ -201,7 +223,9 @@ describe("buildAppNavigation groups", () => {
       )!.sections![0].items,
     );
 
-    expect(items.indexOf("/dashboard/festivals/9/volunteers")).toBeGreaterThanOrEqual(0);
+    expect(
+      items.indexOf("/dashboard/festivals/9/volunteers"),
+    ).toBeGreaterThanOrEqual(0);
     expect(items.indexOf("/dashboard/festivals/9/credentials")).toBe(
       items.indexOf("/dashboard/festivals/9/volunteers") + 1,
     );

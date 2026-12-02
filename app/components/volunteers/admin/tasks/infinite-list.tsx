@@ -2,6 +2,7 @@
 
 import {
   type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
   useRef,
@@ -14,6 +15,16 @@ import { Skeleton } from "@/app/components/ui/skeleton";
 import { cn } from "@/app/lib/utils";
 
 /**
+ * `node` when it scrolls its content itself; null (the page) when it only
+ * does so at another width and lets the page scroll now.
+ */
+function scrollerOf(node: HTMLElement | null | undefined) {
+  if (!node) return null;
+  const overflow = getComputedStyle(node).overflowY;
+  return overflow === "auto" || overflow === "scroll" ? node : null;
+}
+
+/**
  * A list that loads its next batch as the end scrolls into view, with a
  * skeleton card while it does. No "load more" button: the sentinel is the
  * only trigger. Each batch is asked for by the ids already shown, not an
@@ -21,6 +32,10 @@ import { cn } from "@/app/lib/utils";
  * one. A batch shorter than `batchSize` is the end. Starts over when the
  * server sends a new first batch, ignoring batches asked for before that. A
  * batch that fails keeps what is shown and offers to try again.
+ *
+ * Without a first batch from the server (`initialItems` null) it asks for
+ * one itself, and again whenever `refreshToken` changes, keeping what it
+ * shows until the fresh rows arrive.
  */
 export default function InfiniteList<T extends { id: number }>({
   initialItems,
@@ -31,32 +46,44 @@ export default function InfiniteList<T extends { id: number }>({
   itemClassName,
   loadingLabel,
   skeletonClassName,
+  refreshToken,
+  scrollRoot,
+  empty,
 }: {
-  initialItems: T[];
+  /** The first batch; null when the list loads it itself. */
+  initialItems: T[] | null;
   /** Rows per batch; a shorter batch means there are no more. */
   batchSize: number;
   /** The next batch, leaving out `seenIds`. */
   loadMore: (seenIds: number[]) => Promise<T[]>;
-  renderItem: (item: T) => ReactNode;
+  renderItem: (item: T, index: number) => ReactNode;
   className?: string;
   itemClassName?: string;
   loadingLabel: string;
   skeletonClassName?: string;
+  /** Changes when the rows may have: a list without a server batch reloads. */
+  refreshToken?: unknown;
+  /** The element the list scrolls in, when that is not the page. */
+  scrollRoot?: RefObject<HTMLElement | null>;
+  /** Shown once the list is known to have no rows. */
+  empty?: ReactNode;
 }) {
-  const [items, setItems] = useState(initialItems);
-  const [exhausted, setExhausted] = useState(initialItems.length < batchSize);
+  const [items, setItems] = useState(initialItems ?? []);
+  const [exhausted, setExhausted] = useState(
+    initialItems !== null && initialItems.length < batchSize,
+  );
   const [failed, setFailed] = useState(false);
   const [isLoading, startLoading] = useTransition();
   const sentinel = useRef<HTMLDivElement>(null);
   /** Bumped on every reset; a batch from an older one is dropped. */
   const generation = useRef(0);
 
-  // A new sort or a refreshed first batch starts the list over.
+  // A refreshed first batch starts the list over.
   const [seenInitial, setSeenInitial] = useState(initialItems);
   if (seenInitial !== initialItems) {
     setSeenInitial(initialItems);
-    setItems(initialItems);
-    setExhausted(initialItems.length < batchSize);
+    setItems(initialItems ?? []);
+    setExhausted(initialItems !== null && initialItems.length < batchSize);
     setFailed(false);
   }
   useEffect(() => {
@@ -93,9 +120,44 @@ export default function InfiniteList<T extends { id: number }>({
     });
   }, [batchSize, items, loadMore]);
 
+  // The rows changed under a list that loads its own first batch: ask for it
+  // again and swap it in when it arrives.
+  const [seenToken, setSeenToken] = useState(refreshToken);
+  const [reloading, setReloading] = useState(false);
+  // Counts the changes, so one that lands while a reload is still on its way
+  // drops that request and asks again: its rows may be from before.
+  const [reloads, setReloads] = useState(0);
+  if (seenToken !== refreshToken) {
+    setSeenToken(refreshToken);
+    if (initialItems === null) {
+      setReloading(true);
+      setReloads(reloads + 1);
+    }
+  }
+  useEffect(() => {
+    if (!reloading) return;
+    const asked = ++generation.current;
+    let dropped = false;
+    loadMore([])
+      .then((next) => {
+        if (dropped || asked !== generation.current) return;
+        setItems(next);
+        setExhausted(next.length < batchSize);
+        setFailed(false);
+      })
+      // What is shown stays; the next scroll or refresh asks again.
+      .catch(() => undefined)
+      .finally(() => {
+        if (!dropped) setReloading(false);
+      });
+    return () => {
+      dropped = true;
+    };
+  }, [reloading, reloads, loadMore, batchSize]);
+
   useEffect(() => {
     const node = sentinel.current;
-    if (!node || !hasMore || failed) return;
+    if (!node || !hasMore || failed || reloading) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries.some((entry) => entry.isIntersecting) || isLoading) {
@@ -103,18 +165,19 @@ export default function InfiniteList<T extends { id: number }>({
         }
         load();
       },
-      { rootMargin: "320px 0px" },
+      { root: scrollerOf(scrollRoot?.current), rootMargin: "320px 0px" },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasMore, failed, isLoading, load]);
+  }, [hasMore, failed, reloading, isLoading, load, scrollRoot]);
 
   return (
     <>
+      {items.length === 0 && exhausted && empty}
       <ul className={cn("flex flex-col", className)}>
-        {items.map((item) => (
+        {items.map((item, index) => (
           <li key={item.id} className={itemClassName}>
-            {renderItem(item)}
+            {renderItem(item, index)}
           </li>
         ))}
       </ul>

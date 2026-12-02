@@ -114,12 +114,14 @@ function setCart(overrides: Record<string, unknown>) {
       .mockReturnValue({ removed: 0, droppedUnits: 0 }),
     removeGuestItem: vi.fn(),
     updateGuestItemQuantity: vi.fn(),
+    refreshGuestItemPricing: vi.fn(),
     ...overrides,
   };
 }
 
 beforeEach(() => {
   actions.fetchCartItemCount.mockResolvedValue(0);
+  actions.validateGuestCartStock.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -140,10 +142,72 @@ it("checks a guest cart without bundles in a single request", async () => {
     },
   ]);
   render(<CartSheet />);
+  // Opening the sheet already asked once, to refresh the saved prices.
+  await waitFor(() =>
+    expect(actions.validateGuestCartStock).toHaveBeenCalledTimes(1),
+  );
   fireEvent.click(screen.getByRole("button", { name: "Proceder al pago" }));
   await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/checkout"));
-  expect(actions.validateGuestCartStock).toHaveBeenCalledTimes(1);
+  expect(actions.validateGuestCartStock).toHaveBeenCalledTimes(2);
   expect(actions.resolveGuestCart).not.toHaveBeenCalled();
+});
+
+it("brings a guest line's saved price up to date when the sheet opens", async () => {
+  const refreshGuestItemPricing = vi.fn();
+  setCart({ guestItems: [guestItem], refreshGuestItemPricing });
+  const checks = [
+    {
+      lineKey: guestItem.lineKey,
+      productId: 7,
+      productVariantId: null,
+      stock: 5,
+      isOutOfStock: false,
+      quantityExceedsStock: false,
+      pricing: {
+        price: 100,
+        discount: null,
+        discountUnit: "percentage",
+        discountStartsAt: null,
+        discountEndsAt: null,
+        variantPrice: null,
+      },
+    },
+  ];
+  actions.validateGuestCartStock.mockResolvedValue(checks);
+  render(<CartSheet />);
+  await waitFor(() =>
+    expect(refreshGuestItemPricing).toHaveBeenCalledWith(checks),
+  );
+});
+
+it("refreshes guest prices from the bundle resolution when the cart holds bundles", async () => {
+  const refreshGuestItemPricing = vi.fn();
+  setCart({
+    guestItems: [guestItem],
+    guestBundles: [guestBundle],
+    refreshGuestItemPricing,
+  });
+  const items = [
+    {
+      lineKey: guestItem.lineKey,
+      productId: 7,
+      productVariantId: null,
+      stock: 5,
+      isOutOfStock: false,
+      quantityExceedsStock: false,
+      pricing: null,
+    },
+  ];
+  actions.resolveGuestCart.mockResolvedValue({
+    bundles: [line()],
+    items,
+    removedBundleKeys: [],
+  });
+  render(<CartSheet />);
+  await waitFor(() =>
+    expect(refreshGuestItemPricing).toHaveBeenCalledWith(items),
+  );
+  expect(actions.validateGuestCartStock).not.toHaveBeenCalled();
 });
 
 it("caps a guest line by what the cart's bundles leave and blocks checkout", async () => {

@@ -2706,6 +2706,11 @@ export const festivalActivities = pgTable(
     proofUploadLimitDate: timestamp("proof_upload_limit_date"),
     accessLevel: accessLevelEnum("access_level").default("public").notNull(),
     waitlistWindowMinutes: integer("waitlist_window_minutes"),
+    /**
+     * False while the activity is a draft: only staff see it, and nobody can
+     * enroll in it or join its waitlist. Staff publish it when it is ready.
+     */
+    isVisible: boolean("is_visible").default(true).notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
@@ -3143,6 +3148,40 @@ export const rentalReturnConditionEnum = pgEnum("rental_return_condition", [
   "other",
 ]);
 
+/**
+ * What a product is (totebag, sticker, llavero). One per product: groupings
+ * that cut across products belong in `merch_collections`. Each category lives
+ * in one store section, and its slug is unique within that section.
+ *
+ * Not to be confused with `store_category` (the section itself) or with the
+ * participant categories of `/dashboard/categories`.
+ */
+export const productCategories = pgTable(
+  "product_categories",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    /** Public URL segment under the section's storefront. */
+    slug: text("slug").notNull(),
+    storeCategory: productStoreCategoryEnum("store_category")
+      .default("merch")
+      .notNull(),
+    /** Tile image for the storefront's category grid. */
+    imageUrl: text("image_url"),
+    isVisible: boolean("is_visible").default(true).notNull(),
+    /** Position in the storefront's category bar, ascending. */
+    sortOrder: integer("sort_order").default(0).notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("product_categories_section_slug_unique").on(
+      t.storeCategory,
+      t.slug,
+    ),
+  ],
+);
+
 export const products = pgTable(
   "products",
   {
@@ -3162,11 +3201,27 @@ export const products = pgTable(
     storeCategory: productStoreCategoryEnum("store_category")
       .default("merch")
       .notNull(),
+    /**
+     * Must belong to this product's `store_category`; enforced by the
+     * product actions, which also clear it when the section changes.
+     */
+    productCategoryId: integer("product_category_id").references(
+      () => productCategories.id,
+      { onDelete: "set null" },
+    ),
+    /** Manual position within its category on the storefront, ascending. */
+    sortOrder: integer("sort_order").default(0).notNull(),
     availableDate: timestamp("available_date"),
     discount: real("discount").default(0),
     discountUnit: discountUnitEnum("discount_unit")
       .default("percentage")
       .notNull(),
+    /**
+     * The window in which `discount` applies. Null on either side leaves that
+     * side open, so a discount with no dates applies until it is removed.
+     */
+    discountStartsAt: timestamp("discount_starts_at"),
+    discountEndsAt: timestamp("discount_ends_at"),
     status: productStatusEnum("status").default("available").notNull(),
     isPurchasable: boolean("is_purchasable").default(true).notNull(),
     isRentable: boolean("is_rentable").default(false).notNull(),
@@ -3187,9 +3242,24 @@ export const products = pgTable(
       "products_low_stock_threshold_nonnegative",
       sql`${t.lowStockThreshold} IS NULL OR ${t.lowStockThreshold} >= 0`,
     ),
+    check(
+      "products_discount_window_ordered",
+      sql`${t.discountStartsAt} IS NULL OR ${t.discountEndsAt} IS NULL OR ${t.discountEndsAt} > ${t.discountStartsAt}`,
+    ),
+    index("products_product_category_idx").on(t.productCategoryId),
   ],
 );
-export const productsRelations = relations(products, ({ many }) => ({
+export const productCategoriesRelations = relations(
+  productCategories,
+  ({ many }) => ({
+    products: many(products),
+  }),
+);
+export const productsRelations = relations(products, ({ one, many }) => ({
+  productCategory: one(productCategories, {
+    fields: [products.productCategoryId],
+    references: [productCategories.id],
+  }),
   options: many(productOptions),
   variants: many(productVariants),
   orderItems: many(orderItems),
@@ -3220,6 +3290,90 @@ export const merchCollections = pgTable("merch_collections", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
+/**
+ * A sale season on the Tiendita storefront (Cyber Week): a name, a window, an
+ * announcement and banners. Presentation only: prices and discounts stay on
+ * the products, which join a campaign by hand.
+ */
+export const storeCampaigns = pgTable(
+  "store_campaigns",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    /** Public URL segment under /merch/campaign. */
+    slug: text("slug").notNull().unique(),
+    startsAt: timestamp("starts_at").notNull(),
+    /** Exclusive, like a discount window's end. */
+    endsAt: timestamp("ends_at").notNull(),
+    /** Off keeps it a draft, whatever its dates. */
+    isEnabled: boolean("is_enabled").default(false).notNull(),
+    /** One line above the store header while the campaign runs. */
+    announcementText: text("announcement_text"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    check("store_campaigns_window_ordered", sql`${t.endsAt} > ${t.startsAt}`),
+  ],
+);
+
+export const storeCampaignProducts = pgTable(
+  "store_campaign_products",
+  {
+    campaignId: integer("campaign_id")
+      .notNull()
+      .references(() => storeCampaigns.id, { onDelete: "cascade" }),
+    productId: integer("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.campaignId, t.productId] }),
+    index("store_campaign_products_product_idx").on(t.productId),
+  ],
+);
+
+export const storeCampaignBanners = pgTable(
+  "store_campaign_banners",
+  {
+    id: serial("id").primaryKey(),
+    campaignId: integer("campaign_id")
+      .notNull()
+      .references(() => storeCampaigns.id, { onDelete: "cascade" }),
+    /** The category it promotes; null is the campaign's own banner. */
+    productCategoryId: integer("product_category_id").references(
+      () => productCategories.id,
+      { onDelete: "cascade" },
+    ),
+    title: text("title").notNull(),
+    subtitle: text("subtitle"),
+    imageUrl: text("image_url"),
+    /** Artwork drawn for a phone's 3:2 slot; without it the image is cropped. */
+    mobileImageUrl: text("mobile_image_url"),
+    textTone: text("text_tone", { enum: ["dark", "light"] })
+      .notNull()
+      .default("dark"),
+    /** "#rrggbb", set together or not at all. They replace the text tone. */
+    backgroundColor: text("background_color"),
+    textColor: text("text_color"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    // One banner of its own and one per category.
+    uniqueIndex("store_campaign_banners_main_unique")
+      .on(t.campaignId)
+      .where(sql`${t.productCategoryId} IS NULL`),
+    uniqueIndex("store_campaign_banners_category_unique")
+      .on(t.campaignId, t.productCategoryId)
+      .where(sql`${t.productCategoryId} IS NOT NULL`),
+    // Both unique indexes are partial, so neither serves "this campaign's
+    // banners" or the cascade from a deleted campaign.
+    index("store_campaign_banners_campaign_idx").on(t.campaignId),
+    index("store_campaign_banners_category_idx").on(t.productCategoryId),
+  ],
+);
+
 // Products can appear in multiple independently managed collections.
 export const merchCollectionProducts = pgTable(
   "merch_collection_products",
@@ -3230,6 +3384,8 @@ export const merchCollectionProducts = pgTable(
     productId: integer("product_id")
       .notNull()
       .references(() => products.id, { onDelete: "cascade" }),
+    /** Manual position within the collection page, ascending. */
+    sortOrder: integer("sort_order").default(0).notNull(),
   },
   (t) => [
     uniqueIndex("merch_collection_products_unique").on(

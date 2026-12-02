@@ -11,6 +11,7 @@ import RentalEligibilityNotice from "@/app/components/molecules/rental-eligibili
 import TransactionModeCards from "@/app/components/molecules/transaction-mode-cards";
 import ProductContentSectionsDisplay from "@/app/components/molecules/product-content-sections-display";
 import { useCartContext } from "@/app/components/providers/cart-provider";
+import { useDiscountClock } from "@/app/hooks/use-discount-clock";
 import { Button } from "@/app/components/ui/button";
 import {
   Select,
@@ -294,10 +295,11 @@ export default function StoreItemQuantityInput({
   // submit a rental.
   const canActInCurrentMode =
     transactionType === "rental" ? canRent : canPurchase;
+  const now = useDiscountClock(product);
   const unitPrice =
     transactionType === "rental"
       ? getRentalPriceAtPurchase(product)
-      : getProductPriceAtPurchase(product, selectedVariant);
+      : getProductPriceAtPurchase(product, selectedVariant, now);
   const subtotal = unitPrice * quantity;
   const visibleSections = filterContentSectionsForMode(
     product.contentSections ?? [],
@@ -311,14 +313,14 @@ export default function StoreItemQuantityInput({
     rentalContexts[0] ??
     null;
   const purchaseCardPrice = selectedVariant
-    ? getProductPriceAtPurchase(product, selectedVariant)
+    ? getProductPriceAtPurchase(product, selectedVariant, now)
     : hasVariants
       ? Math.min(
           ...variants.map((variant) =>
-            getProductPriceAtPurchase(product, variant),
+            getProductPriceAtPurchase(product, variant, now),
           ),
         )
-      : getProductPriceAtPurchase(product);
+      : getProductPriceAtPurchase(product, null, now);
   const rentalCardPrice =
     product.rentalPrice != null ? getRentalPriceAtPurchase(product) : 0;
   const hideModeSelector = hideTransactionModeSelector || showDualMode;

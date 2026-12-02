@@ -42,7 +42,12 @@ import {
   countVariantSeats,
   eligibleWaitlistEntries,
   isActiveInActivity,
+  isActivityVisible,
+  isProofImageInUse,
+  isProofImageQueuedForDeletion,
+  lockParticipation,
   lockProfileInActivity,
+  lockProofImageUrls,
   lockVariant,
   wasRemovedFromActivity,
 } from "@/app/lib/festival_activites/queries";
@@ -68,6 +73,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 
 const PROOF_STATUS_CHANGED = "PROOF_STATUS_CHANGED";
+const PARTICIPATION_REMOVED = "PARTICIPATION_REMOVED";
 
 async function fetchVerifiedActivityProfile(profileId: number) {
   const currentProfile = await getCurrentUserProfile();
@@ -227,6 +233,7 @@ export const addFestivalActivityVote = async (
           allowsVoting: festivalActivities.allowsVoting,
           votingStartDate: festivalActivities.votingStartDate,
           votingEndDate: festivalActivities.votingEndDate,
+          isVisible: festivalActivities.isVisible,
         })
         .from(festivalActivityDetails)
         .innerJoin(
@@ -236,7 +243,7 @@ export const addFestivalActivityVote = async (
         .where(eq(festivalActivityDetails.id, activityVariantId))
         .limit(1);
 
-      if (!variant || !variant.allowsVoting) {
+      if (!variant || !variant.isVisible || !variant.allowsVoting) {
         throw new VoteRejectedError("Esta actividad no tiene votación");
       }
 
@@ -406,7 +413,7 @@ export async function enrollInActivity(
         .where(eq(festivalActivityDetails.activityId, activity.id)),
     ]);
 
-    if (!dbActivity) {
+    if (!dbActivity || !dbActivity.isVisible) {
       return { success: false, message: "Actividad no encontrada" };
     }
 
@@ -474,6 +481,12 @@ export async function enrollInActivity(
           success: false,
           message: "No tenés permisos para inscribirte en esta actividad",
         };
+      }
+      // Again inside the transaction, holding the activity row until the
+      // commit (see `isActivityVisible`): a draft read here is final, and a
+      // seat taken here stops the activity from being hidden.
+      if (!(await isActivityVisible(tx, dbActivity.id))) {
+        return { success: false, message: "Actividad no encontrada" };
       }
       const limit =
         variant?.participationLimit && variant.participationLimit > 0
@@ -696,6 +709,9 @@ export async function enrollInBestStandActivity(
         };
       }
 
+      // FOR UPDATE locks the activity row too, which a hide also locks before
+      // counting: one waits for the other, and the visibility condition is
+      // re-checked on the row as the hide left it.
       const variantResult = await tx.execute(
         sql`
 					SELECT
@@ -709,6 +725,7 @@ export async function enrollInBestStandActivity(
 						AND ${festivalActivityDetails.category} = ${activeProfile.category}
 						AND ${festivalActivities.festivalId} = ${festivalId}
 						AND ${festivalActivities.type} = 'best_stand'
+						AND ${festivalActivities.isVisible} = true
 					LIMIT 1
 					FOR UPDATE
 				`,
@@ -926,12 +943,36 @@ export async function addFestivalActivityParticipantProof(
   }
 
   try {
-    await db.insert(festivalActivityParticipantProofs).values(
-      urls.map((url) => ({
-        participationId,
-        imageUrl: url,
-      })),
-    );
+    // Under the URL locks a deletion also takes, so a file queued for
+    // deletion (a replayed upload) is never attached again.
+    // Participation first, then the URLs: the order every proof image writer
+    // and deleter takes, so none of them can deadlock another.
+    const attached = await db.transaction(async (tx) => {
+      if ((await lockParticipation(tx, participationId)) !== "active") {
+        return "removed" as const;
+      }
+      await lockProofImageUrls(tx, urls);
+      if (await isProofImageQueuedForDeletion(tx, urls)) return false;
+      await tx.insert(festivalActivityParticipantProofs).values(
+        urls.map((url) => ({
+          participationId,
+          imageUrl: url,
+        })),
+      );
+      return true;
+    });
+    if (attached === "removed") {
+      return {
+        success: false,
+        message: "No tenés permiso para subir diseños a esta inscripción",
+      };
+    }
+    if (!attached) {
+      return {
+        success: false,
+        message: "No pudimos verificar la imagen. Subila de nuevo.",
+      };
+    }
   } catch (error) {
     console.error("Error adding festival activity participant proof", error);
     return { success: false, message: "Error al subir el diseño" };
@@ -1035,6 +1076,14 @@ export async function deleteFestivalActivityParticipantProof(
     let cleanupJobId: number | undefined;
 
     await db.transaction(async (tx) => {
+      // Participation, then the URL, then the row: the order every proof
+      // image writer and deleter takes, so none of them can deadlock another.
+      if ((await lockParticipation(tx, activityParticipationId)) !== "active") {
+        throw new Error(PARTICIPATION_REMOVED);
+      }
+      if (proof.imageUrl) {
+        await lockProofImageUrls(tx, [proof.imageUrl]);
+      }
       const deletedProofs = await tx
         .delete(festivalActivityParticipantProofs)
         .where(
@@ -1057,7 +1106,9 @@ export async function deleteFestivalActivityParticipantProof(
       }
 
       // imageUrl is null for text-only proofs — nothing to clean up in storage.
-      if (proof.imageUrl) {
+      // A file another proof still shows stays; the URL lock keeps a writer
+      // from attaching it while this decides.
+      if (proof.imageUrl && !(await isProofImageInUse(tx, [proof.imageUrl]))) {
         const cleanupJob = await enqueueStorageCleanupJob(
           {
             entityType: "activity_proof",
@@ -1090,6 +1141,12 @@ export async function deleteFestivalActivityParticipantProof(
       });
     }
   } catch (error) {
+    if (error instanceof Error && error.message === PARTICIPATION_REMOVED) {
+      return {
+        success: false,
+        message: "No tenés permiso para eliminar este diseño",
+      };
+    }
     if (error instanceof Error && error.message === PROOF_STATUS_CHANGED) {
       return {
         success: false,
@@ -1180,7 +1237,7 @@ export async function joinActivityWaitlist(
       },
     });
 
-    if (!activity) {
+    if (!activity || !activity.isVisible) {
       return { success: false, message: "La actividad no existe" };
     }
 
@@ -1265,6 +1322,17 @@ export async function joinActivityWaitlist(
 
         // Serialize position assignment for each activity within this tx.
         await tx.execute(sql`SELECT pg_advisory_xact_lock(${activityId})`);
+
+        // Held until the commit (see `isActivityVisible`): a draft read here
+        // is final, and an entry added here stops the activity from being
+        // hidden.
+        if (!(await isActivityVisible(tx, activityId))) {
+          return {
+            success: false as const,
+            message: "La actividad no existe",
+            retry: false as const,
+          };
+        }
 
         const [maxRow] = await tx
           .select({

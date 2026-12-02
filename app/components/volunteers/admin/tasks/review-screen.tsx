@@ -31,6 +31,11 @@ import {
   ageOn,
   type VolunteerApplicationDetail,
 } from "@/app/lib/volunteers/admin-definitions";
+import {
+  hasVolunteerListFilters,
+  NO_VOLUNTEER_LIST_FILTERS,
+  type VolunteerListFilters,
+} from "@/app/lib/volunteers/admin-list-filters";
 import type {
   VolunteerNote,
   VolunteerTaskCall,
@@ -149,7 +154,8 @@ function FlipControls({
  * bar flips through the pending ones (arrow keys too); the bottom bar
  * decides, moves on to the next pending one and offers "Deshacer".
  *
- * `order` is the pending ids in the list's sort. An application that is not
+ * `order` is the pending ids the list's search and filters leave, in its
+ * sort. An application that is not
  * pending (reached from elsewhere) shows the same screen without flipping,
  * and stays put after a decision.
  */
@@ -161,6 +167,7 @@ export default function VolunteerReviewScreen({
   notes,
   order,
   sort,
+  filters = NO_VOLUNTEER_LIST_FILTERS,
   today,
 }: {
   festivalId: number;
@@ -170,6 +177,8 @@ export default function VolunteerReviewScreen({
   notes: VolunteerNote[];
   order: number[];
   sort: VolunteerReviewSort;
+  /** The list's search and filters, which `order` already follows. */
+  filters?: VolunteerListFilters;
   today?: Date;
 }) {
   const router = useRouter();
@@ -179,11 +188,13 @@ export default function VolunteerReviewScreen({
   const position = reviewPosition(order, application.id);
   const flipping = isPending && position.position > 0;
   const hrefFor = (id: number | null) =>
-    id === null ? null : volunteerReviewHref(festivalId, sort, id);
+    id === null ? null : volunteerReviewHref(festivalId, sort, id, filters);
   const previousHref = flipping ? hrefFor(position.previousId) : null;
   const nextHref = flipping ? hrefFor(position.nextId) : null;
-  const listHref = volunteerReviewHref(festivalId, sort);
-  const counter = `${position.position} de ${position.total} pendientes`;
+  const listHref = volunteerReviewHref(festivalId, sort, undefined, filters);
+  const counter = hasVolunteerListFilters(filters)
+    ? `${position.position} de ${position.total} filtradas`
+    : `${position.position} de ${position.total} pendientes`;
 
   useEffect(() => {
     if (!flipping) return;
@@ -220,7 +231,12 @@ export default function VolunteerReviewScreen({
       }
       setNote("");
       const { previousStatus, decidedAt } = result;
-      const decidedHref = volunteerReviewHref(festivalId, sort, application.id);
+      const decidedHref = volunteerReviewHref(
+        festivalId,
+        sort,
+        application.id,
+        filters,
+      );
       toast(result.message, {
         action: {
           label: "Deshacer",

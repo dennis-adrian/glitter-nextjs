@@ -1,5 +1,5 @@
 {
-  "id": "2005cf27-0e4b-48b5-b80b-b9ce4fc21b56",
+  "id": "52083201-f2a6-48b8-b632-337ae233d3f9",
   "prevId": "4b09359c-42f6-4ab9-a62f-fceb611e496d",
   "version": "7",
   "dialect": "postgresql",
@@ -4191,6 +4191,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
+        },
+        "is_visible": {
+          "name": "is_visible",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
         },
         "updated_at": {
           "name": "updated_at",
@@ -8508,36 +8515,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "other_type": {
-          "name": "other_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "workshop_capacity": {
-          "name": "workshop_capacity",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "space_needs": {
-          "name": "space_needs",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "related_offer": {
-          "name": "related_offer",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "no_cost_acknowledged_at": {
-          "name": "no_cost_acknowledged_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
         },
         "status": {
           "name": "status",
@@ -24701,9 +24678,7 @@
       "values": [
         "music",
         "dance",
-        "talk",
-        "workshop",
-        "other"
+        "talk"
       ]
     },
     "public.live_act_status": {

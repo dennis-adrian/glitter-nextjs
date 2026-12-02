@@ -2,10 +2,15 @@
 
 import { useCartContext } from "@/app/components/providers/cart-provider";
 import { ScreenAction } from "@/app/components/navbar/screen-bar";
-import { Button } from "@/app/components/ui/button";
-import { ShoppingCartIcon } from "lucide-react";
+import { Button, buttonVariants } from "@/app/components/ui/button";
+import StoreSearch from "@/app/components/store/storefront/store-search";
+import { primeKeyboard } from "@/app/components/store/storefront/prime-keyboard";
+import { STORE_SEARCH_PATH } from "@/app/lib/merch/paths";
+import type { StoreSearchProduct } from "@/app/lib/merch/store-search";
+import { SearchIcon, ShoppingCartIcon } from "lucide-react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useMemo } from "react";
+import { Suspense, useMemo } from "react";
 
 function CartButton({
   itemCount,
@@ -39,11 +44,24 @@ function CartButton({
   );
 }
 
-export default function StoreSubheader() {
+export default function StoreSubheader({
+  categoryBar,
+  searchProducts,
+}: {
+  /** The merch catalog, for the search to look through in the browser. */
+  searchProducts: StoreSearchProduct[];
+  /**
+   * The section's category bar. It sits inside this sticky block so the two
+   * stay together at the top while the page scrolls.
+   */
+  categoryBar?: React.ReactNode;
+}) {
   const { itemCount, openCart } = useCartContext();
   const pathname = usePathname();
   const isListingPage = pathname === "/merch" || pathname === "/supplies";
   const isSupplies = pathname === "/supplies";
+  // The search covers the merch catalog; Insumos has none of its own.
+  const showSearch = !pathname.startsWith("/supplies");
   const Title = pathname.startsWith("/merch") ? "p" : "h1";
   // Below the store's own pages (a product, a collection, a combo), the
   // installed app's top bar carries the cart, so this strip steps aside there.
@@ -58,26 +76,58 @@ export default function StoreSubheader() {
   return (
     <>
       {isListingPage ? null : <ScreenAction>{barCart}</ScreenAction>}
-      <div
-        data-installed-hidden={isListingPage ? undefined : ""}
-        className="sticky top-[calc(var(--app-header-height)+var(--top-chrome-extra,0px))] z-40 bg-background border-b"
-      >
-        <div className="container min-w-0 px-3 py-3 flex items-center justify-between">
-          <div>
-            <Title className="text-xl md:text-2xl font-bold tracking-tight">
-              Tiendita Glitter
-            </Title>
-            {isListingPage && (
-              <p className="text-xs text-muted-foreground hidden sm:block">
-                {isSupplies
-                  ? "El Mercadito de Insumos: todo para mejorar la presentación de tu stand"
-                  : "Descubrí la merch y las colecciones oficiales de Glitter"}
-              </p>
-            )}
-          </div>
+      <div className="sticky top-[calc(var(--app-header-height)+var(--top-chrome-extra,0px))] z-40 bg-background">
+        {/* Only the title strip steps aside in the installed app; the
+            category bar below it stays. */}
+        <div
+          data-installed-hidden={isListingPage ? undefined : ""}
+          className="border-b"
+        >
+          <div className="container flex min-w-0 items-center justify-between gap-3 px-3 py-3">
+            <div className="min-w-0">
+              <Title className="text-xl md:text-2xl font-bold tracking-tight">
+                Tiendita Glitter
+              </Title>
+              {isListingPage && (
+                <p className="text-xs text-muted-foreground hidden sm:block">
+                  {isSupplies
+                    ? "El Mercadito de Insumos: todo para mejorar la presentación de tu stand"
+                    : "Descubrí la merch y las colecciones oficiales de Glitter"}
+                </p>
+              )}
+            </div>
 
-          <CartButton itemCount={itemCount} onOpen={openCart} />
+            {showSearch && (
+              <Suspense fallback={null}>
+                <StoreSearch
+                  products={searchProducts}
+                  className="hidden w-72 shrink-0 md:block lg:w-96"
+                />
+              </Suspense>
+            )}
+
+            <div className="flex shrink-0 items-center gap-2">
+              {/* A phone has no room for the field here: the icon leads to
+                  the search page, which has one. There, it is the field. */}
+              {showSearch && pathname !== STORE_SEARCH_PATH && (
+                <Link
+                  href={STORE_SEARCH_PATH}
+                  aria-label="Buscar en la tiendita"
+                  className={buttonVariants({
+                    variant: "outline",
+                    size: "sm",
+                    className: "md:hidden",
+                  })}
+                  onClick={primeKeyboard}
+                >
+                  <SearchIcon className="w-4 h-4" />
+                </Link>
+              )}
+              <CartButton itemCount={itemCount} onOpen={openCart} />
+            </div>
+          </div>
         </div>
+        {categoryBar}
       </div>
     </>
   );

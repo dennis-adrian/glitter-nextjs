@@ -1,73 +1,115 @@
-import ResponsiveProductsView from "@/app/components/organisms/products/responsive-products-view";
+import ResponsiveProductsView, {
+  type ProductsListData,
+} from "@/app/components/organisms/products/responsive-products-view";
 import TableSkeleton from "@/app/components/users/skeletons/table";
 import { Button } from "@/app/components/ui/button";
-import { fetchProducts } from "@/app/lib/products/queries";
 import {
-  isLowStockFilter,
-  isProductLowStock,
-  LOW_STOCK_FILTER_PARAM,
-} from "@/app/lib/products/low-stock";
+  resolveProductCategoryParam,
+  STOCK_STATE_OPTIONS,
+} from "@/app/lib/products/bulk-edit";
+import {
+  fetchCollectionMemberships,
+  fetchCollectionOptions,
+  toProductListRows,
+} from "@/app/lib/products/bulk-queries";
+import { fetchProducts } from "@/app/lib/products/queries";
+import { fetchCampaigns } from "@/app/lib/store_campaigns/queries";
+import { LOW_STOCK_FILTER_PARAM } from "@/app/lib/products/low-stock";
+import { PRODUCT_CATEGORY_PARAM } from "@/app/lib/product_categories/definitions";
+import { fetchProductCategories } from "@/app/lib/product_categories/queries";
 import {
   normalizeStoreCategoryScope,
-  storeCategoryScopeHref,
   STORE_CATEGORY_SCOPE_PARAM,
   toConcreteStoreCategory,
 } from "@/app/lib/store/category";
-import { PlusIcon, XIcon } from "lucide-react";
+import { PlusIcon, UploadIcon } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 
+type SearchParams = Record<string, string | string[] | undefined>;
+
+async function loadProductsList(
+  searchParams: SearchParams,
+): Promise<ProductsListData> {
+  const scope = normalizeStoreCategoryScope(
+    searchParams[STORE_CATEGORY_SCOPE_PARAM],
+  );
+  const storeCategory = toConcreteStoreCategory(scope) ?? undefined;
+  const [products, categories, collections, memberships, campaigns] =
+    await Promise.all([
+      fetchProducts("updatedAt", { storeCategory }),
+      fetchProductCategories(storeCategory),
+      fetchCollectionOptions(),
+      fetchCollectionMemberships(),
+      fetchCampaigns(),
+    ]);
+  const now = new Date();
+
+  // `?stock=low` (the dashboard's alert link) and `?tipo=` (a category's
+  // "see its products" link) arrive as filters the admin can then change.
+  const stockParam = searchParams[LOW_STOCK_FILTER_PARAM];
+  const stock = Array.isArray(stockParam) ? stockParam[0] : stockParam;
+  return {
+    products: toProductListRows(products, categories, collections, memberships),
+    categories: categories.map(({ id, name, storeCategory: section }) => ({
+      id,
+      name,
+      storeCategory: section,
+    })),
+    collections,
+    // A campaign that is over takes no more products.
+    campaigns: campaigns
+      .filter((campaign) => campaign.endsAt.getTime() > now.getTime())
+      .map(({ id, name }) => ({ id, name })),
+    initialFilters: {
+      productCategory: resolveProductCategoryParam(
+        searchParams[PRODUCT_CATEGORY_PARAM],
+        categories,
+      ),
+      stock: STOCK_STATE_OPTIONS.some((option) => option.value === stock)
+        ? [stock!]
+        : [],
+    },
+  };
+}
+
 export default async function StoreProductsPage(props: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
+  searchParams: Promise<SearchParams>;
 }) {
   const searchParams = await props.searchParams;
   const scope = normalizeStoreCategoryScope(
     searchParams[STORE_CATEGORY_SCOPE_PARAM],
   );
-  const lowStockOnly = isLowStockFilter(searchParams[LOW_STOCK_FILTER_PARAM]);
-  const storeCategory = toConcreteStoreCategory(scope) ?? undefined;
-  const productsPromise = fetchProducts("updatedAt", { storeCategory }).then(
-    (products) =>
-      lowStockOnly ? products.filter(isProductLowStock) : products,
-  );
-  const allProductsHref = storeCategoryScopeHref(
-    "/dashboard/store/products",
+  const dataPromise = loadProductsList(searchParams);
+  // A new scope or a new incoming filter is a new list: remounting drops the
+  // selection and the filters of the old one.
+  const viewKey = [
     scope,
-  );
+    searchParams[LOW_STOCK_FILTER_PARAM],
+    searchParams[PRODUCT_CATEGORY_PARAM],
+  ].join(":");
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button asChild size="sm" variant="outline">
+          <Link href="/dashboard/store/products/import">
+            <UploadIcon aria-hidden="true" className="h-4 w-4 mr-1" />
+            Importar productos
+          </Link>
+        </Button>
         <Button asChild size="sm">
           <Link href="/dashboard/store/products/add">
-            <PlusIcon className="h-4 w-4 mr-1" />
+            <PlusIcon aria-hidden="true" className="h-4 w-4 mr-1" />
             Agregar producto
           </Link>
         </Button>
       </div>
 
-      {lowStockOnly && (
-        <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/40 px-3 py-2">
-          <p className="text-sm text-muted-foreground">
-            Mostrando solo productos con alertas de stock.
-          </p>
-          <Button asChild variant="ghost" size="sm">
-            <Link href={allProductsHref}>
-              <XIcon aria-hidden="true" className="mr-1 h-4 w-4" />
-              Quitar filtro
-            </Link>
-          </Button>
-        </div>
-      )}
-
-      <Suspense
-        key={`${scope}:${lowStockOnly ? "low" : "all"}`}
-        fallback={<TableSkeleton />}
-      >
-        {/* Remounting by scope drops TanStack row selection from the old set. */}
+      <Suspense key={viewKey} fallback={<TableSkeleton />}>
         <ResponsiveProductsView
-          key={`${scope}:${lowStockOnly ? "low" : "all"}`}
-          productsPromise={productsPromise}
+          key={viewKey}
+          dataPromise={dataPromise}
           categoryScope={scope}
         />
       </Suspense>

@@ -49,6 +49,7 @@ import {
 import {
   countVariantSeats,
   isActiveInActivity,
+  lockParticipation,
   lockProfileInActivity,
   lockVariant,
   notInActivity,
@@ -216,6 +217,8 @@ export async function createFestivalActivity(
           votingStartDate: data.votingStartDate,
           votingEndDate: data.votingEndDate,
           waitlistWindowMinutes: data.waitlistWindowMinutes ?? null,
+          // New activities start as drafts; staff publish them when ready.
+          isVisible: false,
         })
         .returning({ id: festivalActivities.id });
 
@@ -240,7 +243,8 @@ export async function createFestivalActivity(
 
     return {
       success: true,
-      message: "Actividad creada correctamente",
+      message:
+        "Actividad creada como borrador. Publicala cuando esté lista para los participantes.",
       activityId,
     };
   } catch (error) {
@@ -426,6 +430,115 @@ export async function updateFestivalActivity(
   }
 }
 
+/**
+ * Publishes a draft activity, or hides a published one again. Hiding is
+ * refused once anyone has taken part (enrolled, even if later removed) or
+ * joined the waitlist: they would lose the activity from their pages.
+ *
+ * Hiding locks the activity row FOR UPDATE before counting, and holds it
+ * through the update. Every writer that seats a profile or adds a waitlist
+ * entry re-reads the visibility FOR KEY SHARE first (`isActivityVisible`), so
+ * one that got there first is counted here, and one that waited sees the
+ * draft. That covers every variant, including one staff add meanwhile. The
+ * hide takes no other lock, so it cannot be part of a deadlock.
+ */
+export async function setFestivalActivityVisibility(
+  activityId: number,
+  festivalId: number,
+  isVisible: boolean,
+): Promise<{ success: boolean; message: string }> {
+  const profile = await getAdminProfile();
+  if (!profile) {
+    return {
+      success: false,
+      message: "No tienes permisos para realizar esta acción",
+    };
+  }
+
+  try {
+    const result = await db.transaction(async (tx) => {
+      if (!isVisible) {
+        const [locked] = await tx
+          .select({ id: festivalActivities.id })
+          .from(festivalActivities)
+          .where(
+            and(
+              eq(festivalActivities.id, activityId),
+              eq(festivalActivities.festivalId, festivalId),
+            ),
+          )
+          .for("update");
+        if (!locked) {
+          return { success: false, message: "Actividad no encontrada" };
+        }
+
+        const [{ participants }] = await tx
+          .select({ participants: count() })
+          .from(festivalActivityParticipants)
+          .innerJoin(
+            festivalActivityDetails,
+            eq(
+              festivalActivityDetails.id,
+              festivalActivityParticipants.detailsId,
+            ),
+          )
+          .where(eq(festivalActivityDetails.activityId, activityId));
+        const [{ waiting }] = await tx
+          .select({ waiting: count() })
+          .from(festivalActivityWaitlist)
+          .where(eq(festivalActivityWaitlist.activityId, activityId));
+
+        if (participants > 0 || waiting > 0) {
+          return {
+            success: false,
+            message:
+              "No se puede ocultar una actividad que ya tiene participantes o lista de espera.",
+          };
+        }
+      }
+
+      const [updated] = await tx
+        .update(festivalActivities)
+        .set({ isVisible, updatedAt: new Date() })
+        .where(
+          and(
+            eq(festivalActivities.id, activityId),
+            eq(festivalActivities.festivalId, festivalId),
+          ),
+        )
+        .returning({ id: festivalActivities.id });
+
+      if (!updated) {
+        return { success: false, message: "Actividad no encontrada" };
+      }
+      return {
+        success: true,
+        message: isVisible
+          ? "Actividad publicada"
+          : "Actividad oculta. Ahora es un borrador.",
+      };
+    });
+
+    if (result.success) {
+      revalidatePath(`/dashboard/festivals/${festivalId}/festival_activities`);
+      revalidatePath(
+        `/dashboard/festivals/${festivalId}/festival_activities/${activityId}`,
+      );
+      revalidatePath("/(site)/(routes)/festivals/[id]", "layout");
+      revalidatePath("/(site)/(routes)/profiles/[profileId]", "layout");
+      revalidatePath("/(site)/(routes)/my_participations", "layout");
+      revalidatePath("/");
+    }
+    return result;
+  } catch (error) {
+    console.error("Error changing festival activity visibility:", error);
+    return {
+      success: false,
+      message: "No se pudo cambiar la visibilidad de la actividad",
+    };
+  }
+}
+
 export async function upsertActivityParticipantProof(
   participationId: number,
   data: {
@@ -531,51 +644,65 @@ export async function upsertActivityParticipantProof(
       };
     }
 
-    const existingProof =
-      await db.query.festivalActivityParticipantProofs.findFirst({
-        where: and(
-          eq(
-            festivalActivityParticipantProofs.participationId,
-            participationId,
-          ),
-          // Text proofs do not have an image URL attached.
-          isNull(festivalActivityParticipantProofs.imageUrl),
-        ),
-      });
-
-    if (existingProof?.proofStatus === "rejected_removed") {
-      return {
-        success: false,
-        message: "Tu participación fue removida y no puedes reenviar",
-      };
-    }
-
     const promoHighlight = data.promoHighlight?.trim() || null;
 
-    if (existingProof) {
-      await db
-        .update(festivalActivityParticipantProofs)
-        .set({
+    // Under the participation's lock, so a concurrent first save (the
+    // participant's or staff's) cannot insert a second text proof.
+    const refused = await db.transaction(async (tx) => {
+      // A removal since the ownership check above bars the save.
+      if ((await lockParticipation(tx, participationId)) !== "active") {
+        return "No se encontró la inscripción o no tienes permisos";
+      }
+      const [existingProof] = await tx
+        .select({
+          id: festivalActivityParticipantProofs.id,
+          proofStatus: festivalActivityParticipantProofs.proofStatus,
+        })
+        .from(festivalActivityParticipantProofs)
+        .where(
+          and(
+            eq(
+              festivalActivityParticipantProofs.participationId,
+              participationId,
+            ),
+            // Text proofs do not have an image URL attached.
+            isNull(festivalActivityParticipantProofs.imageUrl),
+          ),
+        )
+        .limit(1);
+
+      if (existingProof?.proofStatus === "rejected_removed") {
+        return "Tu participación fue removida y no puedes reenviar";
+      }
+
+      if (existingProof) {
+        await tx
+          .update(festivalActivityParticipantProofs)
+          .set({
+            promoHighlight,
+            promoDescription: promoTrimmed,
+            promoConditions: data.promoConditions ?? null,
+            proofStatus: "pending_review",
+            adminFeedback: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(festivalActivityParticipantProofs.id, existingProof.id));
+      } else {
+        await tx.insert(festivalActivityParticipantProofs).values({
+          participationId,
           promoHighlight,
           promoDescription: promoTrimmed,
           promoConditions: data.promoConditions ?? null,
           proofStatus: "pending_review",
           adminFeedback: null,
+          createdAt: new Date(),
           updatedAt: new Date(),
-        })
-        .where(eq(festivalActivityParticipantProofs.id, existingProof.id));
-    } else {
-      await db.insert(festivalActivityParticipantProofs).values({
-        participationId,
-        promoHighlight,
-        promoDescription: promoTrimmed,
-        promoConditions: data.promoConditions ?? null,
-        proofStatus: "pending_review",
-        adminFeedback: null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-    }
+        });
+      }
+      return null;
+    });
+
+    if (refused) return { success: false, message: refused };
 
     revalidatePath("/my_profile");
     return { success: true, message: "Promoción enviada correctamente" };
@@ -613,6 +740,7 @@ export async function reviewActivityParticipantProof(
 
   try {
     let proofWasReviewed = false;
+    let participationWasRemoved = false;
     let shouldPromoteFromWaitlist = false;
 
     await db.transaction(async (tx) => {
@@ -622,6 +750,21 @@ export async function reviewActivityParticipantProof(
 
       if (!proof) throw new Error("Prueba no encontrada");
       if (proof.proofStatus !== "pending_review") return;
+
+      // Participation first, then the proof: the order every proof writer
+      // takes (see lockParticipation), so a removal here and a concurrent
+      // proof save cannot deadlock. The status is read again under it.
+      // A participant removed meanwhile is not reviewed again: no second
+      // removal, email or waitlist invitation.
+      if ((await lockParticipation(tx, proof.participationId)) !== "active") {
+        participationWasRemoved = true;
+        return;
+      }
+      const [current] = await tx
+        .select({ proofStatus: festivalActivityParticipantProofs.proofStatus })
+        .from(festivalActivityParticipantProofs)
+        .where(eq(festivalActivityParticipantProofs.id, proofId));
+      if (current?.proofStatus !== "pending_review") return;
 
       await tx
         .update(festivalActivityParticipantProofs)
@@ -646,6 +789,9 @@ export async function reviewActivityParticipantProof(
       }
     });
 
+    if (participationWasRemoved) {
+      return { success: false, message: "El participante ya fue removido" };
+    }
     if (!proofWasReviewed) {
       return {
         success: false,

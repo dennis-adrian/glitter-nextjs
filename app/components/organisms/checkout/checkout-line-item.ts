@@ -1,6 +1,7 @@
 import type { Key } from "react";
 
 import type { CartBundleLine } from "@/app/lib/merch/bundle-definitions";
+import { getLineUnitPrice } from "@/app/lib/orders/utils";
 import type {
   BaseProductWithImages,
   ProductVariantWithSelections,
@@ -54,4 +55,34 @@ export function toCheckoutBundleItem(line: CartBundleLine): CheckoutBundleItem {
     })),
     issue: line.issue ? line.message : null,
   };
+}
+
+/** What the checkout charges for these lines if confirmed at `now`. */
+export function checkoutTotal(
+  items: CheckoutLineItem[],
+  bundles: CheckoutBundleItem[],
+  now: Date = new Date(),
+) {
+  return (
+    items.reduce(
+      (sum, item) =>
+        sum +
+        getLineUnitPrice(
+          item.product,
+          item.variant,
+          item.transactionType ?? "purchase",
+          now,
+        ) *
+          item.quantity,
+      0,
+    ) +
+    bundles.reduce(
+      (sum, bundle) =>
+        // A bundle that cannot be bought shows no price, so it adds none.
+        bundle.unitPriceCents === null
+          ? sum
+          : sum + (bundle.unitPriceCents * bundle.quantity) / 100,
+      0,
+    )
+  );
 }

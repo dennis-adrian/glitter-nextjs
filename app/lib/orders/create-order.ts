@@ -148,6 +148,9 @@ async function resolveOrderLines(
     throw new Error("No order items provided");
   }
 
+  // One server-side instant prices every line, so a discount window that
+  // opens or closes mid-request cannot split an order between two prices.
+  const pricedAt = new Date();
   const normalizedLines = mergeOrderLines(lines);
   for (const line of normalizedLines) {
     if (line.quantity <= 0) {
@@ -309,7 +312,7 @@ async function resolveOrderLines(
     let unitPrice =
       transactionType === "rental"
         ? getRentalPriceAtPurchase(product)
-        : getProductPriceAtPurchase(product);
+        : getProductPriceAtPurchase(product, null, pricedAt);
 
     if (line.productVariantId != null) {
       const matchedVariant = variantMap.get(line.productVariantId);
@@ -333,7 +336,7 @@ async function resolveOrderLines(
       unitPrice =
         transactionType === "rental"
           ? getRentalPriceAtPurchase(product)
-          : getProductPriceAtPurchase(product, variant);
+          : getProductPriceAtPurchase(product, variant, pricedAt);
     } else if (productsWithVariants.has(product.id)) {
       throw new Error(`${product.name} - selecciona una variante`, {
         cause: "variant_required",

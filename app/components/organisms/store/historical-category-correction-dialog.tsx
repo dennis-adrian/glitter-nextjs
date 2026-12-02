@@ -47,8 +47,7 @@ export default function HistoricalCategoryCorrectionDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            ¿Marcar {sourceCount}{" "}
-            {sourceCount === 1 ? "línea" : "líneas"} como{" "}
+            ¿Marcar {sourceCount} {sourceCount === 1 ? "línea" : "líneas"} como{" "}
             {targetCategory ? getStoreCategoryScopeLabel(targetCategory) : ""}?
           </AlertDialogTitle>
           <AlertDialogDescription>

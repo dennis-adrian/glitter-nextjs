@@ -10,6 +10,10 @@ import {
   volunteerApplicationAdminPath,
   volunteerShiftAdminPath,
 } from "@/app/lib/volunteers/admin-definitions";
+import {
+  parseVolunteerListFilters,
+  parseVolunteerPeopleSort,
+} from "@/app/lib/volunteers/admin-list-filters";
 import { fetchVolunteerApplicationDetail } from "@/app/lib/volunteers/admin-queries";
 import {
   loadVolunteerTaskPage,
@@ -26,7 +30,8 @@ import {
   parseVolunteerReviewSort,
   reviewPosition,
   volunteerAssignPath,
-  volunteerPeoplePath,
+  volunteerPeopleHref,
+  volunteerPeopleQuery,
   volunteerPersonHref,
   volunteerReviewHref,
 } from "@/app/lib/volunteers/admin-tasks";
@@ -65,25 +70,49 @@ export default async function VolunteerApplicationPage(props: {
     const group =
       parseVolunteerPersonGroup(searchParams.grupo) ??
       (withoutShifts ? "sin-turnos" : "todas");
-    const ids = await fetchAcceptedPeopleIds(festivalId, {
-      withoutShifts: group === "sin-turnos",
-    });
-    const position = reviewPosition(ids, applicationId);
     // Back where it was opened from: Por persona or one shift's screen;
     // opened from elsewhere, the mockups' default for its group.
     const entry = parseVolunteerPersonEntry(searchParams.desde);
+    // From "Por persona", its order, search and filters come along: the way
+    // back returns to the same list and flipping stays inside it.
+    const fromPeople = entry?.kind === "personas";
+    const peopleSort = parseVolunteerPeopleSort(
+      fromPeople ? searchParams.orden : undefined,
+    );
+    const peopleFilters = parseVolunteerListFilters(
+      fromPeople ? searchParams : {},
+      { people: true },
+    );
+    const listQuery = volunteerPeopleQuery(peopleSort, peopleFilters);
+    const ids = await fetchAcceptedPeopleIds(festivalId, {
+      withoutShifts: group === "sin-turnos",
+      sort: peopleSort,
+      filters: peopleFilters,
+    });
+    const position = reviewPosition(ids, applicationId);
     const back =
       entry?.kind === "turno"
         ? {
             href: volunteerShiftAdminPath(festivalId, entry.shiftId),
             label: "Asignar",
           }
-        : entry?.kind === "personas" || withoutShifts
-          ? { href: volunteerPeoplePath(festivalId), label: "Por persona" }
+        : fromPeople || withoutShifts
+          ? {
+              href: volunteerPeopleHref(festivalId, peopleSort, peopleFilters),
+              label: "Por persona",
+            }
           : { href: volunteerAssignPath(festivalId), label: "Asignar" };
     const href = (id: number | null) =>
-      id === null ? null : volunteerPersonHref(festivalId, id, entry, group);
-    const self = volunteerPersonHref(festivalId, applicationId, entry);
+      id === null
+        ? null
+        : volunteerPersonHref(festivalId, id, entry, group, listQuery);
+    const self = volunteerPersonHref(
+      festivalId,
+      applicationId,
+      entry,
+      null,
+      listQuery,
+    );
     const withParam = (param: string) =>
       `${self}${self.includes("?") ? "&" : "?"}${param}`;
     return (
@@ -119,13 +148,14 @@ export default async function VolunteerApplicationPage(props: {
     );
   }
 
-  const order = await fetchPendingReviewIds(festivalId, sort);
+  const filters = parseVolunteerListFilters(searchParams);
+  const order = await fetchPendingReviewIds(festivalId, sort, filters);
 
   return (
     <>
       <ScreenTitle
         title={application.fullName}
-        backHref={volunteerReviewHref(festivalId, sort)}
+        backHref={volunteerReviewHref(festivalId, sort, undefined, filters)}
       />
       <VolunteerReviewScreen
         key={application.id}
@@ -136,6 +166,7 @@ export default async function VolunteerApplicationPage(props: {
         notes={notes}
         order={order}
         sort={sort}
+        filters={filters}
       />
     </>
   );

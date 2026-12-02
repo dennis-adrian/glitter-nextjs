@@ -6,24 +6,22 @@ import {
   ReviewStrip,
 } from "@/app/components/volunteers/admin/tasks/task-layouts";
 import { VolunteerTaskSummary } from "@/app/components/volunteers/admin/tasks/volunteer-task-frame";
+import { volunteerFilterOptions } from "@/app/lib/volunteers/admin-list-filters";
 import { loadVolunteerTaskPage } from "@/app/lib/volunteers/admin-task-page";
+import { fetchPendingReviewPage } from "@/app/lib/volunteers/admin-task-queries";
 import {
-  fetchPendingReviewPage,
-  type VolunteerReviewItem,
-} from "@/app/lib/volunteers/admin-task-queries";
-import {
+  DEFAULT_VOLUNTEER_REVIEW_SORT,
   VOLUNTEER_LIST_BATCH,
   remainingPlaces,
-  VOLUNTEER_REVIEW_SORTS,
-  type VolunteerReviewSort,
 } from "@/app/lib/volunteers/admin-tasks";
 
 /**
  * Revisar, below the tasks' header: the pending list, kept across the
  * applications opened from it, so picking one only loads that application
  * (`children`).
- * A layout gets no search params, so the list's first batch comes in every
- * sort and the frame shows the one in the URL.
+ * A layout gets no search params, so it sends the first batch of the plain
+ * list (oldest first, nothing narrowed); the list loads any other order,
+ * search or filter itself.
  */
 export default async function VolunteerReviewLayout(props: {
   params: Promise<{ id: string }>;
@@ -32,23 +30,13 @@ export default async function VolunteerReviewLayout(props: {
   const { festivalId, call } = await loadVolunteerTaskPage(
     (await props.params).id,
   );
-  const batches = call.settings
-    ? (Object.fromEntries(
-        await Promise.all(
-          VOLUNTEER_REVIEW_SORTS.map(
-            async (sort) =>
-              [
-                sort,
-                await fetchPendingReviewPage(
-                  festivalId,
-                  sort,
-                  [],
-                  VOLUNTEER_LIST_BATCH,
-                ),
-              ] as const,
-          ),
-        ),
-      ) as Record<VolunteerReviewSort, VolunteerReviewItem[]>)
+  const firstBatch = call.settings
+    ? await fetchPendingReviewPage(
+        festivalId,
+        DEFAULT_VOLUNTEER_REVIEW_SORT,
+        [],
+        VOLUNTEER_LIST_BATCH,
+      )
     : null;
 
   return (
@@ -62,9 +50,10 @@ export default async function VolunteerReviewLayout(props: {
       <ReviewPane
         festivalId={festivalId}
         noCall={<NoCallState festivalId={festivalId} />}
-        batches={batches}
+        firstBatch={firstBatch}
         total={call.statusTotals.pending}
         shiftTotal={call.shifts.filter((shift) => shift.isActive).length}
+        options={volunteerFilterOptions(call)}
       >
         {props.children}
       </ReviewPane>

@@ -29,10 +29,12 @@ import { db } from "@/db";
 import {
   festivalActivities,
   festivalActivityDetails,
+  festivalActivityParticipantProofs,
   festivalActivityParticipants,
   festivalActivityWaitlist,
   festivals,
   festivalSectors,
+  storageCleanupJobs,
   reservationParticipants,
   standReservations,
   stands,
@@ -127,7 +129,8 @@ function scopeActivityToViewer(
  * for the signed-in viewer. Profiles are narrowed to public fields, and a
  * viewer who is not staff gets only their own votes, waitlist entry and review
  * feedback, so the result is safe to pass to client components on pages any
- * signed-in user can open.
+ * signed-in user can open. A draft (`isVisible` false) is null for anyone but
+ * staff.
  */
 export async function fetchFestivalActivity(activityId: number) {
   const [viewer, activity] = await Promise.all([
@@ -137,6 +140,7 @@ export async function fetchFestivalActivity(activityId: number) {
   if (!activity) return null;
 
   const isStaff = viewer?.role === "admin" || viewer?.role === "festival_admin";
+  if (!activity.isVisible && !isStaff) return null;
   return isStaff
     ? activity
     : scopeActivityToViewer(activity, viewer?.id ?? null);
@@ -184,6 +188,30 @@ export async function lockVariant(tx: Tx, detailId: number) {
     .where(eq(festivalActivityDetails.id, detailId))
     .for("no key update");
   return variant;
+}
+
+/**
+ * Whether the activity is published (not a draft), for a writer about to give
+ * a profile a seat or a waitlist entry in it. False when it does not exist.
+ *
+ * Reads the row FOR KEY SHARE, held until `tx` ends. Hiding the activity
+ * locks it FOR UPDATE before counting who took part, so the two serialize: a
+ * writer that read it published commits first and is counted, and one that
+ * waited reads the draft. KEY SHARE conflicts with nothing else staff do to
+ * the row (an edit takes NO KEY UPDATE), so a writer holding a variant lock
+ * never waits here on a transaction that waits for that variant.
+ */
+export async function isActivityVisible(
+  tx: Tx,
+  activityId: number,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ isVisible: festivalActivities.isVisible })
+    .from(festivalActivities)
+    .where(eq(festivalActivities.id, activityId))
+    .limit(1)
+    .for("key share");
+  return row?.isVisible ?? false;
 }
 
 /**
@@ -338,6 +366,68 @@ export async function isActiveInActivity(
     .limit(1);
 
   return active !== undefined;
+}
+
+/**
+ * Locks the participation row until `tx` ends, so proof writers (the
+ * participant's save and staff's) serialize with each other and with a
+ * removal, which updates the row. Returns whether the participation is still
+ * there and active as of the lock: a check made before it may be stale.
+ */
+export async function lockParticipation(
+  tx: Tx,
+  participationId: number,
+): Promise<"active" | "removed" | "missing"> {
+  const [row] = await tx
+    .select({ removedAt: festivalActivityParticipants.removedAt })
+    .from(festivalActivityParticipants)
+    .where(eq(festivalActivityParticipants.id, participationId))
+    .for("update");
+  if (!row) return "missing";
+  return row.removedAt ? "removed" : "active";
+}
+
+/**
+ * Serializes, until `tx` ends, every writer and deleter of proof rows for
+ * these image URLs. Deleting a proof deletes its file, so whether to queue
+ * that deletion and whether a file may be attached must be decided without
+ * the other happening meanwhile. Sorted, so two writers cannot deadlock.
+ */
+export async function lockProofImageUrls(tx: Tx, urls: string[]) {
+  for (const url of [...new Set(urls)].sort()) {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${url}))`);
+  }
+}
+
+/** Whether any proof row shows one of these image URLs. */
+export async function isProofImageInUse(
+  executor: DbOrTx,
+  urls: string[],
+): Promise<boolean> {
+  if (urls.length === 0) return false;
+  const [row] = await executor
+    .select({ id: festivalActivityParticipantProofs.id })
+    .from(festivalActivityParticipantProofs)
+    .where(inArray(festivalActivityParticipantProofs.imageUrl, urls))
+    .limit(1);
+  return row !== undefined;
+}
+
+/**
+ * Whether one of these files was queued for deletion: attached again, a
+ * proof would show a file that is gone or about to be.
+ */
+export async function isProofImageQueuedForDeletion(
+  executor: DbOrTx,
+  urls: string[],
+): Promise<boolean> {
+  if (urls.length === 0) return false;
+  const [row] = await executor
+    .select({ id: storageCleanupJobs.id })
+    .from(storageCleanupJobs)
+    .where(inArray(storageCleanupJobs.fileUrl, urls))
+    .limit(1);
+  return row !== undefined;
 }
 
 /** The profile id that owns an activity participation, or null when there is none. */
