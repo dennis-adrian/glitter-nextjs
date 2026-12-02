@@ -32,6 +32,7 @@ import type {
   VolunteerTaskShift,
 } from "@/app/lib/volunteers/admin-task-queries";
 
+import { volunteerFilterOptions } from "@/app/lib/volunteers/admin-list-filters";
 import { remainingPlaces } from "@/app/lib/volunteers/admin-tasks";
 import { VolunteerAdminStoryContext } from "./volunteer-admin-story-context";
 
@@ -377,13 +378,10 @@ const reviewFrame = (children: ReactNode) =>
     <ReviewPane
       festivalId={FESTIVAL_ID}
       noCall={<NoCallState festivalId={FESTIVAL_ID} />}
-      batches={{
-        antiguas: REVIEW_ITEMS,
-        nuevas: [...REVIEW_ITEMS].reverse(),
-        turnos: REVIEW_ITEMS,
-      }}
+      firstBatch={REVIEW_ITEMS}
       total={CALL.statusTotals.pending}
       shiftTotal={CALL.shifts.filter((shift) => shift.isActive).length}
+      options={volunteerFilterOptions(CALL)}
     >
       {children}
     </ReviewPane>,
@@ -523,6 +521,7 @@ export const PorPersona: Story = {
             festivalId={FESTIVAL_ID}
             items={PEOPLE}
             total={12}
+            options={volunteerFilterOptions(CALL)}
             shifts={SHIFTS}
           />
         </div>,

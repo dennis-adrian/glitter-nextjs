@@ -34,3 +34,4 @@ export const saveVolunteerPersonAssignment = saved("Asignación guardada.");
 export const updateVolunteerAvailability = saved("Turnos actualizados.");
 export const loadVolunteerReviewPage = async () => [];
 export const loadVolunteerPeoplePage = async () => [];
+export const countVolunteerReviewMatches = async () => 0;

@@ -8,7 +8,24 @@ import {
   shiftCoverageState,
   volunteerAdminPath,
 } from "@/app/lib/volunteers/admin-definitions";
+import {
+  DEFAULT_VOLUNTEER_PEOPLE_SORT,
+  DEFAULT_VOLUNTEER_REVIEW_SORT,
+  NO_VOLUNTEER_LIST_FILTERS,
+  volunteerListQuery,
+  type VolunteerListFilters,
+  type VolunteerPeopleSort,
+  type VolunteerReviewSort,
+  withListQuery,
+} from "@/app/lib/volunteers/admin-list-filters";
 import { VOLUNTEER_MAX_SHIFTS_PER_DAY } from "@/app/lib/volunteers/definitions";
+
+export {
+  DEFAULT_VOLUNTEER_REVIEW_SORT,
+  parseVolunteerReviewSort,
+  VOLUNTEER_REVIEW_SORTS,
+  type VolunteerReviewSort,
+} from "@/app/lib/volunteers/admin-list-filters";
 
 /**
  * The volunteer admin split by task, "Revisar" (decide on pending
@@ -78,13 +95,16 @@ export function parseVolunteerPersonGroup(
 
 /**
  * A person's screen, remembering where it was opened from and, while
- * flipping, which group it flips through.
+ * flipping, which group it flips through. `listQuery` is "Por persona"'s
+ * search, filters and order (`volunteerPeopleQuery`), so the way back
+ * returns to the same list and flipping stays inside it.
  */
 export function volunteerPersonHref(
   festivalId: number,
   applicationId: number,
   entry: VolunteerPersonEntry | null = null,
   group: VolunteerPersonGroup | null = null,
+  listQuery = "",
 ) {
   const path = `${volunteerAdminPath(festivalId)}/${applicationId}`;
   const params = new URLSearchParams();
@@ -95,51 +115,63 @@ export function volunteerPersonHref(
     );
   }
   if (group) params.set("grupo", group);
-  const query = params.toString();
-  return query ? `${path}?${query}` : path;
+  return withListQuery(
+    withListQuery(path, params.toString()),
+    entry?.kind === "personas" ? listQuery : "",
+  );
+}
+
+/** "Por persona"'s query string: its order and filters, if any is set. */
+export function volunteerPeopleQuery(
+  sort: VolunteerPeopleSort,
+  filters: VolunteerListFilters = NO_VOLUNTEER_LIST_FILTERS,
+) {
+  return volunteerListQuery(sort, DEFAULT_VOLUNTEER_PEOPLE_SORT, filters);
+}
+
+/** "Por persona", in `sort`'s order and narrowed by `filters`. */
+export function volunteerPeopleHref(
+  festivalId: number,
+  sort: VolunteerPeopleSort,
+  filters: VolunteerListFilters = NO_VOLUNTEER_LIST_FILTERS,
+) {
+  return withListQuery(
+    volunteerPeoplePath(festivalId),
+    volunteerPeopleQuery(sort, filters),
+  );
 }
 
 /* ------------------------------------------------------------------ */
 /* Revisar: sort and order                                             */
 /* ------------------------------------------------------------------ */
 
-export const VOLUNTEER_REVIEW_SORTS = ["antiguas", "nuevas", "turnos"] as const;
-export type VolunteerReviewSort = (typeof VOLUNTEER_REVIEW_SORTS)[number];
-
-export const VOLUNTEER_REVIEW_SORT_LABELS: Record<VolunteerReviewSort, string> =
-  {
-    antiguas: "Fecha: más antiguas primero",
-    nuevas: "Fecha: más nuevas primero",
-    turnos: "Turnos que puede: más primero",
-  };
-
-export const DEFAULT_VOLUNTEER_REVIEW_SORT: VolunteerReviewSort = "antiguas";
-
-/** The `orden` param; anything else is the default (oldest first). */
-export function parseVolunteerReviewSort(raw: unknown): VolunteerReviewSort {
-  return typeof raw === "string" &&
-    (VOLUNTEER_REVIEW_SORTS as readonly string[]).includes(raw)
-    ? (raw as VolunteerReviewSort)
-    : DEFAULT_VOLUNTEER_REVIEW_SORT;
+/** `path`, carrying the sort unless it is the default, and the filters. */
+export function withReviewSort(
+  path: string,
+  sort: VolunteerReviewSort,
+  filters: VolunteerListFilters = NO_VOLUNTEER_LIST_FILTERS,
+) {
+  return withListQuery(
+    path,
+    volunteerListQuery(sort, DEFAULT_VOLUNTEER_REVIEW_SORT, filters),
+  );
 }
 
-/** `path`, carrying the sort unless it is the default. */
-export function withReviewSort(path: string, sort: VolunteerReviewSort) {
-  return sort === DEFAULT_VOLUNTEER_REVIEW_SORT
-    ? path
-    : `${path}?orden=${sort}`;
-}
-
-/** Revisar's list, or one application in it, in `sort`'s order. */
+/**
+ * Revisar's list, or one application in it, in `sort`'s order and narrowed
+ * by `filters`.
+ */
 export function volunteerReviewHref(
   festivalId: number,
   sort: VolunteerReviewSort,
   applicationId?: number,
+  filters: VolunteerListFilters = NO_VOLUNTEER_LIST_FILTERS,
 ) {
   const base = volunteerAdminPath(festivalId);
   return withReviewSort(
     applicationId === undefined ? base : `${base}/${applicationId}`,
     sort,
+    filters,
   );
 }
 
@@ -510,13 +542,24 @@ export const volunteerListPageInputSchema = z.object({
   festivalId: id,
   seenIds: z.array(id).max(5000),
 });
-export const volunteerReviewPageInputSchema =
-  volunteerListPageInputSchema.extend({ sort: z.enum(VOLUNTEER_REVIEW_SORTS) });
-export type VolunteerReviewPageInput = z.input<
-  typeof volunteerReviewPageInputSchema
+/**
+ * `view` is the list's query string (order, search, filters), read by the
+ * same parser as the page's URL, so a batch always continues the list on
+ * screen.
+ */
+export const volunteerListViewInputSchema = z.object({
+  festivalId: id,
+  view: z.string().max(1000).default(""),
+});
+export const volunteerFilteredListPageInputSchema =
+  volunteerListPageInputSchema.extend({
+    view: z.string().max(1000).default(""),
+  });
+export type VolunteerListViewInput = z.input<
+  typeof volunteerListViewInputSchema
 >;
-export type VolunteerListPageInput = z.input<
-  typeof volunteerListPageInputSchema
+export type VolunteerFilteredListPageInput = z.input<
+  typeof volunteerFilteredListPageInputSchema
 >;
 
 /** Batch size of the infinite lists. */

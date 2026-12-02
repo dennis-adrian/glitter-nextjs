@@ -2,23 +2,38 @@ import "server-only";
 
 import {
   and,
+  type AnyColumn,
+  arrayContains,
   asc,
   desc,
   eq,
+  gt,
   inArray,
+  lte,
   notInArray,
+  or,
   sql,
   type SQL,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
+import { escapeLikePattern } from "@/app/lib/programs/search";
 import { getUserName } from "@/app/lib/users/utils";
 import type {
   VolunteerAdminCall,
   VolunteerShiftCoverage,
 } from "@/app/lib/volunteers/admin-definitions";
 import { fetchVolunteerAdminCall } from "@/app/lib/volunteers/admin-queries";
-import type { VolunteerReviewSort } from "@/app/lib/volunteers/admin-tasks";
+import {
+  birthdateBounds,
+  NO_VOLUNTEER_LIST_FILTERS,
+  SEARCH_FOLD_FROM,
+  SEARCH_FOLD_TO,
+  searchWords,
+  type VolunteerListFilters,
+  type VolunteerPeopleSort,
+  type VolunteerReviewSort,
+} from "@/app/lib/volunteers/admin-list-filters";
 import { db } from "@/db";
 import {
   users,
@@ -206,6 +221,91 @@ const hasAssignedShiftSql = sql<boolean>`exists (
 const firstChoiceRole = alias(volunteerRoles, "first_choice_role");
 const assignedRole = alias(volunteerRoles, "assigned_role");
 
+/** A text column as the search compares it: lowercase, without accents. */
+const folded = (column: AnyColumn) =>
+  sql`translate(lower(${column}), ${SEARCH_FOLD_FROM}, ${SEARCH_FOLD_TO})`;
+
+/**
+ * What the search and the filters ask of an application, on top of its
+ * festival and status. Ages are whole years on `today` (La Paz).
+ */
+function listFilterConditions(
+  filters: VolunteerListFilters,
+  today: Date = new Date(),
+): SQL[] {
+  const conditions: SQL[] = [];
+
+  // Every word, in the name or the email: "ana mamani" finds "Ana Paulhina
+  // Choque Mamani".
+  for (const word of searchWords(filters.query)) {
+    const pattern = `%${escapeLikePattern(word)}%`;
+    conditions.push(
+      or(
+        sql`${folded(volunteerApplications.fullName)} like ${pattern}`,
+        sql`${folded(volunteerApplications.email)} like ${pattern}`,
+      )!,
+    );
+  }
+
+  const { bornOnOrBefore, bornAfter } = birthdateBounds(filters, today);
+  if (bornOnOrBefore) {
+    conditions.push(lte(volunteerApplications.birthdate, bornOnOrBefore));
+  }
+  if (bornAfter)
+    conditions.push(gt(volunteerApplications.birthdate, bornAfter));
+
+  if (filters.link) {
+    const hasLink = sql`coalesce(btrim(${volunteerApplications.portfolio}), '') <> ''`;
+    conditions.push(filters.link === "si" ? hasLink : sql`not (${hasLink})`);
+  }
+  if (filters.image) {
+    conditions.push(
+      eq(volunteerApplications.imageConsent, filters.image === "si"),
+    );
+  }
+  if (filters.roleIds.length > 0) {
+    conditions.push(
+      or(
+        inArray(volunteerApplications.firstChoiceRoleId, filters.roleIds),
+        inArray(volunteerApplications.secondChoiceRoleId, filters.roleIds),
+      )!,
+    );
+  }
+  // Every shift asked for, not any of them: who can cover all of these.
+  for (const shiftId of filters.shiftIds) {
+    conditions.push(sql`exists (
+      select 1 from ${volunteerApplicationAvailableShifts}
+      where ${volunteerApplicationAvailableShifts.applicationId} = ${OUTER_APPLICATION_ID}
+        and ${volunteerApplicationAvailableShifts.shiftId} = ${shiftId}
+    )`);
+  }
+  if (filters.skills.length > 0) {
+    conditions.push(
+      arrayContains(volunteerApplications.experience, filters.skills),
+    );
+  }
+  if (filters.assigned) {
+    conditions.push(
+      filters.assigned === "con"
+        ? hasAssignedShiftSql
+        : sql`not ${hasAssignedShiftSql}`,
+    );
+  }
+  return conditions;
+}
+
+const byName = () => [
+  asc(sql`lower(${volunteerApplications.fullName})`),
+  asc(volunteerApplications.id),
+];
+/** Younger first is the later birth date first. */
+const byAge = (youngerFirst: boolean) => [
+  youngerFirst
+    ? desc(volunteerApplications.birthdate)
+    : asc(volunteerApplications.birthdate),
+  ...byName(),
+];
+
 function reviewOrder(sort: VolunteerReviewSort): SQL[] {
   switch (sort) {
     case "nuevas":
@@ -219,6 +319,12 @@ function reviewOrder(sort: VolunteerReviewSort): SQL[] {
         asc(volunteerApplications.createdAt),
         asc(volunteerApplications.id),
       ];
+    case "menores":
+      return byAge(true);
+    case "mayores":
+      return byAge(false);
+    case "nombre":
+      return byName();
     case "antiguas":
       return [
         asc(volunteerApplications.createdAt),
@@ -227,23 +333,43 @@ function reviewOrder(sort: VolunteerReviewSort): SQL[] {
   }
 }
 
-const pendingOf = (festivalId: number) =>
+const pendingOf = (
+  festivalId: number,
+  filters: VolunteerListFilters = NO_VOLUNTEER_LIST_FILTERS,
+) =>
   and(
     eq(volunteerApplications.festivalId, festivalId),
     eq(volunteerApplications.status, "pending"),
+    ...listFilterConditions(filters),
   );
 
-/** Every pending application's id, in the review order. */
+/**
+ * Every pending application's id that passes `filters`, in the review
+ * order.
+ */
 export async function fetchPendingReviewIds(
   festivalId: number,
   sort: VolunteerReviewSort,
+  filters: VolunteerListFilters = NO_VOLUNTEER_LIST_FILTERS,
 ): Promise<number[]> {
   const rows = await db
     .select({ id: volunteerApplications.id })
     .from(volunteerApplications)
-    .where(pendingOf(festivalId))
+    .where(pendingOf(festivalId, filters))
     .orderBy(...reviewOrder(sort));
   return rows.map((row) => row.id);
+}
+
+/** How many pending applications pass `filters`. */
+export async function countPendingReview(
+  festivalId: number,
+  filters: VolunteerListFilters,
+): Promise<number> {
+  const [row] = await db
+    .select({ total: sql<number>`count(*)::int`.mapWith(Number) })
+    .from(volunteerApplications)
+    .where(pendingOf(festivalId, filters));
+  return row?.total ?? 0;
 }
 
 export type VolunteerReviewItem = {
@@ -270,6 +396,7 @@ export async function fetchPendingReviewPage(
   sort: VolunteerReviewSort,
   seenIds: readonly number[],
   limit: number,
+  filters: VolunteerListFilters = NO_VOLUNTEER_LIST_FILTERS,
 ): Promise<VolunteerReviewItem[]> {
   return db
     .select({
@@ -285,44 +412,75 @@ export async function fetchPendingReviewPage(
       firstChoiceRole,
       eq(firstChoiceRole.id, volunteerApplications.firstChoiceRoleId),
     )
-    .where(and(pendingOf(festivalId), excluding(seenIds)))
+    .where(and(pendingOf(festivalId, filters), excluding(seenIds)))
     .orderBy(...reviewOrder(sort))
     .limit(limit);
 }
 
-/** Accepted people: those without shifts first, then by name. */
-function peopleOrder(): SQL[] {
-  return [
-    asc(hasAssignedShiftSql),
-    asc(sql`lower(${volunteerApplications.fullName})`),
-    asc(volunteerApplications.id),
-  ];
+/** Accepted people: those without shifts first unless another order is asked. */
+function peopleOrder(sort: VolunteerPeopleSort = "sin-turnos"): SQL[] {
+  switch (sort) {
+    case "nombre":
+      return byName();
+    case "menores":
+      return byAge(true);
+    case "mayores":
+      return byAge(false);
+    case "turnos":
+      return [desc(activeAvailableCountSql), ...byName()];
+    case "sin-turnos":
+      return [asc(hasAssignedShiftSql), ...byName()];
+  }
 }
 
-const acceptedOf = (festivalId: number) =>
+const acceptedOf = (
+  festivalId: number,
+  filters: VolunteerListFilters = NO_VOLUNTEER_LIST_FILTERS,
+) =>
   and(
     eq(volunteerApplications.festivalId, festivalId),
     eq(volunteerApplications.status, "accepted"),
+    ...listFilterConditions(filters),
   );
 
 /**
- * Accepted ids in "Por persona" order; only those without shifts when
- * `withoutShifts` is set.
+ * Accepted ids in "Por persona"'s order, those that pass `filters`; only
+ * those without shifts when `withoutShifts` is set.
  */
 export async function fetchAcceptedPeopleIds(
   festivalId: number,
-  { withoutShifts = false }: { withoutShifts?: boolean } = {},
+  {
+    withoutShifts = false,
+    sort = "sin-turnos",
+    filters = NO_VOLUNTEER_LIST_FILTERS,
+  }: {
+    withoutShifts?: boolean;
+    sort?: VolunteerPeopleSort;
+    filters?: VolunteerListFilters;
+  } = {},
 ): Promise<number[]> {
   const rows = await db
     .select({ id: volunteerApplications.id })
     .from(volunteerApplications)
     .where(
       withoutShifts
-        ? and(acceptedOf(festivalId), sql`not ${hasAssignedShiftSql}`)
-        : acceptedOf(festivalId),
+        ? and(acceptedOf(festivalId, filters), sql`not ${hasAssignedShiftSql}`)
+        : acceptedOf(festivalId, filters),
     )
-    .orderBy(...peopleOrder());
+    .orderBy(...peopleOrder(sort));
   return rows.map((row) => row.id);
+}
+
+/** How many accepted people pass `filters`. */
+export async function countAcceptedPeople(
+  festivalId: number,
+  filters: VolunteerListFilters,
+): Promise<number> {
+  const [row] = await db
+    .select({ total: sql<number>`count(*)::int`.mapWith(Number) })
+    .from(volunteerApplications)
+    .where(acceptedOf(festivalId, filters));
+  return row?.total ?? 0;
 }
 
 export type VolunteerPersonItem = {
@@ -339,6 +497,10 @@ export async function fetchAcceptedPeoplePage(
   festivalId: number,
   seenIds: readonly number[],
   limit: number,
+  {
+    sort = "sin-turnos",
+    filters = NO_VOLUNTEER_LIST_FILTERS,
+  }: { sort?: VolunteerPeopleSort; filters?: VolunteerListFilters } = {},
 ): Promise<VolunteerPersonItem[]> {
   return db
     .select({
@@ -358,8 +520,8 @@ export async function fetchAcceptedPeoplePage(
       assignedRole,
       eq(assignedRole.id, volunteerApplications.assignedRoleId),
     )
-    .where(and(acceptedOf(festivalId), excluding(seenIds)))
-    .orderBy(...peopleOrder())
+    .where(and(acceptedOf(festivalId, filters), excluding(seenIds)))
+    .orderBy(...peopleOrder(sort))
     .limit(limit);
 }
 

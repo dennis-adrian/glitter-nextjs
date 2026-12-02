@@ -37,6 +37,13 @@ import {
   volunteerStatusInputSchema,
 } from "@/app/lib/volunteers/admin-schema";
 import {
+  parseVolunteerListFilters,
+  parseVolunteerPeopleSort,
+  parseVolunteerReviewSort,
+  VOLUNTEER_LIST_PARAMS,
+} from "@/app/lib/volunteers/admin-list-filters";
+import {
+  countPendingReview,
   fetchAcceptedPeoplePage,
   fetchPendingReviewPage,
   type VolunteerPersonItem,
@@ -49,14 +56,14 @@ import {
   volunteerAvailabilityInputSchema,
   type VolunteerDecisionInput,
   volunteerDecisionInputSchema,
-  type VolunteerListPageInput,
-  volunteerListPageInputSchema,
+  type VolunteerFilteredListPageInput,
+  volunteerFilteredListPageInputSchema,
+  type VolunteerListViewInput,
+  volunteerListViewInputSchema,
   type VolunteerNoteInput,
   volunteerNoteInputSchema,
   type VolunteerPersonAssignmentInput,
   volunteerPersonAssignmentInputSchema,
-  type VolunteerReviewPageInput,
-  volunteerReviewPageInputSchema,
   type VolunteerShiftBatchInput,
   volunteerShiftBatchInputSchema,
 } from "@/app/lib/volunteers/admin-tasks";
@@ -1550,31 +1557,55 @@ class ListPageRefused extends Error {}
 
 /** The next batch of Revisar's list; throws when refused. */
 export async function loadVolunteerReviewPage(
-  input: VolunteerReviewPageInput,
+  input: VolunteerFilteredListPageInput,
 ): Promise<VolunteerReviewItem[]> {
   if (!(await requireAdminOrFestivalAdmin())) {
     throw new ListPageRefused(VOLUNTEER_ADMIN_COPY.unauthorized);
   }
-  const parsed = volunteerReviewPageInputSchema.safeParse(input);
+  const parsed = volunteerFilteredListPageInputSchema.safeParse(input);
   if (!parsed.success) throw new ListPageRefused("Invalid list page request");
-  const { festivalId, sort, seenIds } = parsed.data;
+  const { festivalId, seenIds } = parsed.data;
+  const view = new URLSearchParams(parsed.data.view);
   return fetchPendingReviewPage(
     festivalId,
-    sort,
+    parseVolunteerReviewSort(view.get(VOLUNTEER_LIST_PARAMS.sort)),
     seenIds,
     VOLUNTEER_LIST_BATCH,
+    parseVolunteerListFilters(view),
+  );
+}
+
+/**
+ * How many pending applications Revisar's search and filters leave; throws
+ * when refused.
+ */
+export async function countVolunteerReviewMatches(
+  input: VolunteerListViewInput,
+): Promise<number> {
+  if (!(await requireAdminOrFestivalAdmin())) {
+    throw new ListPageRefused(VOLUNTEER_ADMIN_COPY.unauthorized);
+  }
+  const parsed = volunteerListViewInputSchema.safeParse(input);
+  if (!parsed.success) throw new ListPageRefused("Invalid list request");
+  return countPendingReview(
+    parsed.data.festivalId,
+    parseVolunteerListFilters(new URLSearchParams(parsed.data.view)),
   );
 }
 
 /** The next batch of "Por persona"; throws when refused. */
 export async function loadVolunteerPeoplePage(
-  input: VolunteerListPageInput,
+  input: VolunteerFilteredListPageInput,
 ): Promise<VolunteerPersonItem[]> {
   if (!(await requireAdminOrFestivalAdmin())) {
     throw new ListPageRefused(VOLUNTEER_ADMIN_COPY.unauthorized);
   }
-  const parsed = volunteerListPageInputSchema.safeParse(input);
+  const parsed = volunteerFilteredListPageInputSchema.safeParse(input);
   if (!parsed.success) throw new ListPageRefused("Invalid list page request");
   const { festivalId, seenIds } = parsed.data;
-  return fetchAcceptedPeoplePage(festivalId, seenIds, VOLUNTEER_LIST_BATCH);
+  const view = new URLSearchParams(parsed.data.view);
+  return fetchAcceptedPeoplePage(festivalId, seenIds, VOLUNTEER_LIST_BATCH, {
+    sort: parseVolunteerPeopleSort(view.get(VOLUNTEER_LIST_PARAMS.sort)),
+    filters: parseVolunteerListFilters(view, { people: true }),
+  });
 }

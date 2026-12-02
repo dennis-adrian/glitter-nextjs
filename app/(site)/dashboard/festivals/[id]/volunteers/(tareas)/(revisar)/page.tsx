@@ -8,14 +8,17 @@ import {
   fetchPendingReviewIds,
   fetchVolunteerNotes,
 } from "@/app/lib/volunteers/admin-task-queries";
-import { parseVolunteerReviewSort } from "@/app/lib/volunteers/admin-tasks";
+import {
+  parseVolunteerListFilters,
+  parseVolunteerReviewSort,
+} from "@/app/lib/volunteers/admin-list-filters";
 
 export const metadata: Metadata = { title: "Voluntarios" };
 
 /**
  * Revisar: the pending applications, oldest first unless `orden` says
- * otherwise. The layout shows the list; from lg the first of them is open
- * beside it.
+ * otherwise, narrowed by the URL's search and filters. The layout shows the
+ * list; from lg the first of them is open beside it.
  */
 export default async function VolunteerReviewPage(props: {
   params: Promise<{ id: string }>;
@@ -25,9 +28,11 @@ export default async function VolunteerReviewPage(props: {
     (await props.params).id,
   );
   if (!call.settings) return null;
-  const sort = parseVolunteerReviewSort((await props.searchParams).orden);
+  const searchParams = await props.searchParams;
+  const sort = parseVolunteerReviewSort(searchParams.orden);
+  const filters = parseVolunteerListFilters(searchParams);
 
-  const order = await fetchPendingReviewIds(festivalId, sort);
+  const order = await fetchPendingReviewIds(festivalId, sort, filters);
   const firstId = order[0];
   if (firstId === undefined) return null;
   const [application, notes] = await Promise.all([
@@ -46,6 +51,7 @@ export default async function VolunteerReviewPage(props: {
       notes={notes}
       order={order}
       sort={sort}
+      filters={filters}
     />
   );
 }
