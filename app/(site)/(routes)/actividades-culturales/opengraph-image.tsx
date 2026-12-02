@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
 import { ImageResponse } from "next/og";
 
 import { CULTURAL_ACTIVITY_COPY } from "@/app/lib/live_acts/definitions";
@@ -10,7 +13,14 @@ export const alt = CULTURAL_ACTIVITY_COPY.title;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-export default function CulturalActivitiesOpenGraphImage() {
+/** `--brand-primary`, which a generated image cannot read from the CSS. */
+const BRAND_PRIMARY = "#6200cb";
+const LOGO = { width: 320, height: 140 };
+
+export default async function CulturalActivitiesOpenGraphImage() {
+  const logo = await readFile(
+    join(process.cwd(), "public/img/logo/glitter-logo-full-white-1696x741.png"),
+  );
   return new ImageResponse(
     <div
       style={{
@@ -20,19 +30,23 @@ export default function CulturalActivitiesOpenGraphImage() {
         flexDirection: "column",
         justifyContent: "center",
         padding: "80px",
-        background:
-          "linear-gradient(135deg, #2a1650 0%, #6d28d9 55%, #ec4899 100%)",
+        background: BRAND_PRIMARY,
         color: "#ffffff",
         fontFamily: "sans-serif",
       }}
     >
-      <div style={{ fontSize: 40, opacity: 0.9 }}>Productora Glitter</div>
+      {/* eslint-disable-next-line jsx-a11y/alt-text */}
+      <img
+        src={`data:image/png;base64,${logo.toString("base64")}`}
+        width={LOGO.width}
+        height={LOGO.height}
+      />
       <div
         style={{
           fontSize: 96,
           fontWeight: 800,
           lineHeight: 1.05,
-          marginTop: 24,
+          marginTop: 40,
         }}
       >
         {CULTURAL_ACTIVITY_COPY.title}
