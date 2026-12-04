@@ -30,8 +30,12 @@ The website runs the public call ("convocatoria"): a short landing page, the ful
 | What Glitter gives | One full space at the festival (never a half stand, so they don't learn to share a table) and their rejillas. Both are free. The rejillas (also called "cubos") are a **gift** they keep. |
 | Space wording | The call says "un espacio", without a size or sector. |
 | Space confirmation | The space is confirmed only when the tutor says the mentee is ready. |
-| Removal | The program can drop a mentee who misses the tutor's sessions, doesn't complete assigned tasks, or fails the program in any other way. |
-| Consequence of leaving | Anyone dropped, or who leaves, can't apply again and is banned from all Glitter events and activities, **unless** the exit was a mutual agreement. |
+| Removal | The program can drop a mentee who breaks the rules: misses the tutor's sessions, doesn't complete assigned tasks, or fails the program in any other way. |
+| Needs more time | A mentee who is doing fine but isn't ready yet moves to the next festival. That is not a drop and carries no ban. |
+| Consequence of leaving | Anyone dropped, or who leaves, can't apply again and is banned from all Glitter events and activities, **unless** the exit was a mutual agreement. The team also recognizes people in person, so the ban doesn't depend on the email they used. |
+| Identity data | Name and phone at application. The ID number (carnet de identidad) is collected only from the selected mentees, at acceptance. |
+| Round dates | Applications open 5 December 2026 and close 20 December 2026 (La Paz time). |
+| Admin access | Applications are visible to `admin` only, not `festival_admin`. |
 | Image and video | Consent is **required** to apply: the program includes a testimonial video. |
 | Sponsors | Not mentioned in the call. If a brand or university sponsors a mentee's merch later, Glitter tells them during the program. |
 
@@ -83,7 +87,7 @@ Also: metadata, canonical URL and an Open Graph image like `/voluntarios`. Once 
 
 - The bases text lives in one content module (structured sections) with a version constant, e.g. `MENTORSHIP_TERMS_VERSION = "2026-12-v1"`. Every application stores the version the applicant accepted, as volunteers do with `VOLUNTEER_PRIVACY_NOTICE_VERSION`. Changing the text means bumping the version.
 - `/apadrinamiento/bases` renders that module.
-- The PDF is generated from the **same module**, so the page and the download can't disagree. Options are in §9, question 3.
+- The PDF is generated from the **same module**, so the page and the download can't disagree. This needs a PDF library; none is installed today.
 - Don't reuse the festival terms editor (`app/lib/festival-terms/`) yet. It's hard-wired to one document slug (`festival-participant-terms`) and sits inside the reservation locks. An admin-editable version can come later if the bases change often.
 
 The section outline is in §8.
@@ -102,7 +106,6 @@ A three-step form on mobile, like `volunteer-application-wizard.tsx`, with the i
 | Fecha de nacimiento | Required. 18 or older on the submission date (La Paz calendar). |
 | Departamento | Required. One of `stateOptions` (`app/lib/utils.ts:211`). |
 | Ciudad | Required, free text. |
-| Carnet de identidad | **Pending decision** (§9, question 1). |
 
 **Step 2: Tu trabajo**
 
@@ -150,7 +153,7 @@ Mirror `app/lib/volunteers/actions.ts`:
 | `terms_version` | The bases version for this round. |
 | `created_at`, `updated_at` | |
 
-The public page shows the round that is open, or else the most recent one, as volunteers do. Until phase 3 adds a setup page, the first round is inserted with a one-off script.
+The public page shows the round that is open, or else the most recent one, as volunteers do. Until phase 3 adds a setup page, the first round is inserted with a one-off script: opens 2026-12-05, closes 2026-12-20 (end of day, La Paz), 2 places, no target festival yet.
 
 **`mentorship_applications`:**
 
@@ -186,7 +189,7 @@ Indexes on `(call_id, status)` and `(call_id, created_at)`. Phase 3 adds `review
 | `/dashboard/apadrinamiento/[callId]/[applicationId]` | Every answer, age at application, a portfolio link that opens in a new tab, and the accepted versions. |
 | `…/[callId]/export` | Optional CSV, like `app/lib/volunteers/admin-export.ts`. |
 
-Access: the dashboard already lets in `admin` and `festival_admin` (`app/(site)/dashboard/layout.tsx:23`). Applications hold birthdates and phone numbers, so decide whether `festival_admin` should see them (§9, question 4).
+Access: `admin` only. The dashboard layout also lets in `festival_admin` (`app/(site)/dashboard/layout.tsx:23`), so these pages and their queries need their own admin check. Applications hold birthdates and phone numbers.
 
 ---
 
@@ -217,10 +220,11 @@ Access: the dashboard already lets in `admin` and `festival_admin` (`app/(site)/
 ### Phase 4: the mentorship
 
 - **`mentorships`** table, created from an accepted application: mentee, tutor (a `users` row), start date, planned end (two to four months), status, readiness confirmation (who and when), reservation id once the space is given.
-- **Account.** A stand reservation belongs to a user, so an accepted mentee creates a Glitter account with the same email when accepted. Link it to the application.
+- **Account and identity.** A stand reservation belongs to a user, so an accepted mentee creates a Glitter account with the same email when accepted. Link it to the application. This is also when the ID number is collected, together with the signed commitment: only the selected mentees give it, so the site never stores ID numbers for people who weren't chosen.
+- **More time.** A mentee who is doing fine but isn't ready moves to the next festival: change the mentorship's target festival and planned end. No exit is recorded.
 - **Tutor confirms readiness**, then an admin assigns the free space through the stand grant (§6). Rejillas are a gift, so they're only a note, not a store order.
 - **Exits.** Record the kind of exit: `completed`, `dropped` (by the program: missed sessions, tasks not done, failed), `withdrew`, or `mutual_agreement`. Plus a reason, who and when. A `dropped` or `withdrew` exit:
-  - blocks future applications (matched by email, and by ID number if collected), and
+  - blocks future applications (matched by email and by the ID number collected at acceptance), and
   - bans them from Glitter events and activities: an account-level ban or sanction if they have an account, and a check against the same identity for volunteer applications and participant sign-up if they don't.
 - **Badge.** "Apadrinado/a Glitter" on the public profile once they exhibit.
 - **Possibly later:** a tutor view of their mentee, tracking sponsor contributions, other categories.
@@ -248,8 +252,5 @@ Clauses 9 and 10 carry real consequences, so the team should review their final 
 
 ## 9. Open questions
 
-1. **Ban enforcement.** Without accounts, an email is the only identity, and it's easy to change. Collect the **carnet de identidad** so the ban actually holds? It's more sensitive data to store and protect.
-2. **Not ready in time.** If the tutor hasn't confirmed readiness before the festival, is that a drop (with the ban), or does the mentee move to the next festival?
-3. **PDF.** Recommended: generate it from the same content as the bases page. That needs a PDF library; none is installed today. Cheaper alternative: the team designs a PDF (Word, Canva) and it's uploaded, but then the page text and the PDF can drift apart, and the stored version has to match both.
-4. **Who sees applications.** Admins only, or `festival_admin` too?
-5. **Round inputs.** Opening and closing dates for this round, and the target festival if it's known.
+1. **Target festival.** Not set for this round yet; the page says "el próximo festival Glitter" until it is.
+2. **Bases text.** The outline in §8 still has to be written in full and reviewed by the team.
