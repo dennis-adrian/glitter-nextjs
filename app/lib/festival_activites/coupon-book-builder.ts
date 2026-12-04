@@ -148,7 +148,7 @@ export const COURTESY_COUPON_ENTRY: CouponBookEntry = {
   promoHighlight: "Combo 15Bs",
   promoDescription: "panchito chico + soda",
   promoConditions: "Hasta agotar stock",
-  imageUrl: "/img/logo/glitter-logo-dark-160x160.png",
+  imageUrl: "/img/coupon-book/snack-glitter.png",
   proofStatus: "approved",
 };
 
