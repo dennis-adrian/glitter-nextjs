@@ -142,8 +142,8 @@ const INCLUDED_PROOF_STATUSES = new Set<string>(["approved", "pending_review"]);
 
 export const COURTESY_COUPON_ENTRY: CouponBookEntry = {
   participationId: null,
-  participantName: "Glitter",
-  standLabels: ["G15"],
+  participantName: "Snack Glitter",
+  standLabels: ["G12"],
   sectorName: "Ballivian",
   promoHighlight: "Combo 15Bs",
   promoDescription: "panchito chico + soda",
