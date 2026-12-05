@@ -180,6 +180,25 @@ function unchangedComponentIds(
 }
 
 /**
+ * The catalog with every discount that can still apply switched on. A
+ * discount that has not started yet counts: its window opens by itself. One
+ * whose window already closed never applies again and is left as it is.
+ */
+export function withScheduledDiscountsOn(
+  productsById: ReadonlyMap<number, BundleCatalogProduct>,
+  now: number = Date.now(),
+): Map<number, BundleCatalogProduct> {
+  return new Map(
+    [...productsById].map(([id, product]) => [
+      id,
+      product.discountEndsAt && product.discountEndsAt.getTime() <= now
+        ? product
+        : { ...product, discountStartsAt: null, discountEndsAt: null },
+    ]),
+  );
+}
+
+/**
  * Evaluates a bundle definition against the current catalog. Every issue is
  * blocking: a bundle with issues can be neither published nor sold.
  */

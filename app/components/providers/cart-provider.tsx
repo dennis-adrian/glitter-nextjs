@@ -14,6 +14,7 @@ import {
   MAX_CART_LINE_QUANTITY,
 } from "@/app/lib/constants";
 import {
+  applyGuestItemPricing,
   buildBundleLineKey,
   buildCartLineKey,
   bundleLineCapNotice,
@@ -110,6 +111,11 @@ type CartContextValue = {
   reconcileGuestBundles: (
     resolution: GuestCartResolution,
   ) => GuestBundleReconcileOutcome;
+  /**
+   * Brings the saved product copies up to the prices a server resolution
+   * reports, so the cart and the checkout total show what will be charged.
+   */
+  refreshGuestItemPricing: (checks: GuestCartResolution["items"]) => void;
   clearGuestCart: () => void;
 };
 
@@ -552,6 +558,17 @@ export function CartProvider({
     [changeGuestBundles],
   );
 
+  const refreshGuestItemPricing = useCallback(
+    (checks: GuestCartResolution["items"]) => {
+      setGuestItems((prev) => {
+        const updated = applyGuestItemPricing(prev, checks);
+        if (updated !== prev) writeGuestCart(updated);
+        return updated;
+      });
+    },
+    [],
+  );
+
   const clearGuestCart = useCallback(() => {
     setGuestItems([]);
     writeGuestCart([]);
@@ -580,6 +597,7 @@ export function CartProvider({
         updateGuestBundleQuantity,
         replaceGuestBundle,
         reconcileGuestBundles,
+        refreshGuestItemPricing,
         clearGuestCart,
       }}
     >

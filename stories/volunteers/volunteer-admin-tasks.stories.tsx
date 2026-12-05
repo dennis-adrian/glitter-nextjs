@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import type { ReactNode } from "react";
 
 import AssignShiftList from "@/app/components/volunteers/admin/tasks/assign-shift-list";
 import VolunteerAvailabilityForm from "@/app/components/volunteers/admin/tasks/availability-form";
@@ -6,13 +7,18 @@ import VolunteerPeopleList from "@/app/components/volunteers/admin/tasks/people-
 import VolunteerPersonScreen from "@/app/components/volunteers/admin/tasks/person-screen";
 import VolunteerReviewScreen from "@/app/components/volunteers/admin/tasks/review-screen";
 import VolunteerShiftAssignScreen from "@/app/components/volunteers/admin/tasks/shift-assign-screen";
-import VolunteerTaskHeader from "@/app/components/volunteers/admin/tasks/task-header";
+import { VolunteerHeaderTop } from "@/app/components/volunteers/admin/tasks/task-header";
 import {
-  AssignByShiftLayout,
   AssignStrip,
-  pageFrame,
-  ReviewLayout,
+  NoCallState,
+  ReviewStrip,
 } from "@/app/components/volunteers/admin/tasks/task-layouts";
+import { AssignByShiftPane } from "@/app/components/volunteers/admin/tasks/assign-pane";
+import { ReviewPane } from "@/app/components/volunteers/admin/tasks/review-frame";
+import {
+  VolunteerSoloScreen,
+  VolunteerTaskFrame,
+} from "@/app/components/volunteers/admin/tasks/volunteer-task-frame";
 import { AssignModeNav } from "@/app/components/volunteers/admin/tasks/assign-shift-list";
 import type {
   VolunteerApplicationDetail,
@@ -26,6 +32,8 @@ import type {
   VolunteerTaskShift,
 } from "@/app/lib/volunteers/admin-task-queries";
 
+import { volunteerFilterOptions } from "@/app/lib/volunteers/admin-list-filters";
+import { remainingPlaces } from "@/app/lib/volunteers/admin-tasks";
 import { VolunteerAdminStoryContext } from "./volunteer-admin-story-context";
 
 /**
@@ -345,18 +353,45 @@ const reviewScreen = (application: VolunteerApplicationDetail) => (
   />
 );
 
+/**
+ * The header and frame Revisar and Asignar share around `children`, as their
+ * layout renders it; the task follows the story's path.
+ */
+const tasksFrame = (children: ReactNode) => (
+  <VolunteerTaskFrame
+    festivalId={FESTIVAL_ID}
+    top={<VolunteerHeaderTop call={CALL} now={TODAY} />}
+    pending={CALL.statusTotals.pending}
+    places={remainingPlaces(CALL.shifts).places}
+    strips={{
+      revisar: <ReviewStrip call={CALL} />,
+      asignar: <AssignStrip call={CALL} />,
+    }}
+  >
+    {children}
+  </VolunteerTaskFrame>
+);
+
+/** Revisar's layouts around `children`, as the route groups render them. */
+const reviewFrame = (children: ReactNode) =>
+  tasksFrame(
+    <ReviewPane
+      festivalId={FESTIVAL_ID}
+      noCall={<NoCallState festivalId={FESTIVAL_ID} />}
+      firstBatch={REVIEW_ITEMS}
+      total={CALL.statusTotals.pending}
+      shiftTotal={CALL.shifts.filter((shift) => shift.isActive).length}
+      options={volunteerFilterOptions(CALL)}
+    >
+      {children}
+    </ReviewPane>,
+  );
+
 /** V2Revisar / V2Escritorio */
 export const Revisar: Story = {
   render: () => (
     <VolunteerAdminStoryContext path={BASE}>
-      <ReviewLayout
-        call={CALL}
-        sort="antiguas"
-        items={REVIEW_ITEMS}
-        selectedId={100}
-        listOnPhone
-        detail={reviewScreen(detail({ id: 100 }))}
-      />
+      {reviewFrame(reviewScreen(detail({ id: 100 })))}
     </VolunteerAdminStoryContext>
   ),
 };
@@ -364,15 +399,11 @@ export const Revisar: Story = {
 /** V2Postulacion */
 export const Postulacion: Story = {
   render: () => (
-    <VolunteerAdminStoryContext path={`${BASE}/100`}>
-      <ReviewLayout
-        call={CALL}
-        sort="antiguas"
-        items={REVIEW_ITEMS}
-        selectedId={100}
-        listOnPhone={false}
-        detail={reviewScreen(PENDING)}
-      />
+    <VolunteerAdminStoryContext
+      path={`${BASE}/100`}
+      params={{ applicationId: "100" }}
+    >
+      {reviewFrame(reviewScreen(PENDING))}
     </VolunteerAdminStoryContext>
   ),
 };
@@ -403,7 +434,11 @@ const personScreen = (
 export const Aceptada: Story = {
   render: () => (
     <VolunteerAdminStoryContext path={`${BASE}/201`}>
-      {personScreen(ACCEPTED, false, "2 de 12")}
+      {tasksFrame(
+        <VolunteerSoloScreen>
+          {personScreen(ACCEPTED, false, "2 de 12")}
+        </VolunteerSoloScreen>,
+      )}
     </VolunteerAdminStoryContext>
   ),
 };
@@ -412,7 +447,11 @@ export const Aceptada: Story = {
 export const SinAsignar: Story = {
   render: () => (
     <VolunteerAdminStoryContext path={`${BASE}/202`}>
-      {personScreen(WITHOUT_SHIFTS, true, "1 de 3 sin turnos")}
+      {tasksFrame(
+        <VolunteerSoloScreen>
+          {personScreen(WITHOUT_SHIFTS, true, "1 de 3 sin turnos")}
+        </VolunteerSoloScreen>,
+      )}
     </VolunteerAdminStoryContext>
   ),
 };
@@ -431,12 +470,17 @@ const shiftScreen = (
 export const Asignar: Story = {
   render: () => (
     <VolunteerAdminStoryContext path={`${BASE}/asignar`}>
-      <AssignByShiftLayout
-        call={CALL}
-        selectedId={5}
-        listOnPhone
-        detail={shiftScreen}
-      />
+      {tasksFrame(
+        <AssignByShiftPane
+          festivalId={FESTIVAL_ID}
+          shifts={CALL.shifts}
+          roles={CALL.roles}
+          withoutShifts={CALL.acceptedWithoutShifts}
+          firstId={5}
+        >
+          {shiftScreen}
+        </AssignByShiftPane>,
+      )}
     </VolunteerAdminStoryContext>
   ),
 };
@@ -444,13 +488,20 @@ export const Asignar: Story = {
 /** V2Agregar */
 export const Agregar: Story = {
   render: () => (
-    <VolunteerAdminStoryContext path={`${BASE}/shifts/5`}>
-      <AssignByShiftLayout
-        call={CALL}
-        selectedId={5}
-        listOnPhone={false}
-        detail={shiftScreen}
-      />
+    <VolunteerAdminStoryContext
+      path={`${BASE}/shifts/5`}
+      params={{ shiftId: "5" }}
+    >
+      {tasksFrame(
+        <AssignByShiftPane
+          festivalId={FESTIVAL_ID}
+          shifts={CALL.shifts}
+          roles={CALL.roles}
+          withoutShifts={CALL.acceptedWithoutShifts}
+        >
+          {shiftScreen}
+        </AssignByShiftPane>,
+      )}
     </VolunteerAdminStoryContext>
   ),
 };
@@ -459,13 +510,7 @@ export const Agregar: Story = {
 export const PorPersona: Story = {
   render: () => (
     <VolunteerAdminStoryContext path={`${BASE}/asignar/personas`}>
-      <div className={pageFrame}>
-        <VolunteerTaskHeader
-          call={CALL}
-          task="asignar"
-          strip={<AssignStrip call={CALL} />}
-          now={TODAY}
-        />
+      {tasksFrame(
         <div className="flex w-full max-w-2xl min-w-0 flex-col gap-3.5">
           <AssignModeNav
             festivalId={FESTIVAL_ID}
@@ -476,10 +521,11 @@ export const PorPersona: Story = {
             festivalId={FESTIVAL_ID}
             items={PEOPLE}
             total={12}
+            options={volunteerFilterOptions(CALL)}
             shifts={SHIFTS}
           />
-        </div>
-      </div>
+        </div>,
+      )}
     </VolunteerAdminStoryContext>
   ),
 };
@@ -488,13 +534,17 @@ export const PorPersona: Story = {
 export const Disponibilidad: Story = {
   render: () => (
     <VolunteerAdminStoryContext path={`${BASE}/201/disponibilidad`}>
-      <VolunteerAvailabilityForm
-        festivalId={FESTIVAL_ID}
-        application={ACCEPTED}
-        shifts={SHIFTS}
-        adminAddedShiftIds={[]}
-        backHref={`${BASE}/201`}
-      />
+      {tasksFrame(
+        <VolunteerSoloScreen>
+          <VolunteerAvailabilityForm
+            festivalId={FESTIVAL_ID}
+            application={ACCEPTED}
+            shifts={SHIFTS}
+            adminAddedShiftIds={[]}
+            backHref={`${BASE}/201`}
+          />
+        </VolunteerSoloScreen>,
+      )}
     </VolunteerAdminStoryContext>
   ),
 };

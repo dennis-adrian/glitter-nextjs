@@ -66,7 +66,7 @@ describe.skipIf(!connectionString)(
       await client.query(`CREATE SCHEMA "${namespace}"`);
       await client.query(`SET search_path TO "${namespace}"`);
       await client.query(
-        `CREATE TABLE festivals (id integer PRIMARY KEY, name text NOT NULL, description text, status text NOT NULL, festival_banner_url text, thumbnail_url text, poster_url text, start_date timestamp, created_at timestamp DEFAULT now()); CREATE TABLE products (id integer PRIMARY KEY, name text DEFAULT 'Product', is_visible boolean NOT NULL DEFAULT true, store_category text NOT NULL DEFAULT 'merch')`,
+        `CREATE TABLE festivals (id integer PRIMARY KEY, name text NOT NULL, description text, status text NOT NULL, festival_banner_url text, thumbnail_url text, poster_url text, start_date timestamp, created_at timestamp DEFAULT now()); CREATE TABLE products (id integer PRIMARY KEY, name text DEFAULT 'Product', is_visible boolean NOT NULL DEFAULT true, store_category text NOT NULL DEFAULT 'merch', is_featured boolean NOT NULL DEFAULT false, created_at timestamp NOT NULL DEFAULT now())`,
       );
       const migration = await readFile(
         new URL(
@@ -124,6 +124,11 @@ describe.skipIf(!connectionString)(
           ),
           "utf8",
         ),
+      );
+      // The one statement of 0325 that touches these tables; the rest of that
+      // migration needs the full products table.
+      await client.query(
+        'ALTER TABLE merch_collection_products ADD COLUMN "sort_order" integer DEFAULT 0 NOT NULL',
       );
       backfilled = (
         await client.query(
@@ -227,7 +232,7 @@ describe.skipIf(!connectionString)(
       );
       expect(
         (await client.query("SELECT * FROM merch_collection_products")).rows,
-      ).toEqual([{ collection_id: 1, product_id: 1 }]);
+      ).toEqual([{ collection_id: 1, product_id: 1, sort_order: 0 }]);
       expect(
         (
           await client.query(
@@ -285,7 +290,8 @@ describe.skipIf(!connectionString)(
         campaignImageUrl: input.campaignImageUrl,
         campaignTextTone: "light",
         showInHero: true,
-        productIds: [1, 4],
+        // Unordered, so the storefront default: newest first, then highest id.
+        productIds: [4, 1],
       });
       expect(
         (

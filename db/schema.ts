@@ -61,6 +61,8 @@ export const liveActCategoryEnum = pgEnum("live_act_category", [
   "music",
   "dance",
   "talk",
+  "workshop",
+  "other",
 ]);
 export const liveActStatusEnum = pgEnum("live_act_status", [
   "pending",
@@ -535,6 +537,11 @@ export const festivalsRelations = relations(festivals, ({ many, one }) => ({
   sanctionFestivals: many(sanctionFestivals),
   creditHolds: many(creditHolds),
   reservationFeatureActions: many(reservationFeatureActions),
+  credentialRules: many(festivalCredentialRules),
+  externalCredentialOverrides: many(festivalExternalCredentialOverrides),
+  staffMembers: many(festivalStaffMembers),
+  extraCredentials: many(festivalExtraCredentials),
+  credentialPrintBatches: many(credentialPrintBatches),
 }));
 
 export const festivalStatusEvents = pgTable(
@@ -670,6 +677,64 @@ export const siteLinksSettings = pgTable("site_links_settings", {
   avatarUrl: text("avatar_url"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+/*
+ * Daily numbers of `/links`, one row per Bolivian day (`LINKS_TIME_ZONE`) and
+ * source, never one per visit: what is kept is a count, with no address, no
+ * browser and nothing else of the visitor's. `source` is one of
+ * `LINKS_SOURCES` (app/lib/links/statistics.ts), read from the referrer.
+ */
+
+/** Times `/links` was shown, per day and source. */
+export const siteLinksDailyViews = pgTable(
+  "site_links_daily_views",
+  {
+    day: date("day", { mode: "string" }).notNull(),
+    source: text("source").notNull(),
+    views: integer("views").notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.day, t.source] }),
+    check(
+      "site_links_daily_views_source_check",
+      sql`${t.source} in ('instagram', 'tiktok', 'facebook', 'direct', 'other')`,
+    ),
+    check("site_links_daily_views_views_check", sql`${t.views} >= 0`),
+  ],
+);
+
+/**
+ * Taps on a link or social icon, per day and source. When a link is deleted
+ * its rows stay, with `link_id` emptied: the period's totals and sources do
+ * not change after the fact, and the dashboard shows them together as
+ * deleted links. Only the link's lifetime count (`click_count`) goes with it.
+ */
+export const siteLinksDailyClicks = pgTable(
+  "site_links_daily_clicks",
+  {
+    id: serial("id").primaryKey(),
+    linkId: integer("link_id").references(() => siteLinks.id, {
+      onDelete: "set null",
+    }),
+    day: date("day", { mode: "string" }).notNull(),
+    source: text("source").notNull(),
+    clicks: integer("clicks").notNull().default(0),
+  },
+  (t) => [
+    // A deleted link's rows (null `link_id`) may repeat a day and source.
+    uniqueIndex("site_links_daily_clicks_link_day_source").on(
+      t.linkId,
+      t.day,
+      t.source,
+    ),
+    index("site_links_daily_clicks_day_idx").on(t.day),
+    check(
+      "site_links_daily_clicks_source_check",
+      sql`${t.source} in ('instagram', 'tiktok', 'facebook', 'direct', 'other')`,
+    ),
+    check("site_links_daily_clicks_clicks_check", sql`${t.clicks} >= 0`),
+  ],
+);
 
 /** Mutable working copy for the public home page. */
 export const landingPageDrafts = pgTable("landing_page_drafts", {
@@ -2602,6 +2667,7 @@ export const festivalActivityTypeEnum = pgEnum("festival_activity_type", [
   "festival_sticker",
   "coupon_book",
   "sticker_hunt",
+  "stamp_card",
 ]);
 
 export const proofTypeEnum = pgEnum("proof_type", ["image", "text", "both"]);
@@ -2640,6 +2706,11 @@ export const festivalActivities = pgTable(
     proofUploadLimitDate: timestamp("proof_upload_limit_date"),
     accessLevel: accessLevelEnum("access_level").default("public").notNull(),
     waitlistWindowMinutes: integer("waitlist_window_minutes"),
+    /**
+     * False while the activity is a draft: only staff see it, and nobody can
+     * enroll in it or join its waitlist. Staff publish it when it is ready.
+     */
+    isVisible: boolean("is_visible").default(true).notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
@@ -3077,6 +3148,40 @@ export const rentalReturnConditionEnum = pgEnum("rental_return_condition", [
   "other",
 ]);
 
+/**
+ * What a product is (totebag, sticker, llavero). One per product: groupings
+ * that cut across products belong in `merch_collections`. Each category lives
+ * in one store section, and its slug is unique within that section.
+ *
+ * Not to be confused with `store_category` (the section itself) or with the
+ * participant categories of `/dashboard/categories`.
+ */
+export const productCategories = pgTable(
+  "product_categories",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    /** Public URL segment under the section's storefront. */
+    slug: text("slug").notNull(),
+    storeCategory: productStoreCategoryEnum("store_category")
+      .default("merch")
+      .notNull(),
+    /** Tile image for the storefront's category grid. */
+    imageUrl: text("image_url"),
+    isVisible: boolean("is_visible").default(true).notNull(),
+    /** Position in the storefront's category bar, ascending. */
+    sortOrder: integer("sort_order").default(0).notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("product_categories_section_slug_unique").on(
+      t.storeCategory,
+      t.slug,
+    ),
+  ],
+);
+
 export const products = pgTable(
   "products",
   {
@@ -3096,11 +3201,27 @@ export const products = pgTable(
     storeCategory: productStoreCategoryEnum("store_category")
       .default("merch")
       .notNull(),
+    /**
+     * Must belong to this product's `store_category`; enforced by the
+     * product actions, which also clear it when the section changes.
+     */
+    productCategoryId: integer("product_category_id").references(
+      () => productCategories.id,
+      { onDelete: "set null" },
+    ),
+    /** Manual position within its category on the storefront, ascending. */
+    sortOrder: integer("sort_order").default(0).notNull(),
     availableDate: timestamp("available_date"),
     discount: real("discount").default(0),
     discountUnit: discountUnitEnum("discount_unit")
       .default("percentage")
       .notNull(),
+    /**
+     * The window in which `discount` applies. Null on either side leaves that
+     * side open, so a discount with no dates applies until it is removed.
+     */
+    discountStartsAt: timestamp("discount_starts_at"),
+    discountEndsAt: timestamp("discount_ends_at"),
     status: productStatusEnum("status").default("available").notNull(),
     isPurchasable: boolean("is_purchasable").default(true).notNull(),
     isRentable: boolean("is_rentable").default(false).notNull(),
@@ -3121,9 +3242,24 @@ export const products = pgTable(
       "products_low_stock_threshold_nonnegative",
       sql`${t.lowStockThreshold} IS NULL OR ${t.lowStockThreshold} >= 0`,
     ),
+    check(
+      "products_discount_window_ordered",
+      sql`${t.discountStartsAt} IS NULL OR ${t.discountEndsAt} IS NULL OR ${t.discountEndsAt} > ${t.discountStartsAt}`,
+    ),
+    index("products_product_category_idx").on(t.productCategoryId),
   ],
 );
-export const productsRelations = relations(products, ({ many }) => ({
+export const productCategoriesRelations = relations(
+  productCategories,
+  ({ many }) => ({
+    products: many(products),
+  }),
+);
+export const productsRelations = relations(products, ({ one, many }) => ({
+  productCategory: one(productCategories, {
+    fields: [products.productCategoryId],
+    references: [productCategories.id],
+  }),
   options: many(productOptions),
   variants: many(productVariants),
   orderItems: many(orderItems),
@@ -3154,6 +3290,90 @@ export const merchCollections = pgTable("merch_collections", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
+/**
+ * A sale season on the Tiendita storefront (Cyber Week): a name, a window, an
+ * announcement and banners. Presentation only: prices and discounts stay on
+ * the products, which join a campaign by hand.
+ */
+export const storeCampaigns = pgTable(
+  "store_campaigns",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    /** Public URL segment under /merch/campaign. */
+    slug: text("slug").notNull().unique(),
+    startsAt: timestamp("starts_at").notNull(),
+    /** Exclusive, like a discount window's end. */
+    endsAt: timestamp("ends_at").notNull(),
+    /** Off keeps it a draft, whatever its dates. */
+    isEnabled: boolean("is_enabled").default(false).notNull(),
+    /** One line above the store header while the campaign runs. */
+    announcementText: text("announcement_text"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    check("store_campaigns_window_ordered", sql`${t.endsAt} > ${t.startsAt}`),
+  ],
+);
+
+export const storeCampaignProducts = pgTable(
+  "store_campaign_products",
+  {
+    campaignId: integer("campaign_id")
+      .notNull()
+      .references(() => storeCampaigns.id, { onDelete: "cascade" }),
+    productId: integer("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.campaignId, t.productId] }),
+    index("store_campaign_products_product_idx").on(t.productId),
+  ],
+);
+
+export const storeCampaignBanners = pgTable(
+  "store_campaign_banners",
+  {
+    id: serial("id").primaryKey(),
+    campaignId: integer("campaign_id")
+      .notNull()
+      .references(() => storeCampaigns.id, { onDelete: "cascade" }),
+    /** The category it promotes; null is the campaign's own banner. */
+    productCategoryId: integer("product_category_id").references(
+      () => productCategories.id,
+      { onDelete: "cascade" },
+    ),
+    title: text("title").notNull(),
+    subtitle: text("subtitle"),
+    imageUrl: text("image_url"),
+    /** Artwork drawn for a phone's 3:2 slot; without it the image is cropped. */
+    mobileImageUrl: text("mobile_image_url"),
+    textTone: text("text_tone", { enum: ["dark", "light"] })
+      .notNull()
+      .default("dark"),
+    /** "#rrggbb", set together or not at all. They replace the text tone. */
+    backgroundColor: text("background_color"),
+    textColor: text("text_color"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    // One banner of its own and one per category.
+    uniqueIndex("store_campaign_banners_main_unique")
+      .on(t.campaignId)
+      .where(sql`${t.productCategoryId} IS NULL`),
+    uniqueIndex("store_campaign_banners_category_unique")
+      .on(t.campaignId, t.productCategoryId)
+      .where(sql`${t.productCategoryId} IS NOT NULL`),
+    // Both unique indexes are partial, so neither serves "this campaign's
+    // banners" or the cascade from a deleted campaign.
+    index("store_campaign_banners_campaign_idx").on(t.campaignId),
+    index("store_campaign_banners_category_idx").on(t.productCategoryId),
+  ],
+);
+
 // Products can appear in multiple independently managed collections.
 export const merchCollectionProducts = pgTable(
   "merch_collection_products",
@@ -3164,6 +3384,8 @@ export const merchCollectionProducts = pgTable(
     productId: integer("product_id")
       .notNull()
       .references(() => products.id, { onDelete: "cascade" }),
+    /** Manual position within the collection page, ascending. */
+    sortOrder: integer("sort_order").default(0).notNull(),
   },
   (t) => [
     uniqueIndex("merch_collection_products_unique").on(
@@ -5369,6 +5591,16 @@ export const liveActs = pgTable("live_acts", {
   contactName: text("contact_name").notNull(),
   contactEmail: text("contact_email").notNull(),
   contactPhone: text("contact_phone").notNull(),
+  /** What the activity is when the category is `other`. */
+  otherType: text("other_type"),
+  /** Workshops only: how many people can take part at once. */
+  workshopCapacity: integer("workshop_capacity"),
+  /** Talks, workshops and other activities: what they need on site. */
+  spaceNeeds: text("space_needs"),
+  /** Workshops only: the course or program the workshop introduces. */
+  relatedOffer: text("related_offer"),
+  /** Workshops only: when the applicant accepted it has no cost to participants. */
+  noCostAcknowledgedAt: timestamp("no_cost_acknowledged_at"),
   status: liveActStatusEnum("status").default("pending").notNull(),
   adminNotes: text("admin_notes"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -8901,6 +9133,343 @@ export const volunteerApplicationAssignedShiftsRelations = relations(
     shift: one(volunteerShifts, {
       fields: [volunteerApplicationAssignedShifts.shiftId],
       references: [volunteerShifts.id],
+    }),
+  }),
+);
+
+/* ------------------------------------------------------------------ */
+/* Festival credentials (docs/PLAN-credenciales.md §5)                 */
+/* ------------------------------------------------------------------ */
+
+export const credentialGroupEnum = pgEnum("credential_group", [
+  "illustration",
+  "entrepreneurship",
+  "gastronomy",
+  "external",
+  "volunteer",
+  "staff",
+]);
+
+export const credentialNamingModeEnum = pgEnum("credential_naming_mode", [
+  "one_per_participant",
+  "all_named",
+  "none",
+]);
+
+/**
+ * A festival's own credential rule for one group. No row means the group uses
+ * `DEFAULT_CREDENTIAL_RULES` (app/lib/credentials/definitions.ts). The naming
+ * mode is only read for the three stand categories.
+ */
+export const festivalCredentialRules = pgTable(
+  "festival_credential_rules",
+  {
+    festivalId: integer("festival_id")
+      .notNull()
+      .references(() => festivals.id, { onDelete: "cascade" }),
+    group: credentialGroupEnum("group").notNull(),
+    quantity: smallint("quantity").notNull(),
+    namingMode: credentialNamingModeEnum("naming_mode"),
+    updatedByUserId: integer("updated_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({
+      name: "festival_credential_rules_pk",
+      columns: [t.festivalId, t.group],
+    }),
+    check(
+      "festival_credential_rules_quantity_range",
+      sql`${t.quantity} BETWEEN 0 AND 20`,
+    ),
+  ],
+);
+
+/**
+ * The total credentials of one external participant in one festival, in place
+ * of the per-stand rule. `stands_at_override` is how many counted stands the
+ * participant had when it was saved, so a later change can be flagged.
+ */
+export const festivalExternalCredentialOverrides = pgTable(
+  "festival_external_credential_overrides",
+  {
+    festivalId: integer("festival_id")
+      .notNull()
+      .references(() => festivals.id, { onDelete: "cascade" }),
+    externalParticipantId: integer("external_participant_id")
+      .notNull()
+      .references(() => externalParticipants.id, { onDelete: "cascade" }),
+    quantity: smallint("quantity").notNull(),
+    standsAtOverride: smallint("stands_at_override").notNull(),
+    updatedByUserId: integer("updated_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({
+      name: "festival_external_credential_overrides_pk",
+      columns: [t.festivalId, t.externalParticipantId],
+    }),
+    check(
+      "festival_external_credential_overrides_quantity_range",
+      sql`${t.quantity} BETWEEN 0 AND 50`,
+    ),
+    check(
+      "festival_external_credential_overrides_stands_nonnegative",
+      sql`${t.standsAtOverride} >= 0`,
+    ),
+  ],
+);
+
+/**
+ * The Glitter team roster ("Equipo Glitter"), shared by every festival. Not
+ * linked to `users`: most of the team has no account. Named `staff_members`
+ * because `collaborators` already means participants' own helpers. Rows are
+ * archived (`is_active = false`), never deleted.
+ */
+export const staffMembers = pgTable(
+  "staff_members",
+  {
+    id: serial("id").primaryKey(),
+    fullName: text("full_name").notNull(),
+    roleLabel: text("role_label").notNull().default(""),
+    isActive: boolean("is_active").default(true).notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    check(
+      "staff_members_full_name_length",
+      sql`char_length(${t.fullName}) BETWEEN 1 AND 120`,
+    ),
+    check(
+      "staff_members_role_label_length",
+      sql`char_length(${t.roleLabel}) <= 80`,
+    ),
+  ],
+);
+
+/** A roster member works this edition: the row's presence is the whole fact. */
+export const festivalStaffMembers = pgTable(
+  "festival_staff_members",
+  {
+    festivalId: integer("festival_id")
+      .notNull()
+      .references(() => festivals.id, { onDelete: "cascade" }),
+    staffMemberId: integer("staff_member_id")
+      .notNull()
+      .references(() => staffMembers.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({
+      name: "festival_staff_members_pk",
+      columns: [t.festivalId, t.staffMemberId],
+    }),
+    index("festival_staff_members_staff_member_idx").on(t.staffMemberId),
+  ],
+);
+
+/**
+ * One-off credentials for one edition ("Solo para esta edición"): a named
+ * person (`name` set, quantity 1) or a labelled lot of unnamed credentials
+ * (`name` null, e.g. "Prensa", 6). Not ruled: they count what was typed.
+ */
+export const festivalExtraCredentials = pgTable(
+  "festival_extra_credentials",
+  {
+    id: serial("id").primaryKey(),
+    festivalId: integer("festival_id")
+      .notNull()
+      .references(() => festivals.id, { onDelete: "cascade" }),
+    name: text("name"),
+    label: text("label").notNull(),
+    quantity: smallint("quantity").default(1).notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("festival_extra_credentials_festival_idx").on(t.festivalId),
+    check(
+      "festival_extra_credentials_named_is_one",
+      sql`${t.name} IS NULL OR ${t.quantity} = 1`,
+    ),
+    check(
+      "festival_extra_credentials_quantity_range",
+      sql`${t.quantity} BETWEEN 1 AND 200`,
+    ),
+    check(
+      "festival_extra_credentials_name_length",
+      sql`${t.name} IS NULL OR char_length(${t.name}) BETWEEN 1 AND 120`,
+    ),
+    check(
+      "festival_extra_credentials_label_length",
+      sql`char_length(${t.label}) BETWEEN 1 AND 80`,
+    ),
+  ],
+);
+
+/**
+ * One "Marcar como enviadas a imprenta" event. `rules` is the resolved rule
+ * set the batch was computed with, kept for the record.
+ */
+export const credentialPrintBatches = pgTable(
+  "credential_print_batches",
+  {
+    id: serial("id").primaryKey(),
+    festivalId: integer("festival_id")
+      .notNull()
+      .references(() => festivals.id, { onDelete: "cascade" }),
+    note: text("note"),
+    rules: jsonb("rules").notNull(),
+    createdByUserId: integer("created_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    unique("credential_print_batches_id_festival_id_unique").on(
+      t.id,
+      t.festivalId,
+    ),
+    index("credential_print_batches_festival_idx").on(
+      t.festivalId,
+      t.createdAt,
+    ),
+    check(
+      "credential_print_batches_note_length",
+      sql`${t.note} IS NULL OR char_length(${t.note}) <= 200`,
+    ),
+  ],
+);
+
+/**
+ * A frozen copy of one print unit as a batch sent it. `unit_key` names the
+ * unit (`participant:<participationId>`, `reservation:<reservationId>`,
+ * `external:<id>`, `volunteer:<applicationId>`, `staff:<id>`, `extra:<id>`)
+ * and deliberately has no foreign key: the history must outlive what it
+ * names, a cancelled reservation being exactly the case the page shows.
+ * `user_id` has no foreign key for the same reason.
+ */
+export const credentialPrintBatchItems = pgTable(
+  "credential_print_batch_items",
+  {
+    id: serial("id").primaryKey(),
+    batchId: integer("batch_id").notNull(),
+    festivalId: integer("festival_id").notNull(),
+    unitKey: text("unit_key").notNull(),
+    group: credentialGroupEnum("group").notNull(),
+    userId: integer("user_id"),
+    printedName: text("printed_name"),
+    detail: text("detail").notNull().default(""),
+    namedCount: smallint("named_count").notNull(),
+    unnamedCount: smallint("unnamed_count").notNull(),
+    isReprint: boolean("is_reprint").default(false).notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: "credential_print_batch_items_batch_festival_fk",
+      columns: [t.batchId, t.festivalId],
+      foreignColumns: [
+        credentialPrintBatches.id,
+        credentialPrintBatches.festivalId,
+      ],
+    }).onDelete("cascade"),
+    index("credential_print_batch_items_festival_unit_idx").on(
+      t.festivalId,
+      t.unitKey,
+    ),
+    uniqueIndex("credential_print_batch_items_batch_unit_unique").on(
+      t.batchId,
+      t.unitKey,
+    ),
+    check(
+      "credential_print_batch_items_counts_nonnegative",
+      sql`${t.namedCount} >= 0 AND ${t.unnamedCount} >= 0`,
+    ),
+  ],
+);
+
+export const festivalCredentialRulesRelations = relations(
+  festivalCredentialRules,
+  ({ one }) => ({
+    festival: one(festivals, {
+      fields: [festivalCredentialRules.festivalId],
+      references: [festivals.id],
+    }),
+    updatedBy: one(users, {
+      fields: [festivalCredentialRules.updatedByUserId],
+      references: [users.id],
+    }),
+  }),
+);
+
+export const festivalExternalCredentialOverridesRelations = relations(
+  festivalExternalCredentialOverrides,
+  ({ one }) => ({
+    festival: one(festivals, {
+      fields: [festivalExternalCredentialOverrides.festivalId],
+      references: [festivals.id],
+    }),
+    externalParticipant: one(externalParticipants, {
+      fields: [festivalExternalCredentialOverrides.externalParticipantId],
+      references: [externalParticipants.id],
+    }),
+  }),
+);
+
+export const staffMembersRelations = relations(staffMembers, ({ many }) => ({
+  festivals: many(festivalStaffMembers),
+}));
+
+export const festivalStaffMembersRelations = relations(
+  festivalStaffMembers,
+  ({ one }) => ({
+    festival: one(festivals, {
+      fields: [festivalStaffMembers.festivalId],
+      references: [festivals.id],
+    }),
+    staffMember: one(staffMembers, {
+      fields: [festivalStaffMembers.staffMemberId],
+      references: [staffMembers.id],
+    }),
+  }),
+);
+
+export const festivalExtraCredentialsRelations = relations(
+  festivalExtraCredentials,
+  ({ one }) => ({
+    festival: one(festivals, {
+      fields: [festivalExtraCredentials.festivalId],
+      references: [festivals.id],
+    }),
+  }),
+);
+
+export const credentialPrintBatchesRelations = relations(
+  credentialPrintBatches,
+  ({ one, many }) => ({
+    festival: one(festivals, {
+      fields: [credentialPrintBatches.festivalId],
+      references: [festivals.id],
+    }),
+    createdBy: one(users, {
+      fields: [credentialPrintBatches.createdByUserId],
+      references: [users.id],
+    }),
+    items: many(credentialPrintBatchItems),
+  }),
+);
+
+export const credentialPrintBatchItemsRelations = relations(
+  credentialPrintBatchItems,
+  ({ one }) => ({
+    batch: one(credentialPrintBatches, {
+      fields: [credentialPrintBatchItems.batchId],
+      references: [credentialPrintBatches.id],
     }),
   }),
 );

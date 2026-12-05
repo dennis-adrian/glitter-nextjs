@@ -19,12 +19,15 @@ type CheckoutOrderSummaryProps = {
   items: CheckoutLineItem[];
   bundles?: CheckoutBundleItem[];
   total: number;
+  /** The instant the lines are priced at; the render's own when left out. */
+  now?: Date;
 };
 
 export function CheckoutOrderSummary({
   items,
   bundles = [],
   total,
+  now,
 }: CheckoutOrderSummaryProps) {
   return (
     <Card className="self-start">
@@ -100,6 +103,7 @@ export function CheckoutOrderSummary({
               item.product,
               item.variant,
               item.transactionType ?? "purchase",
+              now,
             );
             const productName = item.productVariantLabel
               ? `${item.product.name} (${item.productVariantLabel})`

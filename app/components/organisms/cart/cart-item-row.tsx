@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { useDiscountClock } from "@/app/hooks/use-discount-clock";
 import { CartLineRowLayout } from "@/app/components/organisms/cart/cart-line-row-layout";
 import {
   Select,
@@ -68,10 +69,12 @@ export default function CartItemRow({
     Math.min(MAX_CART_LINE_QUANTITY, availableStock),
   );
   const maxQty = Math.max(stockCap, localQty);
+  const now = useDiscountClock(item.product);
   const unitPrice = getLineUnitPrice(
     item.product,
     item.variant,
     item.transactionType,
+    now,
   );
   const subtotal = unitPrice * localQty;
 

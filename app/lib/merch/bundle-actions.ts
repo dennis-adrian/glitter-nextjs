@@ -12,11 +12,12 @@ import {
   merchCollections,
 } from "@/db/schema";
 import { getCurrentUserProfile } from "@/app/lib/users/helpers";
-import type { BundleRecord } from "./bundle-definitions";
+import type { BundleCatalogProduct, BundleRecord } from "./bundle-definitions";
 import {
   bundleSaveEvaluationOptions,
   evaluateBundle,
   toCents,
+  withScheduledDiscountsOn,
 } from "./bundle-pricing";
 import { bundleInputSchema, type BundleInput } from "./bundle-schema";
 import {
@@ -26,6 +27,16 @@ import {
 } from "./bundles";
 
 class BundleSaveError extends Error {}
+
+/** Whether the bundle stops being a saving once scheduled discounts are on. */
+function undercutOnceDiscountsStart(
+  bundle: Pick<BundleRecord, "price" | "components">,
+  catalog: ReadonlyMap<number, BundleCatalogProduct>,
+): boolean {
+  return evaluateBundle(bundle, withScheduledDiscountsOn(catalog), {
+    mode: "sale",
+  }).issues.some((issue) => issue.code === "not_discounted");
+}
 
 type SaveBundleResult = {
   success: boolean;
@@ -212,23 +223,45 @@ export async function saveMerchBundle(
             : null;
         return { ...component, keptId, sortOrder: index };
       });
+      const nextBundle = {
+        price: data.price,
+        components: nextComponents.map((component, index) => ({
+          id: component.keptId ?? -(index + 1),
+          productId: component.productId,
+          quantity: component.quantity,
+          sortOrder: component.sortOrder,
+          variantIds: component.variantIds,
+        })),
+      };
       const evaluation = evaluateBundle(
-        {
-          price: data.price,
-          components: nextComponents.map((component, index) => ({
-            id: component.keptId ?? -(index + 1),
-            productId: component.productId,
-            quantity: component.quantity,
-            sortOrder: component.sortOrder,
-            variantIds: component.variantIds,
-          })),
-        },
+        nextBundle,
         catalog,
         bundleSaveEvaluationOptions(existing, data.isVisible),
       );
       if (data.isVisible && evaluation.issues.length > 0) {
         throw new BundleSaveError(
           `No se puede publicar: ${evaluation.issues[0].message}`,
+        );
+      }
+      // A discount scheduled on its products would take the combo off the
+      // store when the window opens. A combo that was already published with
+      // that problem is not held to it, so unrelated edits still save.
+      if (
+        data.isVisible &&
+        undercutOnceDiscountsStart(nextBundle, catalog) &&
+        !(
+          existing?.isVisible &&
+          undercutOnceDiscountsStart(
+            existing,
+            await loadBundleCatalog(
+              tx,
+              existing.components.map((component) => component.productId),
+            ),
+          )
+        )
+      ) {
+        throw new BundleSaveError(
+          "No se puede publicar: cuando empiece el descuento programado en sus productos, el combo dejaría de costar menos que comprarlos por separado y saldría de la tienda. Bajá el precio del combo, o cambiá ese descuento primero.",
         );
       }
 

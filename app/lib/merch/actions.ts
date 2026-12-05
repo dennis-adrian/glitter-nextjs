@@ -70,15 +70,41 @@ export async function saveMerchCollection(input: CollectionInput) {
               .where(eq(merchCollections.id, id))
               .returning({ id: merchCollections.id });
       if (!saved) throw new Error("La colección ya no existe.");
-      await tx
-        .delete(merchCollectionProducts)
+      // Products that stay keep their row, and with it the position set in
+      // the Showcase; new ones go to the end. A collection with nothing kept
+      // starts unordered (every position 0), which reads as the default order.
+      const current = await tx
+        .select({
+          productId: merchCollectionProducts.productId,
+          sortOrder: merchCollectionProducts.sortOrder,
+        })
+        .from(merchCollectionProducts)
         .where(eq(merchCollectionProducts.collectionId, saved.id));
-      if (ids.length)
+      const kept = current.filter((row) => ids.includes(row.productId));
+      const removedIds = current
+        .filter((row) => !ids.includes(row.productId))
+        .map((row) => row.productId);
+      const keptIds = new Set(kept.map((row) => row.productId));
+      const addedIds = ids.filter((productId) => !keptIds.has(productId));
+      if (removedIds.length)
         await tx
-          .insert(merchCollectionProducts)
-          .values(
-            ids.map((productId) => ({ collectionId: saved.id, productId })),
+          .delete(merchCollectionProducts)
+          .where(
+            and(
+              eq(merchCollectionProducts.collectionId, saved.id),
+              inArray(merchCollectionProducts.productId, removedIds),
+            ),
           );
+      if (addedIds.length) {
+        const last = Math.max(...kept.map((row) => row.sortOrder));
+        await tx.insert(merchCollectionProducts).values(
+          addedIds.map((productId, index) => ({
+            collectionId: saved.id,
+            productId,
+            sortOrder: kept.length ? last + 1 + index : 0,
+          })),
+        );
+      }
       return saved.id;
     });
     revalidatePath("/(site)/(routes)/(storefront)/merch", "layout");

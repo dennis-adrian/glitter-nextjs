@@ -1,4 +1,6 @@
 import {
+  BadgePercentIcon,
+  BarChart3Icon,
   BookOpenIcon,
   BoxesIcon,
   Building2Icon,
@@ -8,10 +10,14 @@ import {
   ClipboardListIcon,
   CoinsIcon,
   FileTextIcon,
+  GiftIcon,
   HomeIcon,
   ImagesIcon,
+  KeyRoundIcon,
   Link2Icon,
+  LayersIcon,
   LayoutDashboardIcon,
+  LayoutGridIcon,
   LibraryBigIcon,
   ListIcon,
   MailXIcon,
@@ -19,12 +25,16 @@ import {
   MenuIcon,
   MicIcon,
   PackageIcon,
+  PaletteIcon,
   QrCodeIcon,
   ReceiptTextIcon,
   ScanLineIcon,
   ScrollTextIcon,
   SendIcon,
+  SettingsIcon,
+  ShapesIcon,
   ShoppingBagIcon,
+  ShoppingCartIcon,
   StoreIcon,
   TagsIcon,
   TicketIcon,
@@ -477,9 +487,9 @@ const ADMIN: NavSection = {
     },
     {
       key: "admin-live-acts",
-      label: "Presentaciones en vivo",
+      label: "Actividades culturales",
       href: "/dashboard/live-acts",
-      icon: MicIcon,
+      icon: PaletteIcon,
     },
     bannersAdminLink,
     landingAdminLink,
@@ -556,9 +566,94 @@ const SETTINGS_SECTION: NavSection = {
   items: SETTINGS_KEYS.map(adminLink),
 };
 
-/** What admins work on day to day besides the festival. */
+export const STORE_ADMIN_HREF = "/dashboard/store/analytics";
+
+/**
+ * The store's own pages. They are the sidebar's Tienda section and what the
+ * Tienda tab offers to pick from; the store has no navigation of its own
+ * inside the page.
+ */
+const STORE_ADMIN: NavSection = {
+  key: "admin-store-section",
+  label: "Tienda",
+  icon: StoreIcon,
+  href: STORE_ADMIN_HREF,
+  items: [
+    {
+      key: "admin-store-analytics",
+      label: "Resumen",
+      description: "Ventas, totales y rentabilidad",
+      href: STORE_ADMIN_HREF,
+      icon: BarChart3Icon,
+    },
+    {
+      key: "admin-store-orders",
+      label: "Pedidos",
+      href: "/dashboard/store/orders",
+      icon: ShoppingCartIcon,
+    },
+    {
+      key: "admin-store-payments",
+      label: "Pagos",
+      description: "Comprobantes por verificar",
+      href: "/dashboard/store/payments",
+      icon: ReceiptTextIcon,
+    },
+    {
+      key: "admin-store-rentals",
+      label: "Alquileres",
+      href: "/dashboard/store/rentals",
+      icon: KeyRoundIcon,
+    },
+    {
+      key: "admin-store-products",
+      label: "Productos",
+      href: "/dashboard/store/products",
+      icon: PackageIcon,
+    },
+    {
+      key: "admin-store-categories",
+      label: "Categorías de productos",
+      href: "/dashboard/store/categories",
+      icon: ShapesIcon,
+    },
+    {
+      key: "admin-store-collections",
+      label: "Colecciones",
+      href: "/dashboard/store/collections",
+      icon: LayersIcon,
+    },
+    {
+      key: "admin-store-bundles",
+      label: "Combos",
+      href: "/dashboard/store/bundles",
+      icon: GiftIcon,
+    },
+    {
+      key: "admin-store-campaigns",
+      label: "Campañas",
+      description: "Temporadas de ofertas, con anuncio y banners",
+      href: "/dashboard/store/campaigns",
+      icon: BadgePercentIcon,
+    },
+    {
+      key: "admin-store-showcase",
+      label: "Vitrina",
+      description: "El orden de los productos en la tienda",
+      href: "/dashboard/store/showcase",
+      icon: LayoutGridIcon,
+    },
+    {
+      key: "admin-store-settings",
+      label: "Configuración",
+      href: "/dashboard/store/settings",
+      icon: SettingsIcon,
+    },
+  ],
+};
+
+/** What admins work on day to day besides the festival and the store. */
 const OPERATION_KEYS = [
-  "admin-store",
   "admin-users",
   "admin-profile-requests",
   "admin-infractions",
@@ -680,9 +775,11 @@ function buildStaffNavigation(
     ? {
         key: "store",
         label: "Tienda",
-        href: "/dashboard/store/analytics",
+        href: STORE_ADMIN_HREF,
         icon: StoreIcon,
         activePrefixes: ["/dashboard/store"],
+        // The store has too many pages for one tab to lead to: it asks.
+        children: STORE_ADMIN.items,
       }
     : {
         key: "programs",
@@ -735,7 +832,7 @@ function buildStaffNavigation(
           key: "operation",
           label: "Operación",
           items: operation.map(adminLink),
-          sections: [programs, SETTINGS_SECTION],
+          sections: [STORE_ADMIN, programs, SETTINGS_SECTION],
         }
       : {
           key: "operation",
@@ -760,7 +857,7 @@ function buildStaffNavigation(
     key: "menu-settings",
     label: "Configuración",
     description:
-      "Categorías, términos, etiquetas, códigos, QR, presentaciones, funcionalidades, correos, blog, carrusel y contenido de inicio",
+      "Categorías, términos, etiquetas, códigos, QR, actividades culturales, funcionalidades, correos, blog, carrusel y contenido de inicio",
     href: "/menu/configuracion",
     icon: ToggleLeftIcon,
   };
@@ -770,9 +867,7 @@ function buildStaffNavigation(
         {
           key: "people",
           label: "Personas",
-          items: operation
-            .filter((key) => key !== "admin-store")
-            .map(adminLink),
+          items: operation.map(adminLink),
         },
         {
           key: "sections",

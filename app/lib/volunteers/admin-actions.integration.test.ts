@@ -2,6 +2,7 @@
 
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { DateTime } from "luxon";
 import { Pool } from "pg";
 import {
   afterAll,
@@ -15,6 +16,7 @@ import {
 } from "vitest";
 
 import type { VolunteerApplicationsFilters } from "@/app/lib/volunteers/admin-definitions";
+import * as listFilters from "@/app/lib/volunteers/admin-list-filters";
 import type { VolunteerApplicationStatus } from "@/app/lib/volunteers/definitions";
 import * as schema from "@/db/schema";
 import {
@@ -174,6 +176,10 @@ async function insertApplication(
     available?: number[];
     assigned?: number[];
     createdAt?: Date;
+    birthdate?: string;
+    portfolio?: string | null;
+    experience?: string[];
+    imageConsent?: boolean;
   } = {},
 ) {
   const db = integrationDb!;
@@ -182,7 +188,10 @@ async function insertApplication(
     .values({
       festivalId: call.festivalId,
       fullName: options.fullName ?? "Camila Rojas",
-      birthdate: "2000-05-10",
+      birthdate: options.birthdate ?? "2000-05-10",
+      portfolio: options.portfolio ?? null,
+      experience: options.experience ?? [],
+      imageConsent: options.imageConsent ?? false,
       phone: options.phone ?? "+59151234567",
       email: options.email ?? `camila-${suffix()}@example.test`,
       firstChoiceRoleId: call.roleIds[options.firstChoice ?? 0]!,
@@ -2273,6 +2282,169 @@ describeDatabase("volunteer admin", () => {
       ).toEqual([recent]);
     });
 
+    it("narrows and orders the lists by the search and the filters", async () => {
+      const call = await createCall();
+      const [first, second, third] = call.shiftIds as [number, number, number];
+      const today = DateTime.now().setZone("America/La_Paz").startOf("day");
+      const born = (years: number, days = 0) =>
+        today.minus({ years }).plus({ days }).toISODate()!;
+      // 18 today; 25 until tomorrow; 31.
+      const maria = await insertApplication(call, {
+        fullName: "María José Mejía",
+        email: `mjose-${suffix()}@example.test`,
+        birthdate: born(18),
+        portfolio: "https://instagram.com/mjose",
+        experience: ["photography", "own_camera"],
+        imageConsent: true,
+        firstChoice: 2,
+        secondChoice: 0,
+        available: [first, second],
+      });
+      const beto = await insertApplication(call, {
+        fullName: "Beto Quispe",
+        email: `fotos-${suffix()}@example.test`,
+        birthdate: born(26, 1),
+        portfolio: "   ",
+        experience: ["photography"],
+        firstChoice: 1,
+        secondChoice: 2,
+        available: [first],
+      });
+      const ana = await insertApplication(call, {
+        fullName: "Ana Choque",
+        birthdate: born(31),
+        firstChoice: 0,
+        secondChoice: 1,
+        available: [first, second, third],
+      });
+      // Accepted: in "Por persona", never in Revisar.
+      const accepted = await insertApplication(call, {
+        fullName: "Zoe Aceptada",
+        status: "accepted",
+        birthdate: born(20),
+        available: [first, second],
+        assigned: [first],
+      });
+      const waiting = await insertApplication(call, {
+        fullName: "Abel Aceptado",
+        status: "accepted",
+        birthdate: born(40),
+        experience: ["events"],
+        available: [second],
+      });
+
+      const none = listFilters.NO_VOLUNTEER_LIST_FILTERS;
+      const pending = (
+        patch: Partial<typeof none>,
+        sort: listFilters.VolunteerReviewSort = "antiguas",
+      ) =>
+        taskQueries.fetchPendingReviewIds(call.festivalId, sort, {
+          ...none,
+          ...patch,
+        });
+
+      // Without accents, any word order, name or email.
+      expect(await pending({ query: "mejia maria" })).toEqual([maria]);
+      expect(await pending({ query: "FOTOS-" })).toEqual([beto]);
+      expect(await pending({ query: "maria quispe" })).toEqual([]);
+      // "%" and "_" are letters to look for, not wildcards.
+      expect(await pending({ query: "%" })).toEqual([]);
+
+      // Whole years today: 25 the day before turning 26.
+      expect(await pending({ ageMin: 18, ageMax: 18 })).toEqual([maria]);
+      expect(await pending({ ageMin: 19, ageMax: 25 })).toEqual([beto]);
+      expect(await pending({ ageMin: 26 })).toEqual([ana]);
+      expect(await pending({ ageMax: 25 })).toEqual([maria, beto]);
+
+      // A blank portfolio is not a link.
+      expect(await pending({ link: "si" })).toEqual([maria]);
+      expect(await pending({ link: "no" })).toEqual([beto, ana]);
+      expect(await pending({ image: "si" })).toEqual([maria]);
+      expect(await pending({ image: "no" })).toEqual([beto, ana]);
+
+      // A role as either choice, any of those asked for.
+      expect(await pending({ roleIds: [call.roleIds[2]!] })).toEqual([
+        maria,
+        beto,
+      ]);
+      expect(
+        await pending({ roleIds: [call.roleIds[0]!, call.roleIds[1]!] }),
+      ).toEqual([maria, beto, ana]);
+      // Any of the shifts asked for; every skill asked for.
+      expect(await pending({ shiftIds: [third] })).toEqual([ana]);
+      expect(await pending({ shiftIds: [second] })).toEqual([maria, ana]);
+      expect(await pending({ shiftIds: [second, third] })).toEqual([
+        maria,
+        ana,
+      ]);
+      expect(await pending({ skills: ["photography"] })).toEqual([maria, beto]);
+      expect(await pending({ skills: ["photography", "own_camera"] })).toEqual([
+        maria,
+      ]);
+      // Together they all apply.
+      expect(
+        await pending({
+          skills: ["photography"],
+          shiftIds: [first],
+          link: "no",
+        }),
+      ).toEqual([beto]);
+
+      expect(await pending({}, "menores")).toEqual([maria, beto, ana]);
+      expect(await pending({}, "mayores")).toEqual([ana, beto, maria]);
+      expect(await pending({}, "nombre")).toEqual([ana, beto, maria]);
+
+      expect(
+        await taskQueries.countPendingReview(call.festivalId, {
+          ...none,
+          skills: ["photography"],
+        }),
+      ).toBe(2);
+      expect(
+        (
+          await taskQueries.fetchPendingReviewPage(
+            call.festivalId,
+            "nombre",
+            [ana],
+            10,
+            { ...none, shiftIds: [second] },
+          )
+        ).map((item) => item.id),
+      ).toEqual([maria]);
+
+      // "Por persona": the same filters over the accepted, plus their shifts.
+      const people = async (
+        patch: Partial<typeof none>,
+        sort?: listFilters.VolunteerPeopleSort,
+      ) =>
+        (
+          await taskQueries.fetchAcceptedPeoplePage(call.festivalId, [], 10, {
+            sort,
+            filters: { ...none, ...patch },
+          })
+        ).map((person) => person.id);
+      expect(await people({})).toEqual([waiting, accepted]);
+      expect(await people({}, "nombre")).toEqual([waiting, accepted]);
+      expect(await people({}, "menores")).toEqual([accepted, waiting]);
+      expect(await people({}, "turnos")).toEqual([accepted, waiting]);
+      expect(await people({ assigned: "con" })).toEqual([accepted]);
+      expect(await people({ assigned: "sin" })).toEqual([waiting]);
+      expect(await people({ skills: ["events"] })).toEqual([waiting]);
+      expect(await people({ query: "zoe" })).toEqual([accepted]);
+      expect(
+        await taskQueries.countAcceptedPeople(call.festivalId, {
+          ...none,
+          shiftIds: [second],
+        }),
+      ).toBe(2);
+      expect(
+        await taskQueries.fetchAcceptedPeopleIds(call.festivalId, {
+          sort: "mayores",
+          filters: { ...none, shiftIds: [second] },
+        }),
+      ).toEqual([waiting, accepted]);
+    });
+
     it("decides with the typed note, and undoes", async () => {
       const call = await createCall();
       const applicationId = await insertApplication(call, {
@@ -2294,6 +2466,12 @@ describeDatabase("volunteer admin", () => {
         ).updatedAt.toISOString(),
       });
       expect((await storedApplication(applicationId)).status).toBe("accepted");
+      // The Revisar layout keeps its pending list across applications; only
+      // this revalidation drops the decided one from it.
+      expect(revalidatePath).toHaveBeenCalledWith(
+        "/(site)/dashboard/festivals/[id]/volunteers",
+        "layout",
+      );
       const notes = await taskQueries.fetchVolunteerNotes(
         call.festivalId,
         applicationId,
@@ -2330,19 +2508,42 @@ describeDatabase("volunteer admin", () => {
         (
           await actions.loadVolunteerReviewPage({
             festivalId: call.festivalId,
-            sort: "antiguas",
             seenIds: [first],
           })
         ).map((item) => item.id),
       ).toEqual([second]);
+      // The list's query string picks the order and narrows the batch.
+      expect(
+        (
+          await actions.loadVolunteerReviewPage({
+            festivalId: call.festivalId,
+            view: "orden=nuevas",
+            seenIds: [],
+          })
+        ).map((item) => item.id),
+      ).toEqual([second, first]);
+      expect(
+        await actions.countVolunteerReviewMatches({
+          festivalId: call.festivalId,
+          view: "q=nadie",
+        }),
+      ).toBe(0);
+      expect(
+        await actions.countVolunteerReviewMatches({
+          festivalId: call.festivalId,
+          view: "q=camila",
+        }),
+      ).toBe(2);
 
       requireAdminOrFestivalAdmin.mockResolvedValue(null);
       await expect(
         actions.loadVolunteerReviewPage({
           festivalId: call.festivalId,
-          sort: "antiguas",
           seenIds: [],
         }),
+      ).rejects.toThrow();
+      await expect(
+        actions.countVolunteerReviewMatches({ festivalId: call.festivalId }),
       ).rejects.toThrow();
       await expect(
         actions.loadVolunteerPeoplePage({

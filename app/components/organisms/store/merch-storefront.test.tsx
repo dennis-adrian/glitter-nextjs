@@ -211,7 +211,7 @@ it("keeps the collection scope when filtering and clearing filters", () => {
     screen.getByRole("combobox", { name: "Ordenar productos" }),
     { key: "ArrowDown" },
   );
-  fireEvent.click(screen.getByRole("option", { name: "Menor precio" }));
+  fireEvent.click(screen.getByRole("option", { name: "Precio menor a mayor" }));
   expect(state.push).toHaveBeenCalledWith(
     "/merch/collections/clasicos?q=Producto&sort=price-asc#catalogo",
     { scroll: false },
@@ -281,4 +281,15 @@ it("shows only bundles on a collection page without products", () => {
   expect(
     screen.queryByRole("heading", { name: "Productos de la colección" }),
   ).toBeNull();
+});
+
+it("keeps the search out of a collection's catalog", () => {
+  render(
+    <MerchStorefront
+      products={products}
+      collections={[collection]}
+      collection={collection}
+    />,
+  );
+  expect(screen.queryByRole("search")).toBeNull();
 });

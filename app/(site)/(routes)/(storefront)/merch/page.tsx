@@ -5,7 +5,10 @@ import { fetchMerchCollections } from "@/app/lib/merch/collections";
 import { fetchPublicBundles } from "@/app/lib/merch/bundles";
 import { getRentalEligibilityForCurrentUser } from "@/app/lib/rentals/eligibility";
 import { notFound, redirect } from "next/navigation";
-import { merchCollectionPath } from "@/app/lib/merch/paths";
+import { merchCollectionPath, storeSearchPath } from "@/app/lib/merch/paths";
+import { fetchPublicProductCategories } from "@/app/lib/product_categories/queries";
+import { fetchActiveCampaigns } from "@/app/lib/store_campaigns/queries";
+import { campaignHomeSlides } from "@/app/lib/store_campaigns/storefront";
 
 export const metadata = {
   title: "Merch y colecciones | Glitter",
@@ -39,16 +42,23 @@ async function MerchCatalog({
       `${merchCollectionPath(collection.slug)}${filters.size ? `?${filters}` : ""}`,
     );
   }
-  const [products, collections, bundles, eligibility] = await Promise.all([
-    fetchProducts("default", { visibleOnly: true, storeCategory: "merch" }),
-    fetchMerchCollections(),
-    fetchPublicBundles(),
-    getRentalEligibilityForCurrentUser().catch(() => null),
-  ]);
+  // The search has a page of its own; links to the old one still land there.
+  if (typeof params.q === "string" && params.q.trim())
+    redirect(storeSearchPath(params.q));
+  const [products, collections, bundles, eligibility, campaigns, categories] =
+    await Promise.all([
+      fetchProducts("default", { visibleOnly: true, storeCategory: "merch" }),
+      fetchMerchCollections(),
+      fetchPublicBundles(),
+      getRentalEligibilityForCurrentUser().catch(() => null),
+      fetchActiveCampaigns(),
+      fetchPublicProductCategories("merch"),
+    ]);
   return (
     <MerchStorefront
       products={products}
       collections={collections}
+      campaignSlides={campaignHomeSlides(campaigns, categories, products)}
       bundles={bundles}
       rentalEligible={eligibility?.eligible ?? false}
       rentalContexts={eligibility?.eligible ? eligibility.contexts : []}

@@ -2245,8 +2245,71 @@
     {
       "idx": 321,
       "version": "7",
-      "when": 1796492152421,
-      "tag": "0321_mentorship_program",
+      "when": 1795570880726,
+      "tag": "0321_add_stamp_card_activity_type",
+      "breakpoints": true
+    },
+    {
+      "idx": 322,
+      "version": "7",
+      "when": 1795722891545,
+      "tag": "0322_credentials",
+      "breakpoints": true
+    },
+    {
+      "idx": 323,
+      "version": "7",
+      "when": 1795804370162,
+      "tag": "0323_site_links_statistics",
+      "breakpoints": true
+    },
+    {
+      "idx": 324,
+      "version": "7",
+      "when": 1795874285663,
+      "tag": "0324_festival_activity_visibility",
+      "breakpoints": true
+    },
+    {
+      "idx": 325,
+      "version": "7",
+      "when": 1796072111512,
+      "tag": "0325_product_categories_ordering_discount_windows",
+      "breakpoints": true
+    },
+    {
+      "idx": 326,
+      "version": "7",
+      "when": 1796091474221,
+      "tag": "0326_store_campaigns",
+      "breakpoints": true
+    },
+    {
+      "idx": 327,
+      "version": "7",
+      "when": 1796135078178,
+      "tag": "0327_campaign_banner_phone_image_and_colors",
+      "breakpoints": true
+    },
+    {
+      "idx": 328,
+      "version": "7",
+      "when": 1796136929951,
+      "tag": "0328_campaign_banners_campaign_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 329,
+      "version": "7",
+      "when": 1796244267499,
+      "tag": "0329_cultural_activities",
+      "breakpoints": true
+    },
+    {
+      "idx": 330,
+      "version": "7",
+      "when": 1796496078421,
+      "tag": "0330_mentorship_program",
       "breakpoints": true
     }
   ]
