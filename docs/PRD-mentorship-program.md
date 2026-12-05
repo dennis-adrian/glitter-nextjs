@@ -264,7 +264,7 @@ Access: `admin` only. The dashboard layout also lets in `festival_admin` (`app/(
 9. **Baja del programa.**
    - Incumplimiento: faltar a 2 sesiones sin avisarle antes al/la tutor/a; pasar más de 2 semanas desde la fecha acordada sin entregar una tarea; no presentarse al festival asignado sin avisar.
    - Antes de la baja, Glitter avisa por correo y la persona tiene 7 días para ponerse al día.
-   - Sanción: quien es dado/a de baja no puede volver a postular al programa ni feriar en Glitter durante un año desde la fecha de la baja. No hay otra sanción.
+   - Sanción: quien es dado/a de baja no puede volver a postular al programa ni feriar en los festivales de Glitter indefinidamente. No hay otra sanción.
    - Sin sanción: si la persona avisa con anticipación que no puede seguir, o por fuerza mayor (salud, emergencia familiar). En esos casos puede volver a postular.
 10. **Uso de imagen.** Autorización para fotos y videos del programa y del festival, incluido el contenido para las redes sociales de Glitter.
 11. **Datos personales.** Los datos del formulario se guardan para evaluar la postulación y contactar a la persona; falta definir por cuánto tiempo. El carnet de identidad se pide solo a las personas seleccionadas, y las bases dicen para qué: confirmar la identidad y la mayoría de edad, y registrar la participación. No se usa para otra cosa ni se comparte con terceros.
@@ -281,7 +281,7 @@ Inclusive language, for every text of the program: use the slash form (tutor/a, 
 ## 9. Open questions
 
 1. **Legal review.** The sanction (§8.9), image use (§8.10) and personal data / carnet (§8.11) clauses were written without legal advice.
-2. **Sanction numbers.** 2 missed sessions, 2 weeks overdue, 7 days to correct and the one-year period are proposals to confirm, as is counting a festival no-show as non-compliance.
+2. **Sanction numbers.** 2 missed sessions, 2 weeks overdue and 7 days to correct are proposals to confirm, as is counting a festival no-show as non-compliance. The ban on exhibiting is indefinite (decided).
 3. **Selection process.** To confirm: the Glitter team evaluates, and preselected applicants are interviewed between 20 December 2026 and 8 January 2027.
 4. **Data retention.** How long application data is kept is not defined; the bases mockup has a placeholder.
 5. **AI policy.** The authorship checkbox needs the policy on AI-generated work; not defined.
