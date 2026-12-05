@@ -1,6 +1,6 @@
 import "server-only";
 
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { cache } from "react";
 
 import type { MentorshipCall } from "@/app/lib/mentorship/definitions";
@@ -33,9 +33,14 @@ export const fetchCurrentMentorshipCall = cache(
       .from(mentorshipCalls)
       .leftJoin(festivals, eq(festivals.id, mentorshipCalls.targetFestivalId))
       .orderBy(
-        // The open round first, however many newer ones are scheduled.
+        // The open round first, however many newer ones are scheduled. The
+        // comparisons go through the columns, which encode the clock as UTC
+        // like the stored values, whatever the host's time zone.
         desc(
-          sql`(${mentorshipCalls.applicationsOpenAt} <= ${now} and ${mentorshipCalls.applicationsCloseAt} >= ${now})`,
+          sql`(${and(
+            lte(mentorshipCalls.applicationsOpenAt, now),
+            gte(mentorshipCalls.applicationsCloseAt, now),
+          )})`,
         ),
         desc(mentorshipCalls.applicationsOpenAt),
         desc(mentorshipCalls.id),

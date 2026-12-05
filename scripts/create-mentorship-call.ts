@@ -11,7 +11,10 @@ import { mentorshipCalls } from "@/db/schema";
  *
  *   POSTGRES_URL=… pnpm exec tsx scripts/create-mentorship-call.ts
  *
- * It writes to whatever POSTGRES_URL resolves to, so check that first.
+ * It writes to whatever the connection resolves to, so check the host, port
+ * and database first. With POSTGRES_URL unset, env.ts builds the URL from
+ * POSTGRES_HOST, POSTGRES_USER, POSTGRES_PASSWORD and POSTGRES_DATABASE, so
+ * the script still runs, against whatever those four name.
  * Importing `@/db` validates the whole server environment (env.ts), so
  * CLERK_SECRET_KEY, RESEND_API_KEY and UPLOADTHING_TOKEN have to be set as
  * well, as for `pnpm migrate`; the script uses none of them.

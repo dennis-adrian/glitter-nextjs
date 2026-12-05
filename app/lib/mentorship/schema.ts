@@ -50,12 +50,21 @@ export function isMentorshipAgeEligible(
 
 /**
  * "instagram.com/cami" → "https://instagram.com/cami". People paste links
- * without the scheme; a handle ("@cami") still fails `isHttpUrl`.
+ * without the scheme; a handle ("@cami") still fails `isMentorshipLink`.
  */
 export function normalizeMentorshipUrl(value: string): string {
   const trimmed = value.trim();
   if (!trimmed) return trimmed;
   return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+}
+
+/**
+ * Whether a normalized link is one a reviewer can open. A handle is not:
+ * "@cami.dibuja" would otherwise pass as the address of a site, since
+ * `https://@cami.dibuja` parses with "cami.dibuja" as its host.
+ */
+export function isMentorshipLink(link: string): boolean {
+  return !/^(https?:\/\/)?@/i.test(link) && isHttpUrl(link);
 }
 
 /**
@@ -156,7 +165,7 @@ function sectionShapes(ctx: MentorshipSchemaContext) {
           z
             .string()
             .max(MENTORSHIP_URL_MAX_LENGTH, MENTORSHIP_COPY.tooLong)
-            .refine(isHttpUrl, { error: MENTORSHIP_COPY.linkInvalid }),
+            .refine(isMentorshipLink, { error: MENTORSHIP_COPY.linkInvalid }),
         ),
       /**
        * Typed as one line, links apart by spaces; stored as a list. Every
@@ -171,7 +180,8 @@ function sectionShapes(ctx: MentorshipSchemaContext) {
           (links) =>
             links.every(
               (link) =>
-                link.length <= MENTORSHIP_URL_MAX_LENGTH && isHttpUrl(link),
+                link.length <= MENTORSHIP_URL_MAX_LENGTH &&
+                isMentorshipLink(link),
             ),
           { error: MENTORSHIP_COPY.linkInvalid },
         )

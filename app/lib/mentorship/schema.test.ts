@@ -224,14 +224,17 @@ describe("buildMentorshipApplicationSchema", () => {
       ]);
     });
 
-    it.each(["@camidibuja", "mi portafolio", "camidibuja"])(
-      "rejects %j as a portfolio link",
-      (portfolioUrl) => {
-        expect(messagesFor(parse({ portfolioUrl }), "portfolioUrl")).toEqual([
-          MENTORSHIP_COPY.linkInvalid,
-        ]);
-      },
-    );
+    it.each([
+      "@camidibuja",
+      "@cami.dibuja",
+      "https://@cami.dibuja",
+      "mi portafolio",
+      "camidibuja",
+    ])("rejects %j as a portfolio link", (portfolioUrl) => {
+      expect(messagesFor(parse({ portfolioUrl }), "portfolioUrl")).toEqual([
+        MENTORSHIP_COPY.linkInvalid,
+      ]);
+    });
 
     it("completes a link pasted without its scheme", () => {
       expect(normalizeMentorshipUrl(" behance.net/cami ")).toBe(
@@ -266,9 +269,11 @@ describe("buildMentorshipApplicationSchema", () => {
     });
 
     it("rejects other networks that are not links, and more than five", () => {
-      expect(
-        messagesFor(parse({ socialLinks: "@cami" }), "socialLinks"),
-      ).toEqual([MENTORSHIP_COPY.linkInvalid]);
+      for (const socialLinks of ["@cami", "behance.net/cami @cami.dibuja"]) {
+        expect(messagesFor(parse({ socialLinks }), "socialLinks")).toEqual([
+          MENTORSHIP_COPY.linkInvalid,
+        ]);
+      }
       const six = Array.from({ length: 6 }, (_, i) => `a${i}.example.com`);
       expect(
         messagesFor(parse({ socialLinks: six.join(" ") }), "socialLinks"),
