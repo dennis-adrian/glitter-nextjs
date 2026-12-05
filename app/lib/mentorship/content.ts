@@ -242,7 +242,7 @@ export function mentorshipBases(facts: MentorshipBasesFacts) {
 
 export const MENTORSHIP_BASES_SUMMARY_TITLE = "Antes de empezar";
 export const MENTORSHIP_BASES_SUMMARY_LEAD =
-  "Leé las bases de la convocatoria. Acá va lo más importante; el detalle está en las bases completas.";
+  "Estos son algunos de los puntos más importantes.";
 
 export type MentorshipBasesSummaryPoint = { title: string; text: string };
 
