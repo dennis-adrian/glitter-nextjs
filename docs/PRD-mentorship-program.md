@@ -102,7 +102,7 @@ The section outline is in §8.
 
 A three-step form on mobile, like `volunteer-application-wizard.tsx`, with the in-progress answers saved on the device (`app/lib/volunteers/draft.ts` pattern).
 
-**Before step 1: "Antes de empezar".** Every "Postular" button lands here first, so nobody starts the form without having seen the bases. The screen shows a five-point summary of the bases (who it is for, what you get, what is on you, what you commit to, what happens if you drop out), links to the full bases and the PDF, and one required checkbox: "Leí las bases de la convocatoria y las acepto." "Empezar postulación" is always enabled; pressing it without the checkbox ticked fails validation and shows an error message on the checkbox ("Tenés que leer y aceptar las bases para continuar."), the same pattern other forms in the app use. The acceptance and the bases version are saved with the draft and recorded on submit. The summary comes from the same content module as the bases page.
+**Before step 1: "Antes de empezar".** Every "Postular" button lands here first, so nobody starts the form without having seen the bases. The screen shows a five-point summary of the bases (who it is for, what you get, what is on you, what you commit to, what happens if you drop out), links to the full bases and the PDF, and an "Empezar postulación" button. There is no checkbox here: the acceptance is in step 3. The summary comes from the same content module as the bases page.
 
 **Step 1: Sobre vos**
 
@@ -132,7 +132,10 @@ A three-step form on mobile, like `volunteer-application-wizard.tsx`, with the i
 - "Nunca ferié en ninguna feria" (the self-declaration).
 - "Si vivo fuera de Santa Cruz de la Sierra, me comprometo a viajar por mi cuenta para participar presencialmente del festival que me asignen".
 - "Autorizo el uso de mi imagen en fotos y videos del programa y del festival".
+- "Leí y acepto las bases de la convocatoria" (links to `/apadrinamiento/bases`; records the bases version).
 - Data processing consent (records the privacy note version).
+
+Step 3 has no warning box about the ban: that is covered by the "Antes de empezar" summary and the bases. Submitting with any box unticked fails validation and shows an error on that checkbox.
 
 **After submitting:** a "Postulación recibida" screen, plus a confirmation email (pattern: `app/lib/volunteers/email.ts`).
 
