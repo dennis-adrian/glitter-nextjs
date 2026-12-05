@@ -269,7 +269,7 @@ export function mentorshipBasesSummary(
     },
     {
       title: "Si incumplís el programa",
-      text: "Te avisamos por correo y tenés 7 días para ponerte al día. Si te damos de baja, no podés volver a postular ni feriar en nuestros festivales indefinidamente. Si avisás con anticipación o es por fuerza mayor, no hay sanción.",
+      text: "Te avisamos por correo y tenés 7 días para ponerte al día. El uso de inteligencia artificial generativa es motivo de baja directa, sin ese plazo. Si te damos de baja, no podés volver a postular ni feriar en nuestros festivales indefinidamente. Si avisás con anticipación o es por fuerza mayor, no hay sanción.",
     },
   ];
 }

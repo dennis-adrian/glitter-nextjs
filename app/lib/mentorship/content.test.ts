@@ -66,6 +66,12 @@ describe("the bases", () => {
     expect(summary).toHaveLength(5);
   });
 
+  it("says in the summary that generative AI has no period to catch up", () => {
+    expect(summary[4]!.text).toContain(
+      "tenés 7 días para ponerte al día. El uso de inteligencia artificial generativa es motivo de baja directa, sin ese plazo.",
+    );
+  });
+
   it("takes the round's dates, places and festival from the round", () => {
     const other = mentorshipBases({
       range: "del 1 al 15 de junio de 2027",
