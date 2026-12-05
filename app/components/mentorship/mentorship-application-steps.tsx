@@ -1,13 +1,16 @@
 "use client";
 
 import Link from "next/link";
+import { useWatch } from "react-hook-form";
 
 import {
   CommitmentField,
   PhoneField,
   SelectField,
+  SocialLinksField,
   TextAreaField,
   TextField,
+  TryLink,
 } from "@/app/components/mentorship/mentorship-form-fields";
 import {
   MENTORSHIP_ART_DESCRIPTION_MAX_LENGTH,
@@ -21,6 +24,10 @@ import {
   MENTORSHIP_WEEKLY_HOURS_OPTIONS,
 } from "@/app/lib/mentorship/definitions";
 import type { MentorshipDraftValues } from "@/app/lib/mentorship/draft";
+import {
+  isMentorshipLink,
+  normalizeMentorshipUrl,
+} from "@/app/lib/mentorship/schema";
 import { stateOptions } from "@/app/lib/utils";
 
 /**
@@ -88,6 +95,18 @@ export function AboutYouStep({ today }: { today: string }) {
   );
 }
 
+/** The portfolio as typed, to open before sending: it has to be public. */
+function PortfolioLink() {
+  const portfolio = useWatch({ name: "portfolioUrl" });
+  const link = normalizeMentorshipUrl(String(portfolio ?? ""));
+  if (!link || !isMentorshipLink(link)) return null;
+  return (
+    <div className="-mt-3 min-w-0">
+      <TryLink href={link} label={MENTORSHIP_COPY.openLink} />
+    </div>
+  );
+}
+
 export function WorkStep() {
   return (
     <div className={`${cardClassName} flex flex-col gap-[18px] p-5`}>
@@ -104,15 +123,8 @@ export function WorkStep() {
         spellCheck={false}
         required
       />
-      <TextField
-        name="socialLinks"
-        label={MENTORSHIP_COPY.socialLinksLabel}
-        hint={MENTORSHIP_COPY.socialLinksHint}
-        inputMode="url"
-        autoCapitalize="none"
-        autoCorrect="off"
-        spellCheck={false}
-      />
+      <PortfolioLink />
+      <SocialLinksField name="socialLinks" />
       <TextAreaField
         name="artDescription"
         label={MENTORSHIP_COPY.artDescriptionLabel}

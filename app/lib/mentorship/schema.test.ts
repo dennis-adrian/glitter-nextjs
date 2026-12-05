@@ -10,6 +10,7 @@ import {
   isMentorshipAgeEligible,
   MENTORSHIP_DEPARTMENT_VALUES,
   type MentorshipSchemaContext,
+  mentorshipSocialUrl,
   normalizeMentorshipUrl,
 } from "@/app/lib/mentorship/schema";
 
@@ -32,7 +33,7 @@ function application(overrides: Record<string, unknown> = {}) {
     department: "Cochabamba",
     city: "Cochabamba",
     portfolioUrl: "https://instagram.com/camidibuja",
-    socialLinks: "",
+    socialLinks: [],
     artDescription: "Ilustración digital de animales y plantas de Bolivia.",
     productIdeas: "Stickers, prints A5 y llaveros.",
     motivation: "Nunca me animé a feriar porque no sé cuánto producir.",
@@ -76,7 +77,10 @@ describe("buildMentorshipApplicationSchema", () => {
       artistName: "   ",
       salesExperience: "",
       portfolioUrl: " instagram.com/camidibuja ",
-      socialLinks: "behance.net/cami, https://tiktok.com/@cami",
+      socialLinks: [
+        { platform: "instagram", profile: " @cami.dibuja " },
+        { platform: "tiktok", profile: "https://www.tiktok.com/@cami?lang=es" },
+      ],
     });
 
     expect(result.success).toBe(true);
@@ -87,7 +91,10 @@ describe("buildMentorshipApplicationSchema", () => {
       artistName: null,
       salesExperience: null,
       portfolioUrl: "https://instagram.com/camidibuja",
-      socialLinks: ["https://behance.net/cami", "https://tiktok.com/@cami"],
+      socialLinks: [
+        "https://www.instagram.com/cami.dibuja",
+        "https://www.tiktok.com/@cami?lang=es",
+      ],
     });
   });
 
@@ -265,9 +272,6 @@ describe("buildMentorshipApplicationSchema", () => {
       expect(messagesFor(parse({ portfolioUrl }), "portfolioUrl")).toEqual([
         MENTORSHIP_COPY.linkInvalid,
       ]);
-      expect(
-        messagesFor(parse({ socialLinks: portfolioUrl }), "socialLinks"),
-      ).toEqual([MENTORSHIP_COPY.linkInvalid]);
     });
 
     it("completes a link pasted without its scheme", () => {
@@ -276,42 +280,104 @@ describe("buildMentorshipApplicationSchema", () => {
       );
       expect(normalizeMentorshipUrl("http://cami.art")).toBe("http://cami.art");
     });
+  });
 
-    it("tells other networks apart by spaces, keeping a URL's own commas", () => {
-      const result = parse({
-        socialLinks:
-          "behance.net/cami;  example.com/a,b;c?x=1,2\ntiktok.com/@cami,",
-      });
-      expect(result.success).toBe(true);
-      if (!result.success) return;
-      expect(result.data.socialLinks).toEqual([
-        "https://behance.net/cami",
-        "https://example.com/a,b;c?x=1,2",
-        "https://tiktok.com/@cami",
-      ]);
+  describe("other networks", () => {
+    const urlOf = (platform: string, profile: string) =>
+      mentorshipSocialUrl({ platform, profile });
+
+    it.each([
+      ["instagram", "cami.dibuja", "https://www.instagram.com/cami.dibuja"],
+      ["instagram", " @cami_dibuja ", "https://www.instagram.com/cami_dibuja"],
+      ["tiktok", "@cami", "https://www.tiktok.com/@cami"],
+      ["facebook", "cami-dibuja", "https://www.facebook.com/cami-dibuja"],
+    ])(
+      "builds the profile of %s from the username %j",
+      (platform, profile, url) => {
+        expect(urlOf(platform, profile)).toBe(url);
+      },
+    );
+
+    it.each([
+      ["instagram", "instagram.com/cami/", "https://instagram.com/cami/"],
+      [
+        "tiktok",
+        "https://vm.tiktok.com/ZMabc123/",
+        "https://vm.tiktok.com/ZMabc123/",
+      ],
+      [
+        "facebook",
+        "https://www.facebook.com/profile.php?id=100012345678",
+        "https://www.facebook.com/profile.php?id=100012345678",
+      ],
+      [
+        "facebook",
+        "m.facebook.com/people/Cami/123",
+        "https://m.facebook.com/people/Cami/123",
+      ],
+    ])("keeps a link to %s as pasted: %j", (platform, profile, url) => {
+      expect(urlOf(platform, profile)).toBe(url);
     });
 
-    it("reports a bad link on the field itself, where the form shows it", () => {
-      const result = parse({ socialLinks: "behance.net/cami @cami" });
+    it.each([
+      ["instagram", "https://www.tiktok.com/@cami"],
+      ["instagram", "https://notinstagram.com/cami"],
+      ["instagram", "https://instagram.com.evil.example/cami"],
+      ["instagram", "instagram.com/"],
+      ["instagram", "https://cami@instagram.com/cami"],
+      ["instagram", "cami dibuja"],
+      ["instagram", "c"],
+      ["instagram", "cami!"],
+      ["behance", "cami"],
+      ["tiktok", "   "],
+    ])("has no profile for %s with %j", (platform, profile) => {
+      expect(urlOf(platform, profile)).toBeNull();
+    });
+
+    it("reports a bad row on its own field, and skips empty rows", () => {
+      const result = parse({
+        socialLinks: [
+          { platform: "instagram", profile: "" },
+          { platform: "tiktok", profile: "https://instagram.com/cami" },
+        ],
+      });
       expect(result.success).toBe(false);
       if (result.success) return;
       expect(
         result.error.issues
           .filter((issue) => issue.path[0] === "socialLinks")
-          .map((issue) => issue.path),
-      ).toEqual([["socialLinks"]]);
+          .map((issue) => [issue.path, issue.message]),
+      ).toEqual([
+        [["socialLinks", 1, "profile"], MENTORSHIP_COPY.socialProfileInvalid],
+      ]);
+
+      const empty = parse({
+        socialLinks: [{ platform: "instagram", profile: "  " }],
+      });
+      expect(empty.success && empty.data.socialLinks).toEqual([]);
     });
 
-    it("rejects other networks that are not links, and more than five", () => {
-      for (const socialLinks of ["@cami", "behance.net/cami @cami.dibuja"]) {
-        expect(messagesFor(parse({ socialLinks }), "socialLinks")).toEqual([
-          MENTORSHIP_COPY.linkInvalid,
-        ]);
-      }
-      const six = Array.from({ length: 6 }, (_, i) => `a${i}.example.com`);
-      expect(
-        messagesFor(parse({ socialLinks: six.join(" ") }), "socialLinks"),
-      ).toEqual([MENTORSHIP_COPY.tooManyLinks]);
+    it("stores each profile once, takes none, and refuses more than five", () => {
+      const twice = parse({
+        socialLinks: [
+          { platform: "instagram", profile: "cami" },
+          { platform: "instagram", profile: "@cami" },
+        ],
+      });
+      expect(twice.success && twice.data.socialLinks).toEqual([
+        "https://www.instagram.com/cami",
+      ]);
+
+      const none = parse({ socialLinks: undefined });
+      expect(none.success && none.data.socialLinks).toEqual([]);
+
+      const six = Array.from({ length: 6 }, (_, i) => ({
+        platform: "instagram",
+        profile: `cami${i}`,
+      }));
+      expect(messagesFor(parse({ socialLinks: six }), "socialLinks")).toEqual([
+        MENTORSHIP_COPY.tooManyLinks,
+      ]);
     });
   });
 

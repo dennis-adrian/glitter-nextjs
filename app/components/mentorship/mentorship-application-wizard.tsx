@@ -83,7 +83,7 @@ const DEFAULT_VALUES: MentorshipFormValues = {
   department: "",
   city: "",
   portfolioUrl: "",
-  socialLinks: "",
+  socialLinks: [],
   artDescription: "",
   productIdeas: "",
   motivation: "",

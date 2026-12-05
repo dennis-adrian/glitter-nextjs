@@ -5,10 +5,13 @@ import {
 import {
   MENTORSHIP_COMMITMENT_NAMES,
   MENTORSHIP_MERCH_BUDGET_VALUES,
+  MENTORSHIP_MAX_SOCIAL_LINKS,
   MENTORSHIP_REFERRAL_VALUES,
+  MENTORSHIP_SOCIAL_PLATFORM_VALUES,
   MENTORSHIP_STEPS,
   MENTORSHIP_WEEKLY_HOURS_VALUES,
   type MentorshipCommitmentName,
+  type MentorshipSocialRow,
 } from "@/app/lib/mentorship/definitions";
 import { MENTORSHIP_DEPARTMENT_VALUES } from "@/app/lib/mentorship/schema";
 
@@ -45,7 +48,7 @@ export type MentorshipDraftValues = {
   department: string;
   city: string;
   portfolioUrl: string;
-  socialLinks: string;
+  socialLinks: MentorshipSocialRow[];
   artDescription: string;
   productIdeas: string;
   motivation: string;
@@ -73,7 +76,6 @@ const TEXT_FIELDS = [
   "birthdate",
   "city",
   "portfolioUrl",
-  "socialLinks",
   "artDescription",
   "productIdeas",
   "motivation",
@@ -101,6 +103,23 @@ function sanitize(raw: unknown): Partial<MentorshipDraftValues> {
     if (typeof value === "string" && value.length <= 2000) {
       values[field] = value;
     }
+  }
+  // Rows of networks the form still offers. A draft from when this was one
+  // line of text has none to keep.
+  if (Array.isArray(source.socialLinks)) {
+    values.socialLinks = source.socialLinks
+      .filter(
+        (row): row is MentorshipSocialRow =>
+          typeof row === "object" &&
+          row !== null &&
+          typeof row.profile === "string" &&
+          row.profile.length <= 1000 &&
+          (MENTORSHIP_SOCIAL_PLATFORM_VALUES as readonly unknown[]).includes(
+            row.platform,
+          ),
+      )
+      .slice(0, MENTORSHIP_MAX_SOCIAL_LINKS)
+      .map(({ platform, profile }) => ({ platform, profile }));
   }
   for (const field of MENTORSHIP_COMMITMENT_NAMES) {
     if (typeof source[field] === "boolean") values[field] = source[field];
