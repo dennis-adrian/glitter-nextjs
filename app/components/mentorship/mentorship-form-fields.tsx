@@ -1,0 +1,280 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { PhoneInput as InternationalPhoneInput } from "react-international-phone";
+import "react-international-phone/style.css";
+import "@/app/components/form/fields/styles.css";
+
+import { Checkbox } from "@/app/components/ui/checkbox";
+import {
+  FormControl,
+  FormDescription,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+  useFormField,
+} from "@/app/components/ui/form";
+import { Input } from "@/app/components/ui/input";
+import { cn } from "@/app/lib/utils";
+
+/**
+ * Field building blocks for the steps of /apadrinamiento/postular, after
+ * the volunteer form's. Each wires its control to the label, hint and error
+ * through ui/form, so every control has a real label, `aria-invalid` and
+ * `aria-describedby`, and a step can find and focus its first error.
+ *
+ * Optional fields say "(opcional)" in their label, as the mockups do, so
+ * required ones carry no asterisk; they are announced with `aria-required`.
+ */
+
+/** Inputs and selects are 44px tall: a phone-sized touch target. */
+const controlClassName = "h-11 bg-card text-base md:text-sm";
+const itemClassName = "grid min-w-0 content-start gap-2";
+const labelClassName = "leading-5 break-words text-brand-ink";
+const hintClassName = "leading-5 break-words";
+
+export function TextField({
+  name,
+  label,
+  hint,
+  required,
+  ...inputProps
+}: {
+  name: string;
+  label: string;
+  hint?: ReactNode;
+  required?: boolean;
+} & Omit<React.InputHTMLAttributes<HTMLInputElement>, "name" | "required">) {
+  return (
+    <FormField
+      name={name}
+      render={({ field }) => (
+        <FormItem className={itemClassName}>
+          <FormLabel className={labelClassName}>{label}</FormLabel>
+          <FormControl>
+            <Input
+              {...inputProps}
+              {...field}
+              value={field.value ?? ""}
+              aria-required={required || undefined}
+              className={controlClassName}
+            />
+          </FormControl>
+          {hint ? (
+            <FormDescription className={hintClassName}>{hint}</FormDescription>
+          ) : null}
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+}
+
+export function TextAreaField({
+  name,
+  label,
+  placeholder,
+  maxLength,
+  rows = 4,
+  counter,
+  required,
+}: {
+  name: string;
+  label: string;
+  placeholder?: string;
+  maxLength: number;
+  rows?: number;
+  /** Shows "0 de 500" under the field. */
+  counter?: boolean;
+  required?: boolean;
+}) {
+  return (
+    <FormField
+      name={name}
+      render={({ field }) => {
+        const length = String(field.value ?? "").length;
+        return (
+          <FormItem className={itemClassName}>
+            <FormLabel className={labelClassName}>{label}</FormLabel>
+            <FormControl>
+              <textarea
+                {...field}
+                value={field.value ?? ""}
+                placeholder={placeholder}
+                maxLength={maxLength}
+                rows={rows}
+                aria-required={required || undefined}
+                className="w-full resize-none rounded-md border border-input bg-card px-3 py-2 text-base ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none md:text-sm"
+              />
+            </FormControl>
+            {counter ? (
+              <FormDescription className="text-right tabular-nums">
+                {length} de {maxLength}
+              </FormDescription>
+            ) : null}
+            <FormMessage />
+          </FormItem>
+        );
+      }}
+    />
+  );
+}
+
+/** A native select: the phone's own picker, and a real label. */
+export function SelectField({
+  name,
+  label,
+  options,
+  placeholder,
+  required,
+}: {
+  name: string;
+  label: string;
+  options: readonly { value: string; label: string }[];
+  placeholder: string;
+  required?: boolean;
+}) {
+  return (
+    <FormField
+      name={name}
+      render={({ field }) => (
+        <FormItem className={itemClassName}>
+          <FormLabel className={labelClassName}>{label}</FormLabel>
+          <FormControl>
+            <select
+              {...field}
+              value={field.value ?? ""}
+              aria-required={required || undefined}
+              className={cn(
+                "w-full min-w-0 rounded-md border border-input px-3 ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none",
+                controlClassName,
+                !field.value && "text-muted-foreground",
+              )}
+            >
+              <option value="" disabled>
+                {placeholder}
+              </option>
+              {options.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </FormControl>
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+}
+
+/** The country picker joined to the number, prefilled with Bolivia's +591. */
+export function PhoneField({
+  name,
+  label,
+  required,
+}: {
+  name: string;
+  label: string;
+  required?: boolean;
+}) {
+  return (
+    <FormField
+      name={name}
+      render={({ field }) => (
+        <FormItem className={itemClassName}>
+          <FormLabel className={labelClassName}>{label}</FormLabel>
+          <PhoneControl
+            value={field.value ?? ""}
+            onChange={field.onChange}
+            onBlur={field.onBlur}
+            required={required}
+          />
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+}
+
+function PhoneControl({
+  value,
+  onChange,
+  onBlur,
+  required,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  onBlur: () => void;
+  required?: boolean;
+}) {
+  const { error, formItemId, formMessageId } = useFormField();
+  return (
+    <div className="min-w-0 [&_.react-international-phone-country-selector-button]:h-11 [&_.react-international-phone-country-selector-button]:bg-card! [&_.react-international-phone-input]:h-11 [&_.react-international-phone-input]:min-w-0 [&_.react-international-phone-input]:flex-1 [&_.react-international-phone-input]:bg-card! [&_.react-international-phone-input]:text-base [&_.react-international-phone-input-container]:flex">
+      <InternationalPhoneInput
+        className="phone-input"
+        value={value}
+        onChange={(phone) => onChange(phone)}
+        forceDialCode
+        defaultCountry="bo"
+        preferredCountries={["bo", "ar", "br", "pe", "co", "us"]}
+        inputProps={{
+          id: formItemId,
+          onBlur,
+          autoComplete: "tel",
+          "aria-invalid": Boolean(error),
+          "aria-required": required || undefined,
+          "aria-describedby": error ? formMessageId : undefined,
+        }}
+      />
+    </div>
+  );
+}
+
+/**
+ * One required declaration of the last step. It is checked when the form is
+ * sent, not on blur, and an unticked one shows its error right under it.
+ */
+export function CommitmentField({
+  name,
+  children,
+  last,
+}: {
+  name: string;
+  children: ReactNode;
+  last?: boolean;
+}) {
+  return (
+    <FormField
+      name={name}
+      render={({ field }) => (
+        <FormItem
+          className={cn(
+            "flex items-start gap-3 py-4",
+            !last && "border-b border-brand-border",
+          )}
+        >
+          <div className="flex h-5 flex-none items-center">
+            <FormControl>
+              <Checkbox
+                ref={field.ref}
+                name={field.name}
+                checked={field.value === true}
+                onCheckedChange={(value) => field.onChange(value === true)}
+                aria-required
+                className="size-5"
+              />
+            </FormControl>
+          </div>
+          <div className="grid min-w-0 flex-1 gap-1">
+            <FormLabel className="block cursor-pointer leading-5 font-normal break-words text-brand-neutral-strong">
+              {children}
+            </FormLabel>
+            <FormMessage />
+          </div>
+        </FormItem>
+      )}
+    />
+  );
+}
