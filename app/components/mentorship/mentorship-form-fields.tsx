@@ -333,10 +333,7 @@ export function SocialLinksField({ name }: { name: string }) {
                   </FormControl>
                   <FormMessage />
                   {url ? (
-                    <TryLink
-                      href={url}
-                      label={`${MENTORSHIP_COPY.viewProfile}: ${url.replace(/^https?:\/\/(www\.)?/, "")}`}
-                    />
+                    <TryLink href={url} label={MENTORSHIP_COPY.viewProfile} />
                   ) : null}
                 </FormItem>
               )}
