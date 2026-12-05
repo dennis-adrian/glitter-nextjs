@@ -9473,3 +9473,145 @@ export const credentialPrintBatchItemsRelations = relations(
     }),
   }),
 );
+
+/**
+ * Programa de Apadrinamiento (docs/PRD-mentorship-program.md): a public call
+ * for illustrators who have never exhibited at a fair. One row per round in
+ * `mentorship_calls`; applications need no account, so they stand on their
+ * own with the applicant's contact details.
+ *
+ * Times are `timestamp` holding UTC wall-clock, like every other column here;
+ * La Paz's clock is applied when they are shown.
+ */
+export const mentorshipApplicationStatusEnum = pgEnum(
+  "mentorship_application_status",
+  ["pending", "shortlisted", "accepted", "rejected", "waitlist"],
+);
+
+export const mentorshipWeeklyHoursEnum = pgEnum("mentorship_weekly_hours", [
+  "lt_2",
+  "2_4",
+  "4_6",
+  "gt_6",
+]);
+
+export const mentorshipMerchBudgetEnum = pgEnum("mentorship_merch_budget", [
+  "yes",
+  "not_yet",
+  "unknown_cost",
+]);
+
+export const mentorshipReferralSourceEnum = pgEnum(
+  "mentorship_referral_source",
+  [
+    "instagram",
+    "tiktok",
+    "facebook",
+    "friend",
+    "illustrator",
+    "festival",
+    "other",
+  ],
+);
+
+export const mentorshipCalls = pgTable(
+  "mentorship_calls",
+  {
+    id: serial("id").primaryKey(),
+    /** "Programa de Apadrinamiento 2027". */
+    title: text("title").notNull(),
+    /** How many people the round selects. */
+    places: integer("places").notNull(),
+    applicationsOpenAt: timestamp("applications_open_at").notNull(),
+    applicationsCloseAt: timestamp("applications_close_at").notNull(),
+    /** The La Paz day every applicant is told the result, by email. */
+    resultsOn: date("results_on").notNull(),
+    /** Null until the festival exists; the page then names it generically. */
+    targetFestivalId: integer("target_festival_id").references(
+      () => festivals.id,
+      { onDelete: "set null" },
+    ),
+    // No bases version here: the bases are one text for the whole site, with
+    // its version in app/lib/mentorship/content.ts. Each application records
+    // the version it accepted.
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    check("mentorship_calls_places_positive", sql`${t.places} > 0`),
+    check(
+      "mentorship_calls_closes_after_open",
+      sql`${t.applicationsCloseAt} > ${t.applicationsOpenAt}`,
+    ),
+  ],
+);
+
+export const mentorshipApplications = pgTable(
+  "mentorship_applications",
+  {
+    id: serial("id").primaryKey(),
+    callId: integer("call_id")
+      .notNull()
+      .references(() => mentorshipCalls.id, { onDelete: "cascade" }),
+    fullName: text("full_name").notNull(),
+    /** The alias the person signs their work with. */
+    artistName: text("artist_name"),
+    /** Trimmed and lowercased; one application per email and round. */
+    email: text("email").notNull(),
+    phone: text("phone").notNull(),
+    birthdate: date("birthdate").notNull(),
+    /** One of `stateOptions` (app/lib/utils.ts). */
+    department: text("department").notNull(),
+    city: text("city").notNull(),
+    portfolioUrl: text("portfolio_url").notNull(),
+    socialLinks: text("social_links")
+      .array()
+      .default(sql`'{}'::text[]`)
+      .notNull(),
+    artDescription: text("art_description").notNull(),
+    productIdeas: text("product_ideas").notNull(),
+    motivation: text("motivation").notNull(),
+    salesExperience: text("sales_experience"),
+    weeklyHours: mentorshipWeeklyHoursEnum("weekly_hours").notNull(),
+    merchBudget: mentorshipMerchBudgetEnum("merch_budget").notNull(),
+    referralSource: mentorshipReferralSourceEnum("referral_source").notNull(),
+    /** The bases the applicant accepted, and the privacy note they were shown. */
+    termsVersion: text("terms_version").notNull(),
+    privacyNoticeVersion: text("privacy_notice_version").notNull(),
+    /** Covers every required declaration of the form's last step. */
+    consentedAt: timestamp("consented_at").notNull(),
+    status: mentorshipApplicationStatusEnum("status")
+      .default("pending")
+      .notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("mentorship_applications_call_email_unique").on(
+      t.callId,
+      t.email,
+    ),
+    index("mentorship_applications_call_status_idx").on(t.callId, t.status),
+    index("mentorship_applications_call_created_idx").on(t.callId, t.createdAt),
+    check(
+      "mentorship_applications_email_normalized",
+      sql`${t.email} = lower(btrim(${t.email}))`,
+    ),
+    check(
+      "mentorship_applications_art_description_length",
+      sql`char_length(${t.artDescription}) <= 500`,
+    ),
+    check(
+      "mentorship_applications_product_ideas_length",
+      sql`char_length(${t.productIdeas}) <= 500`,
+    ),
+    check(
+      "mentorship_applications_motivation_length",
+      sql`char_length(${t.motivation}) <= 1000`,
+    ),
+    check(
+      "mentorship_applications_sales_experience_length",
+      sql`char_length(${t.salesExperience}) <= 300`,
+    ),
+  ],
+);
