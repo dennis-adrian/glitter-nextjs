@@ -260,7 +260,7 @@ Access: `admin` only. The dashboard layout also lets in `festival_admin` (`app/(
 5. **Modalidad y duración.** Reuniones virtuales o presenciales; modalidad, cantidad, horarios y contenido los define el/la tutor/a. La duración (2 a 4 meses) depende del nivel de cada persona y de lo que necesite aprender antes de su primer festival.
 6. **Postulación y selección.** Postulaciones del 5 al 20 de diciembre de 2026, 2 cupos. El equipo de Glitter revisa todas las postulaciones y entrevista a quienes preselecciona. The bases do not state that the decision is final. El 8 de enero de 2027 se avisa el resultado por correo a todas las personas que postularon, queden o no. Quien no queda puede volver a postular en próximas convocatorias.
 7. **Compromisos del/la participante.** Asistir a las sesiones, completar las tareas, viajar por su cuenta si vive fuera de Santa Cruz de la Sierra, feriar en el festival asignado, participar en el contenido para las redes sociales de Glitter (fotos, videos y el video testimonial) y, si se le pide, crear contenido propio mostrando su proceso y publicarlo en sus redes.
-8. **Confirmación del espacio.** El espacio se confirma cuando el/la tutor/a considera que la persona está lista. Sin medidas ni sector garantizados.
+8. **Confirmación del espacio.** El espacio se confirma cuando el/la tutor/a considera que la persona está lista. Las medidas del espacio y el sector se definen al finalizar el programa.
 9. **Baja del programa.**
    - Incumplimiento: faltar a 2 sesiones sin avisarle antes al/la tutor/a; pasar más de 2 semanas desde la fecha acordada sin entregar una tarea; no presentarse al festival asignado sin avisar.
    - Antes de la baja, Glitter avisa por correo y la persona tiene 7 días para ponerse al día.
