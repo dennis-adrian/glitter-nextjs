@@ -134,7 +134,7 @@ A three-step form on mobile, like `volunteer-application-wizard.tsx`, with the i
 
 - "Nunca ferié en ninguna feria" (the self-declaration).
 - "Si vivo fuera de Santa Cruz de la Sierra, me comprometo a viajar por mi cuenta para participar presencialmente del festival que me asignen".
-- "Declaro que el trabajo de mi portafolio es de mi autoría". The AI policy that goes with it is not defined yet.
+- "Declaro que el trabajo de mi portafolio es de mi autoría y que no usé inteligencia artificial generativa para crearlo, en ninguna medida".
 - "Me comprometo a asistir a las sesiones y completar las tareas que me asigne mi tutor/a".
 - "Autorizo el uso de mi imagen en fotos y videos del programa y del festival".
 - Data processing consent (records the privacy note version).
@@ -260,17 +260,18 @@ Access: `admin` only. The dashboard layout also lets in `festival_admin` (`app/(
 5. **Modalidad y duración.** Reuniones virtuales o presenciales; modalidad, cantidad, horarios y contenido los define el/la tutor/a. La duración (2 a 4 meses) depende del nivel de cada persona y de lo que necesite aprender antes de su primer festival.
 6. **Postulación y selección.** Postulaciones del 5 al 20 de diciembre de 2026, 2 cupos. El equipo de Glitter revisa todas las postulaciones y entrevista a quienes preselecciona. The bases do not state that the decision is final. El 8 de enero de 2027 se avisa el resultado por correo a todas las personas que postularon, queden o no. Quien no queda puede volver a postular en próximas convocatorias.
 7. **Compromisos del/la participante.** Asistir a las sesiones, completar las tareas, viajar por su cuenta si vive fuera de Santa Cruz de la Sierra, feriar en el festival asignado, participar en el contenido para las redes sociales de Glitter (fotos, videos y el video testimonial) y, si se le pide, crear contenido propio mostrando su proceso y publicarlo en sus redes.
-8. **Confirmación del espacio.** El espacio se confirma cuando el/la tutor/a considera que la persona está lista. Las medidas del espacio y el sector se definen al finalizar el programa.
-9. **Baja del programa.**
+8. **Trabajo propio, sin IA generativa.** Todo el trabajo del portafolio, y lo que se produzca y venda durante el programa, tiene que ser de autoría propia. No se aceptan diseños creados con IA generativa, en ninguna medida. Usarla es motivo para descartar la postulación o dar de baja.
+9. **Confirmación del espacio.** El espacio se confirma cuando el/la tutor/a considera que la persona está lista. Las medidas del espacio y el sector se definen al finalizar el programa.
+10. **Baja del programa.**
    - Incumplimiento: faltar a 2 sesiones sin avisarle antes al/la tutor/a; pasar más de 2 semanas desde la fecha acordada sin entregar una tarea; no presentarse al festival asignado sin avisar.
    - Antes de la baja, Glitter avisa por correo y la persona tiene 7 días para ponerse al día.
    - Sanción: quien es dado/a de baja no puede volver a postular al programa ni feriar en los festivales de Glitter indefinidamente. No hay otra sanción.
    - Sin sanción: si la persona avisa con anticipación que no puede seguir, o por fuerza mayor (salud, emergencia familiar). En esos casos puede volver a postular.
-10. **Uso de imagen.** Autorización para fotos y videos del programa y del festival, incluido el contenido para las redes sociales de Glitter.
-11. **Datos personales.** Los datos del formulario se guardan para evaluar la postulación y contactar a la persona. Las bases no indican por cuánto tiempo. El carnet de identidad se pide solo a las personas seleccionadas, y las bases dicen para qué: confirmar la identidad y la mayoría de edad, y registrar la participación. No se usa para otra cosa ni se comparte con terceros.
-12. **Cambios y casos no previstos.** Si las bases cambian, se publica la nueva versión en la página, con número y fecha, y se avisa por correo a quienes ya postularon. Lo que las bases no contemplan lo resuelve el equipo de Glitter.
+11. **Uso de imagen.** Autorización para fotos y videos del programa y del festival, incluido el contenido para las redes sociales de Glitter.
+12. **Datos personales.** Los datos del formulario se guardan para evaluar la postulación y contactar a la persona. Las bases no indican por cuánto tiempo. El carnet de identidad se pide solo a las personas seleccionadas, y las bases dicen para qué: confirmar la identidad y la mayoría de edad, y registrar la participación. No se usa para otra cosa ni se comparte con terceros.
+13. **Cambios y casos no previstos.** Si las bases cambian, se publica la nueva versión en la página, con número y fecha, y se avisa por correo a quienes ya postularon. Lo que las bases no contemplan lo resuelve el equipo de Glitter.
 
-Clauses 9, 10 and 11 carry real consequences. Someone with legal training should review their final wording before publishing.
+Clauses 8, 10, 11 and 12 carry real consequences. Someone with legal training should review their final wording before publishing.
 
 ---
 
@@ -280,11 +281,11 @@ Inclusive language, for every text of the program: use the slash form (tutor/a, 
 
 ## 9. Open questions
 
-1. **Legal review.** The sanction (§8.9), image use (§8.10) and personal data / carnet (§8.11) clauses were written without legal advice.
+1. **Legal review.** The sanction (§8.10), image use (§8.11) and personal data / carnet (§8.12) clauses were written without legal advice.
 2. **Sanction numbers.** 2 missed sessions, 2 weeks overdue and 7 days to correct are proposals to confirm, as is counting a festival no-show as non-compliance. The ban on exhibiting is indefinite (decided).
 3. **Selection process.** To confirm: the Glitter team evaluates, and preselected applicants are interviewed between 20 December 2026 and 8 January 2027.
 4. **Data retention.** The bases do not state how long application data is kept (removed at the owner's request). Worth raising in the legal review.
-5. **AI policy.** The authorship checkbox needs the policy on AI-generated work; not defined.
+5. **AI policy.** Decided: no generative AI in any measure (bases §8 and the authorship checkbox). To confirm: that using it leads to discarding the application or a baja.
 6. **FAQ answers to confirm.** Applications are individual (no duos); Glitter takes no commission on sales; selling by commission or online does not count as having exhibited; no cost figure is given for producing merch.
 7. **Waiting list.** Added to the bases and emails; how many people it holds and until when a place can be offered are not defined.
 8. **Target festival.** Described as "el primer festival Glitter del 2027"; `target_festival_id` is set once that festival exists.
