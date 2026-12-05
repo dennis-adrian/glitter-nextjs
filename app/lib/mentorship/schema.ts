@@ -74,8 +74,12 @@ export function isMentorshipLink(link: string): boolean {
   return url.username === "" && url.password === "";
 }
 
-/** Letters, digits, dots, underscores and hyphens, as the profile form. */
-const SOCIAL_USERNAME = /^[a-zA-Z0-9_.-]{2,100}$/;
+/**
+ * Letters, digits, dots, underscores and hyphens, as the profile form, with
+ * a letter or a digit among them: ".." alone is the way up to the network's
+ * front page, not anyone's profile.
+ */
+const SOCIAL_USERNAME = /^(?=.*[a-zA-Z0-9])[a-zA-Z0-9_.-]{2,100}$/;
 
 /**
  * The link to a profile, from one row of "Otras redes": the network and

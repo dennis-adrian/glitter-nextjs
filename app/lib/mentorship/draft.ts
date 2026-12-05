@@ -175,12 +175,13 @@ export function writeMentorshipDraft(
   callId: number,
   draft: { step: number; values: Record<string, unknown> },
   notices: DraftNotices = CURRENT_NOTICES,
-): void {
+): boolean {
+  if (!storage) return false;
   try {
     // Destructured out so the honeypot never reaches storage.
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { website, ...values } = draft.values;
-    storage?.setItem(
+    storage.setItem(
       mentorshipDraftKey(callId),
       JSON.stringify({
         version: DRAFT_VERSION,
@@ -189,9 +190,11 @@ export function writeMentorshipDraft(
         values,
       }),
     );
+    return true;
   } catch {
     // Full or blocked storage: the form still works, it just won't survive a
-    // reload.
+    // reload. The caller learns of it, to keep the answers some other way.
+    return false;
   }
 }
 

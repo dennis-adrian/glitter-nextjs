@@ -328,6 +328,8 @@ describe("buildMentorshipApplicationSchema", () => {
       ["instagram", "cami dibuja"],
       ["instagram", "c"],
       ["instagram", "cami!"],
+      ["instagram", ".."],
+      ["tiktok", "@._-"],
       ["behance", "cami"],
       ["tiktok", "   "],
     ])("has no profile for %s with %j", (platform, profile) => {

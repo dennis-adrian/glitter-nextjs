@@ -162,7 +162,12 @@ export function WorkStep() {
 
 const BASES_LINK_TEXT = "bases de la convocatoria";
 
-export function CommitmentsStep() {
+export function CommitmentsStep({
+  onOpenBases,
+}: {
+  /** Runs before leaving for the bases; may open them some other way. */
+  onOpenBases: (event: React.MouseEvent<HTMLAnchorElement>) => void;
+}) {
   return (
     <div className={`${cardClassName} flex flex-col px-5 py-1`}>
       {MENTORSHIP_COMMITMENTS.map((commitment, index) => {
@@ -183,6 +188,7 @@ export function CommitmentsStep() {
                     the bases lead back to this step. */}
                 <Link
                   href={MENTORSHIP_BASES_FROM_FORM_PATH}
+                  onClick={onOpenBases}
                   className="font-semibold text-primary underline"
                 >
                   {BASES_LINK_TEXT}

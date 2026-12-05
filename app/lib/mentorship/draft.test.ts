@@ -133,6 +133,21 @@ describe("the application draft", () => {
     expect(readMentorshipDraft(storage, 7)).toBeNull();
   });
 
+  it("says whether the draft was saved", () => {
+    const values = { fullName: "Camila Rojas" };
+    expect(writeMentorshipDraft(memoryStorage(), 7, { step: 0, values })).toBe(
+      true,
+    );
+    expect(writeMentorshipDraft(null, 7, { step: 0, values })).toBe(false);
+    const full = {
+      ...memoryStorage(),
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    };
+    expect(writeMentorshipDraft(full, 7, { step: 0, values })).toBe(false);
+  });
+
   it("survives storage that throws or is missing", () => {
     const broken = {
       getItem: () => {

@@ -40,6 +40,7 @@ import {
 } from "@/app/lib/mentorship/content";
 import {
   MENTORSHIP_BASES_FROM_FORM_PATH,
+  MENTORSHIP_BASES_PATH,
   MENTORSHIP_BASES_PDF_PATH,
   MENTORSHIP_COPY,
   MENTORSHIP_PATH,
@@ -238,6 +239,27 @@ function Wizard({
         }),
     });
   }, [form, callId, restoreDraft]);
+
+  /**
+   * The bases open in this tab and lead back here, where the draft brings
+   * the answers back. Where the draft cannot be kept (storage blocked or
+   * full), they open in a new tab instead, so the answers stay on screen.
+   */
+  function handleOpenBases(event: React.MouseEvent<HTMLAnchorElement>) {
+    const values = form.getValues();
+    const answered =
+      screen === "form" ||
+      JSON.stringify(values) !== JSON.stringify(DEFAULT_VALUES);
+    if (!answered) return;
+    const saved = writeMentorshipDraft(browserSessionStorage(), callId, {
+      step: stepRef.current,
+      values: values as Record<string, unknown>,
+    });
+    if (saved) return;
+    event.preventDefault();
+    // The plain page: its way back to the form would land on an empty one.
+    window.open(MENTORSHIP_BASES_PATH, "_blank", "noopener");
+  }
 
   /** Top of the page, with the new screen's title focused for screen readers. */
   const showFromTop = useCallback(() => {
@@ -625,6 +647,7 @@ function Wizard({
             <div className="flex flex-wrap gap-3 pt-4">
               <Link
                 href={MENTORSHIP_BASES_FROM_FORM_PATH}
+                onClick={handleOpenBases}
                 className={buttonVariants({ variant: "outline" })}
               >
                 {MENTORSHIP_COPY.readFullBases}
@@ -728,7 +751,9 @@ function Wizard({
 
             {step === 0 ? <AboutYouStep today={today} /> : null}
             {step === 1 ? <WorkStep /> : null}
-            {step === 2 ? <CommitmentsStep /> : null}
+            {step === 2 ? (
+              <CommitmentsStep onOpenBases={handleOpenBases} />
+            ) : null}
 
             {/* Honeypot: hidden from people and assistive tech; bots fill it. */}
             <div
