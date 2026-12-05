@@ -263,8 +263,8 @@ Access: `admin` only. The dashboard layout also lets in `festival_admin` (`app/(
 8. **Trabajo propio, sin IA generativa.** Todo el trabajo del portafolio, y lo que se produzca y venda durante el programa, tiene que ser de autoría propia. No se aceptan diseños creados con IA generativa, en ninguna medida. Usarla es motivo para descartar la postulación o dar de baja.
 9. **Confirmación del espacio.** El espacio se confirma cuando el/la tutor/a considera que la persona está lista. Las medidas del espacio y el sector se definen al finalizar el programa.
 10. **Baja del programa.**
-   - Incumplimiento: faltar a 2 sesiones sin avisarle antes al/la tutor/a; pasar más de 2 semanas desde la fecha acordada sin entregar una tarea; no presentarse al festival asignado sin avisar.
-   - Antes de la baja, Glitter avisa por correo y la persona tiene 7 días para ponerse al día.
+   - Incumplimiento: faltar a 2 sesiones sin avisarle antes al/la tutor/a; pasar más de 2 semanas desde la fecha acordada sin entregar una tarea; no presentarse al festival asignado sin avisar; usar IA generativa en cualquier diseño durante el programa.
+   - Antes de la baja, Glitter avisa por correo y la persona tiene 7 días para ponerse al día. El uso de IA generativa es baja directa, sin ese plazo (to confirm).
    - Sanción: quien es dado/a de baja no puede volver a postular al programa ni feriar en los festivales de Glitter indefinidamente. No hay otra sanción.
    - Sin sanción: si la persona avisa con anticipación que no puede seguir, o por fuerza mayor (salud, emergencia familiar). En esos casos puede volver a postular.
 11. **Uso de imagen.** Autorización para fotos y videos del programa y del festival, incluido el contenido para las redes sociales de Glitter.
