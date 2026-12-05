@@ -26,7 +26,7 @@ The website runs the public call ("convocatoria"): a short landing page, the ful
 | Account | Not needed to apply. They leave their email and contact details. |
 | Places this round | 2 mentees. |
 | Tutor | An experienced Glitter illustrator, assigned by Glitter. |
-| Duration and format | Two to four months, not fixed. Virtual meetings; the tutor sets their number, schedule and content. |
+| Duration and format | Two to four months, not fixed. Meetings can be virtual or in person; the tutor sets their format, number, schedule and content. |
 | What Glitter gives | One full space at the festival (never a half stand, so they don't learn to share a table) and their rejillas. Both are free. The rejillas (also called "cubos") are a **gift** they keep. |
 | Space wording | The call says "un espacio", without a size or sector. |
 | Space confirmation | The space is confirmed only when the tutor says the mentee is ready. |
@@ -78,7 +78,7 @@ The structure mirrors `app/(site)/(routes)/voluntarios/page.tsx`: hero, a few sh
 2. **Qué incluye.** A tutor (an experienced Glitter illustrator) for two to four months; a space at the festival; your rejillas, as a gift.
 3. **Quién puede postular.** Illustrators (for now), 18 or older, who have never exhibited. From anywhere in Bolivia, travelling to Santa Cruz on their own.
 4. **Cómo elegimos.** How the two mentees are selected: what is evaluated and by which parameters, plus the "no somos una escuela de dibujo" statement. The criteria themselves are still to be defined (§9).
-5. **Cómo funciona.** You apply → Glitter selects 2 people → virtual mentoring with your tutor → your tutor confirms your space → you exhibit at Glitter.
+5. **Cómo funciona.** You apply → Glitter selects 2 people → mentoring with your tutor → your tutor confirms your space → you exhibit at Glitter.
 6. **Tu compromiso.** Attend your tutor's sessions and complete the tasks. If you're dropped or leave without an agreement, you can't apply again or take part in Glitter events. Stated plainly here, with the detail in the bases.
 7. **Call to action.** "Postular", "Leer las bases", "Descargar bases (PDF)".
 
@@ -117,7 +117,7 @@ A three-step form on mobile, like `volunteer-application-wizard.tsx`, with the i
 | Contanos qué dibujás | Required, up to 500 characters. Style, themes, technique. |
 | ¿Qué te gustaría vender? | Optional, up to 500 characters. Stickers, prints, pins, etc. |
 | ¿Por qué querés participar? | Required, up to 800 characters. |
-| Disponibilidad para reuniones virtuales | Optional, up to 300 characters. |
+| Disponibilidad para reuniones | Optional, up to 300 characters. |
 | ¿Cómo te enteraste? | Required. Instagram, TikTok, amigos, universidad, otro. |
 
 **Step 3: Compromisos.** All checkboxes are required.
@@ -238,7 +238,7 @@ Access: `admin` only. The dashboard layout also lets in `festival_admin` (`app/(
 2. **Quién puede postular.** Ilustradores/as (por ahora), mayores de 18 años, que nunca hayan feriado en ninguna feria, de cualquier ciudad de Bolivia.
 3. **Qué incluye.** Tutoría de 2 a 4 meses con un/a ilustrador/a de Glitter; un espacio en el festival; rejillas (cubos) de regalo.
 4. **Qué no incluye.** Traslados y estadía en Santa Cruz de la Sierra, viáticos, producción de merch y materiales. Each one should be stated explicitly.
-5. **Modalidad y duración.** Reuniones virtuales; cantidad, horarios y contenido los define el/la tutor/a.
+5. **Modalidad y duración.** Reuniones virtuales o presenciales; modalidad, cantidad, horarios y contenido los define el/la tutor/a.
 6. **Postulación y selección.** Fechas, 2 cupos, criterios, la decisión de Glitter es final, la comunicación es por email.
 7. **Compromisos del/la participante.** Asistir a las sesiones, completar las tareas, viajar por su cuenta a Santa Cruz, feriar en el festival asignado, participar del video testimonial.
 8. **Confirmación del espacio.** El espacio se confirma cuando el/la tutor/a considera que la persona está lista. Sin medidas ni sector garantizados.
