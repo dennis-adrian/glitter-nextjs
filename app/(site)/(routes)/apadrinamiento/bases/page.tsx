@@ -29,7 +29,7 @@ export default async function MentorshipBasesPage() {
 
   return (
     <>
-      <MentorshipProgramBar view={view} page="bases" />
+      <MentorshipProgramBar view={view} />
       <MentorshipBases view={view} />
     </>
   );

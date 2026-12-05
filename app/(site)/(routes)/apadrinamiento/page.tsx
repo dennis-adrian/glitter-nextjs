@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
 import MentorshipLanding from "@/app/components/mentorship/mentorship-landing";
-import MentorshipProgramBar from "@/app/components/mentorship/mentorship-program-bar";
 import { requireFeatureEnabled } from "@/app/lib/feature_flags/helpers";
 import { MENTORSHIP_PROGRAM_NAME } from "@/app/lib/mentorship/content";
 import { MENTORSHIP_PATH } from "@/app/lib/mentorship/definitions";
@@ -49,10 +48,5 @@ export default async function MentorshipPage() {
   if (!call) notFound();
   const view = mentorshipCallView(call, now);
 
-  return (
-    <>
-      <MentorshipProgramBar view={view} page="landing" />
-      <MentorshipLanding view={view} />
-    </>
-  );
+  return <MentorshipLanding view={view} />;
 }
