@@ -13,7 +13,7 @@ import {
 import { zodResolver } from "@hookform/resolvers/zod";
 import { type Resolver, useForm } from "react-hook-form";
 
-import { AlertCircleIcon, CheckIcon } from "lucide-react";
+import { AlertCircleIcon, ArrowLeftIcon, CheckIcon, XIcon } from "lucide-react";
 
 import {
   AboutYouStep,
@@ -21,12 +21,16 @@ import {
   type MentorshipFormValues,
   WorkStep,
 } from "@/app/components/mentorship/mentorship-application-steps";
-import { mentorshipScreenTitleClassName } from "@/app/components/mentorship/mentorship-form-shell";
+import MentorshipFormShell, {
+  MentorshipFormLogo,
+  mentorshipScreenTitleClassName,
+} from "@/app/components/mentorship/mentorship-form-shell";
 import MentorshipStateCard from "@/app/components/mentorship/mentorship-state-card";
 import { Button, buttonVariants } from "@/app/components/ui/button";
 import { Form } from "@/app/components/ui/form";
 import { Progress } from "@/app/components/ui/progress";
 import { submitMentorshipApplication } from "@/app/lib/mentorship/actions";
+import { cn } from "@/app/lib/utils";
 import {
   MENTORSHIP_BASES_SUMMARY_LEAD,
   MENTORSHIP_BASES_SUMMARY_TITLE,
@@ -407,146 +411,270 @@ function Wizard({
 
   if (screen === "received") {
     return (
-      <div ref={rootRef}>
-        <MentorshipStateCard
-          status
-          title={MENTORSHIP_COPY.receivedTitle}
-          icon={
-            <div className="flex size-14 items-center justify-center rounded-full bg-brand-lavender text-brand-primary">
-              <CheckIcon className="size-7" strokeWidth={2.5} aria-hidden />
-            </div>
-          }
-          actions={
-            <>
-              <Link
-                href={MENTORSHIP_PATH}
-                className={buttonVariants({ variant: "cta", size: "lg" })}
-              >
-                {MENTORSHIP_COPY.backToProgram}
-              </Link>
-              <a
-                href={MENTORSHIP_BASES_PDF_PATH}
-                download
-                className={buttonVariants({ variant: "outline", size: "lg" })}
-              >
-                {MENTORSHIP_COPY.downloadBases}
-              </a>
-            </>
-          }
-        >
-          <p>{MENTORSHIP_COPY.receivedEmail}</p>
-          <p>
-            La convocatoria cierra el {closesOn}. Después revisamos todas las
-            postulaciones y el {resultsOn} te avisamos el resultado por correo,
-            quedes o no.
-          </p>
-        </MentorshipStateCard>
-      </div>
+      <MentorshipFormShell>
+        <div ref={rootRef}>
+          <MentorshipStateCard
+            status
+            title={MENTORSHIP_COPY.receivedTitle}
+            icon={
+              <div className="flex size-14 items-center justify-center rounded-full bg-brand-lavender text-brand-primary">
+                <CheckIcon className="size-7" strokeWidth={2.5} aria-hidden />
+              </div>
+            }
+            actions={
+              <>
+                <Link
+                  href={MENTORSHIP_PATH}
+                  className={buttonVariants({ variant: "cta", size: "lg" })}
+                >
+                  {MENTORSHIP_COPY.backToProgram}
+                </Link>
+                <a
+                  href={MENTORSHIP_BASES_PDF_PATH}
+                  download
+                  className={buttonVariants({ variant: "outline", size: "lg" })}
+                >
+                  {MENTORSHIP_COPY.downloadBases}
+                </a>
+              </>
+            }
+          >
+            <p>{MENTORSHIP_COPY.receivedEmail}</p>
+            <p>
+              La convocatoria cierra el {closesOn}. Después revisamos todas las
+              postulaciones y el {resultsOn} te avisamos el resultado por
+              correo, quedes o no.
+            </p>
+          </MentorshipStateCard>
+        </div>
+      </MentorshipFormShell>
     );
   }
 
   if (screen === "underage") {
     return (
-      <div ref={rootRef}>
-        <MentorshipStateCard
-          status
-          title={MENTORSHIP_COPY.underageTitle}
-          actions={
-            <>
-              <Link
-                href={MENTORSHIP_PATH}
-                className={buttonVariants({ variant: "cta", size: "lg" })}
-              >
-                {MENTORSHIP_COPY.backToProgram}
-              </Link>
-              <Button
-                type="button"
-                variant="outline"
-                size="lg"
-                onClick={() => {
-                  setScreen("form");
-                  requestAnimationFrame(() => form.setFocus("birthdate"));
-                }}
-              >
-                {MENTORSHIP_COPY.fixBirthdate}
-              </Button>
-            </>
-          }
-        >
-          <p>{MENTORSHIP_COPY.underageMessage}</p>
-          <p>{MENTORSHIP_COPY.underageFollowUp}</p>
-        </MentorshipStateCard>
-      </div>
+      <MentorshipFormShell>
+        <div ref={rootRef}>
+          <MentorshipStateCard
+            status
+            title={MENTORSHIP_COPY.underageTitle}
+            actions={
+              <>
+                <Link
+                  href={MENTORSHIP_PATH}
+                  className={buttonVariants({ variant: "cta", size: "lg" })}
+                >
+                  {MENTORSHIP_COPY.backToProgram}
+                </Link>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  onClick={() => {
+                    setScreen("form");
+                    requestAnimationFrame(() => form.setFocus("birthdate"));
+                  }}
+                >
+                  {MENTORSHIP_COPY.fixBirthdate}
+                </Button>
+              </>
+            }
+          >
+            <p>{MENTORSHIP_COPY.underageMessage}</p>
+            <p>{MENTORSHIP_COPY.underageFollowUp}</p>
+          </MentorshipStateCard>
+        </div>
+      </MentorshipFormShell>
     );
   }
 
-  if (screen === "intro") {
-    return (
-      <div ref={rootRef} className="flex flex-col gap-5">
-        <div className="flex flex-col gap-2.5">
-          <h1
-            tabIndex={-1}
-            data-mentorship-focus
-            className={mentorshipScreenTitleClassName}
-          >
-            {MENTORSHIP_BASES_SUMMARY_TITLE}
-          </h1>
-          <p className="break-words">{MENTORSHIP_BASES_SUMMARY_LEAD}</p>
-        </div>
+  const onIntro = screen === "intro";
+  const stepLabel = `Paso ${step + 1} de ${MENTORSHIP_STEPS.length}`;
+  const iconButtonClassName = buttonVariants({
+    variant: "ghost",
+    size: "icon",
+    className: "size-11",
+  });
 
-        <div className="flex flex-col rounded-[20px] border border-brand-border bg-brand-card px-5 pt-1.5 pb-5">
-          <dl>
-            {summary.map((point) => (
-              <div
-                key={point.title}
-                className="flex flex-col gap-0.5 border-b border-brand-border py-3.5 break-words"
-              >
-                <dt className="font-bold text-brand-ink">{point.title}</dt>
-                <dd>{point.text}</dd>
-              </div>
-            ))}
-          </dl>
-          <div className="flex flex-wrap gap-3 pt-4">
+  /** One step back: the previous step, or "Antes de empezar" from the first. */
+  function goBack() {
+    if (step > 0) {
+      goToStep(step - 1);
+      return;
+    }
+    setStepError(null);
+    setScreen("intro");
+    showFromTop();
+  }
+
+  // The form's own navigation, as on the volunteer form: there is no site
+  // header on this page.
+  const header = (
+    <>
+      {/* Phone: back, step count, exit, progress. */}
+      <header className="sticky top-0 z-30 flex flex-col gap-2 border-b border-brand-border bg-brand-lavender px-3 pt-2 pb-3 md:hidden">
+        <div className="flex items-center justify-between gap-2">
+          {onIntro ? (
             <Link
-              href={MENTORSHIP_BASES_PATH}
-              target="_blank"
-              className={buttonVariants({ variant: "outline" })}
+              href={MENTORSHIP_PATH}
+              aria-label="Volver al Programa de Apadrinamiento"
+              className={iconButtonClassName}
             >
-              {MENTORSHIP_COPY.readFullBases}
+              <ArrowLeftIcon className="size-5" aria-hidden />
             </Link>
-            <a
-              href={MENTORSHIP_BASES_PDF_PATH}
-              download
-              className={buttonVariants({ variant: "ghost" })}
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-11"
+              aria-label={
+                step > 0
+                  ? `Volver al paso ${step}`
+                  : `Volver a ${MENTORSHIP_BASES_SUMMARY_TITLE}`
+              }
+              disabled={isSubmitting}
+              onClick={goBack}
             >
-              {MENTORSHIP_COPY.downloadBases}
-            </a>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
+              <ArrowLeftIcon className="size-5" aria-hidden />
+            </Button>
+          )}
+          {onIntro ? null : (
+            <span className="text-sm leading-5 font-semibold text-brand-neutral-strong">
+              {stepLabel}
+            </span>
+          )}
           <Link
             href={MENTORSHIP_PATH}
-            className={buttonVariants({ variant: "ghost" })}
+            aria-label="Salir del formulario"
+            className={iconButtonClassName}
           >
-            {MENTORSHIP_COPY.back}
+            <XIcon className="size-5" aria-hidden />
           </Link>
-          <Button
-            type="button"
-            variant="cta"
-            size="lg"
-            onClick={() => goToStep(0)}
-          >
-            {MENTORSHIP_COPY.start}
-          </Button>
         </div>
-      </div>
+        {onIntro ? null : (
+          <div
+            role="progressbar"
+            aria-label="Avance del formulario"
+            aria-valuemin={1}
+            aria-valuemax={MENTORSHIP_STEPS.length}
+            aria-valuenow={step + 1}
+            aria-valuetext={`${stepLabel}: ${MENTORSHIP_STEPS[step]!.title}`}
+            className="grid grid-cols-3 gap-1.5 px-2"
+          >
+            {MENTORSHIP_STEPS.map((definition, index) => (
+              <span
+                key={definition.section}
+                className={cn(
+                  "h-1.5 rounded-full",
+                  index <= step ? "bg-brand-primary" : "bg-brand-card",
+                )}
+              />
+            ))}
+          </div>
+        )}
+      </header>
+
+      {/* Desktop: logo and exit. */}
+      <header className="hidden px-6 py-4 md:block">
+        <div className="mx-auto flex max-w-[1120px] items-center justify-between gap-4">
+          <MentorshipFormLogo />
+          <Link
+            href={MENTORSHIP_PATH}
+            className="inline-flex min-h-10 items-center gap-1.5 text-sm font-semibold text-brand-primary hover:underline"
+          >
+            <XIcon className="size-4" aria-hidden />
+            Salir del formulario
+          </Link>
+        </div>
+      </header>
+    </>
+  );
+
+  // On a phone the primary action stays at the bottom of the screen.
+  const phoneActionBarClassName =
+    "fixed inset-x-0 bottom-app-chrome z-30 border-t border-brand-border bg-brand-lavender px-5 pt-3 pb-[max(20px,var(--app-bottom-safe-area,env(safe-area-inset-bottom)))] md:hidden";
+
+  if (screen === "intro") {
+    return (
+      <MentorshipFormShell header={header}>
+        <div ref={rootRef} className="flex flex-col gap-5 pb-24 md:pb-0">
+          <div className="flex flex-col gap-2.5">
+            <h1
+              tabIndex={-1}
+              data-mentorship-focus
+              className={mentorshipScreenTitleClassName}
+            >
+              {MENTORSHIP_BASES_SUMMARY_TITLE}
+            </h1>
+            <p className="break-words">{MENTORSHIP_BASES_SUMMARY_LEAD}</p>
+          </div>
+
+          <div className="flex flex-col rounded-[20px] border border-brand-border bg-brand-card px-5 pt-1.5 pb-5">
+            <dl>
+              {summary.map((point) => (
+                <div
+                  key={point.title}
+                  className="flex flex-col gap-0.5 border-b border-brand-border py-3.5 break-words"
+                >
+                  <dt className="font-bold text-brand-ink">{point.title}</dt>
+                  <dd>{point.text}</dd>
+                </div>
+              ))}
+            </dl>
+            <div className="flex flex-wrap gap-3 pt-4">
+              <Link
+                href={MENTORSHIP_BASES_PATH}
+                target="_blank"
+                className={buttonVariants({ variant: "outline" })}
+              >
+                {MENTORSHIP_COPY.readFullBases}
+              </Link>
+              <a
+                href={MENTORSHIP_BASES_PDF_PATH}
+                download
+                className={buttonVariants({ variant: "ghost" })}
+              >
+                {MENTORSHIP_COPY.downloadBases}
+              </a>
+            </div>
+          </div>
+
+          {/* Desktop actions. */}
+          <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
+            <Link
+              href={MENTORSHIP_PATH}
+              className={buttonVariants({ variant: "ghost" })}
+            >
+              {MENTORSHIP_COPY.back}
+            </Link>
+            <Button
+              type="button"
+              variant="cta"
+              size="lg"
+              onClick={() => goToStep(0)}
+            >
+              {MENTORSHIP_COPY.start}
+            </Button>
+          </div>
+          <div className={phoneActionBarClassName}>
+            <Button
+              type="button"
+              variant="cta"
+              size="lg"
+              className="w-full"
+              onClick={() => goToStep(0)}
+            >
+              {MENTORSHIP_COPY.start}
+            </Button>
+          </div>
+        </div>
+      </MentorshipFormShell>
     );
   }
 
   const current = MENTORSHIP_STEPS[step]!;
   const isLast = step === LAST_STEP;
-  const stepLabel = `Paso ${step + 1} de ${MENTORSHIP_STEPS.length}`;
   const primaryLabel = isSubmitting
     ? MENTORSHIP_COPY.submitting
     : isLast
@@ -554,103 +682,114 @@ function Wizard({
       : MENTORSHIP_COPY.next;
 
   return (
-    <div ref={rootRef}>
-      <Form {...form}>
-        <form
-          ref={formRef}
-          noValidate
-          aria-labelledby="mentorship-step-title"
-          onSubmit={handleFormSubmit}
-          className="flex flex-col gap-5"
-        >
-          <div className="flex flex-col gap-2.5">
-            <h1
-              id="mentorship-step-title"
-              tabIndex={-1}
-              data-mentorship-focus
-              className={mentorshipScreenTitleClassName}
-            >
-              {current.title}
-            </h1>
-            <Progress
-              value={((step + 1) / MENTORSHIP_STEPS.length) * 100}
-              aria-label={stepLabel}
-              className="bg-brand-card"
-              indicatorClassName="bg-brand-primary"
-            />
-            <span className="font-semibold text-brand-ink">{stepLabel}</span>
-            <p className="break-words">{current.lead}</p>
-          </div>
-
-          {stepError ? (
-            <p
-              role="alert"
-              className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-brand-card px-4 py-3 font-medium break-words text-destructive"
-            >
-              <AlertCircleIcon
-                className="mt-0.5 size-4 flex-none"
-                aria-hidden
-              />
-              <span className="min-w-0">{stepError}</span>
-            </p>
-          ) : null}
-
-          {step === 0 ? <AboutYouStep today={today} /> : null}
-          {step === 1 ? <WorkStep /> : null}
-          {step === 2 ? <CommitmentsStep /> : null}
-
-          {/* Honeypot: hidden from people and assistive tech; bots fill it. */}
-          <div
-            aria-hidden="true"
-            className="absolute -left-[9999px] h-0 overflow-hidden"
+    <MentorshipFormShell header={header}>
+      <div ref={rootRef}>
+        <Form {...form}>
+          <form
+            ref={formRef}
+            noValidate
+            aria-labelledby="mentorship-step-title"
+            onSubmit={handleFormSubmit}
+            className="flex flex-col gap-5 pb-24 md:pb-0"
           >
-            <label>
-              Sitio web
-              <input
-                type="text"
+            <div className="flex flex-col gap-2.5">
+              <h1
+                id="mentorship-step-title"
                 tabIndex={-1}
-                autoComplete="off"
-                {...form.register("website")}
+                data-mentorship-focus
+                className={mentorshipScreenTitleClassName}
+              >
+                {current.title}
+              </h1>
+              {/* On a phone the bar at the top shows the step and the progress. */}
+              <Progress
+                value={((step + 1) / MENTORSHIP_STEPS.length) * 100}
+                aria-label={stepLabel}
+                className="hidden bg-brand-card md:block"
+                indicatorClassName="bg-brand-primary"
               />
-            </label>
-          </div>
+              <span className="hidden font-semibold text-brand-ink md:inline">
+                {stepLabel}
+              </span>
+              <p className="break-words">{current.lead}</p>
+            </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={isSubmitting}
-              onClick={() => {
-                if (step > 0) {
-                  goToStep(step - 1);
-                  return;
-                }
-                setStepError(null);
-                setScreen("intro");
-                showFromTop();
-              }}
+            {stepError ? (
+              <p
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-brand-card px-4 py-3 font-medium break-words text-destructive"
+              >
+                <AlertCircleIcon
+                  className="mt-0.5 size-4 flex-none"
+                  aria-hidden
+                />
+                <span className="min-w-0">{stepError}</span>
+              </p>
+            ) : null}
+
+            {step === 0 ? <AboutYouStep today={today} /> : null}
+            {step === 1 ? <WorkStep /> : null}
+            {step === 2 ? <CommitmentsStep /> : null}
+
+            {/* Honeypot: hidden from people and assistive tech; bots fill it. */}
+            <div
+              aria-hidden="true"
+              className="absolute -left-[9999px] h-0 overflow-hidden"
             >
-              {MENTORSHIP_COPY.back}
-            </Button>
-            {/* Never disabled for a missing answer: sending is what shows
+              <label>
+                Sitio web
+                <input
+                  type="text"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  {...form.register("website")}
+                />
+              </label>
+            </div>
+
+            {/* Desktop actions. */}
+            <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={isSubmitting}
+                onClick={goBack}
+              >
+                {MENTORSHIP_COPY.back}
+              </Button>
+              {/* Never disabled for a missing answer: sending is what shows
                 which field or checkbox is missing. */}
-            <Button
-              type="submit"
-              variant="cta"
-              size="lg"
-              wrap
-              disabled={isSubmitting}
-            >
-              {primaryLabel}
-            </Button>
-          </div>
-          {isLast ? (
-            <p className="text-center break-words">
-              Convocatoria abierta hasta el {closesOn}.
-            </p>
-          ) : null}
-        </form>
-      </Form>
-    </div>
+              <Button
+                type="submit"
+                variant="cta"
+                size="lg"
+                wrap
+                disabled={isSubmitting}
+              >
+                {primaryLabel}
+              </Button>
+            </div>
+            {isLast ? (
+              <p className="text-center break-words">
+                Convocatoria abierta hasta el {closesOn}.
+              </p>
+            ) : null}
+
+            <div className={phoneActionBarClassName}>
+              <Button
+                type="submit"
+                variant="cta"
+                size="lg"
+                wrap
+                className="w-full"
+                disabled={isSubmitting}
+              >
+                {primaryLabel}
+              </Button>
+            </div>
+          </form>
+        </Form>
+      </div>
+    </MentorshipFormShell>
   );
 }
