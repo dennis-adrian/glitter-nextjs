@@ -43,7 +43,6 @@ CREATE TABLE "mentorship_calls" (
 	"applications_close_at" timestamp NOT NULL,
 	"results_on" date NOT NULL,
 	"target_festival_id" integer,
-	"terms_version" text NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	CONSTRAINT "mentorship_calls_places_positive" CHECK ("mentorship_calls"."places" > 0),

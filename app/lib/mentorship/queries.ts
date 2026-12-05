@@ -16,7 +16,6 @@ const callColumns = {
   applicationsCloseAt: mentorshipCalls.applicationsCloseAt,
   resultsOn: mentorshipCalls.resultsOn,
   festivalName: festivals.name,
-  termsVersion: mentorshipCalls.termsVersion,
 };
 
 /**

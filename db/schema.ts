@@ -9531,8 +9531,9 @@ export const mentorshipCalls = pgTable(
       () => festivals.id,
       { onDelete: "set null" },
     ),
-    /** The bases version this round runs under. */
-    termsVersion: text("terms_version").notNull(),
+    // No bases version here: the bases are one text for the whole site, with
+    // its version in app/lib/mentorship/content.ts. Each application records
+    // the version it accepted.
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },

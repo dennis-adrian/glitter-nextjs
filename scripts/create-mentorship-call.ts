@@ -1,6 +1,5 @@
 import { eq, sql } from "drizzle-orm";
 
-import { MENTORSHIP_TERMS_VERSION } from "@/app/lib/mentorship/content";
 import { db, pool } from "@/db";
 import { mentorshipCalls } from "@/db/schema";
 
@@ -30,7 +29,6 @@ const FIRST_CALL = {
   applicationsCloseAt: new Date("2026-12-21T03:59:59.999Z"),
   resultsOn: "2027-01-08",
   targetFestivalId: null,
-  termsVersion: MENTORSHIP_TERMS_VERSION,
 };
 
 /** Any constant: it only has to be the same in every run of this script. */

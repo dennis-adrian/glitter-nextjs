@@ -88,7 +88,6 @@ export type MentorshipCall = {
   resultsOn: string;
   /** The target festival's name; null until the round has one. */
   festivalName: string | null;
-  termsVersion: string;
 };
 
 /**

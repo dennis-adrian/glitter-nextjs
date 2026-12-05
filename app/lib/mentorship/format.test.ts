@@ -19,7 +19,6 @@ const call: MentorshipCall = {
   applicationsCloseAt: new Date("2026-12-21T03:59:59.000Z"),
   resultsOn: "2027-01-08",
   festivalName: null,
-  termsVersion: "2026-12-v1",
 };
 
 describe("mentorshipCallState", () => {

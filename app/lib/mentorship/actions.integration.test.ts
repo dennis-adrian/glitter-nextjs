@@ -94,7 +94,6 @@ async function createCall(
       applicationsOpenAt: options.opensAt ?? new Date(Date.now() - DAY),
       applicationsCloseAt: options.closesAt ?? new Date(Date.now() + 7 * DAY),
       resultsOn: "2027-01-08",
-      termsVersion: MENTORSHIP_TERMS_VERSION,
     })
     .returning({ id: mentorshipCalls.id });
   createdCalls.push(call!.id);
@@ -523,7 +522,6 @@ describeDatabase("submitMentorshipApplication", () => {
         applicationsOpenAt: new Date(),
         applicationsCloseAt: new Date(Date.now() + DAY),
         resultsOn: "2027-01-08",
-        termsVersion: MENTORSHIP_TERMS_VERSION,
       }),
     ).rejects.toThrow();
   });
