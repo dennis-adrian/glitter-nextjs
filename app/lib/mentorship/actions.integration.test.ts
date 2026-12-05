@@ -110,7 +110,7 @@ function application(overrides: Record<string, unknown> = {}) {
     department: "Cochabamba",
     city: "Cochabamba",
     portfolioUrl: "instagram.com/camidibuja",
-    socialLinks: "behance.net/camidibuja",
+    socialLinks: [{ platform: "tiktok", profile: "@camidibuja" }],
     artDescription:
       "Ilustración digital de animales y plantas de Bolivia, con colores planos.",
     productIdeas: "Stickers, prints A5 y llaveros.",
@@ -220,7 +220,7 @@ describeDatabase("submitMentorshipApplication", () => {
       department: "Cochabamba",
       city: "Cochabamba",
       portfolioUrl: "https://instagram.com/camidibuja",
-      socialLinks: ["https://behance.net/camidibuja"],
+      socialLinks: ["https://www.tiktok.com/@camidibuja"],
       weeklyHours: "4_6",
       merchBudget: "not_yet",
       referralSource: "instagram",

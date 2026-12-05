@@ -101,12 +101,51 @@ describe("the application draft", () => {
     });
   });
 
+  it("keeps the rows of networks still offered, and none from a line of text", () => {
+    const storage = memoryStorage();
+    writeMentorshipDraft(storage, 7, {
+      step: 1,
+      values: {
+        socialLinks: [
+          { platform: "tiktok", profile: "@cami", extra: true },
+          { platform: "behance", profile: "cami" },
+          { platform: "instagram" },
+          "instagram.com/cami",
+        ],
+      },
+    });
+    expect(readMentorshipDraft(storage, 7)?.values).toEqual({
+      socialLinks: [{ platform: "tiktok", profile: "@cami" }],
+    });
+
+    writeMentorshipDraft(storage, 7, {
+      step: 1,
+      values: { socialLinks: "behance.net/cami" },
+    });
+    expect(readMentorshipDraft(storage, 7)?.values).toEqual({});
+  });
+
   it("ignores a draft of another version or one that is not JSON", () => {
     const storage = memoryStorage();
     storage.setItem(mentorshipDraftKey(7), JSON.stringify({ version: 0 }));
     expect(readMentorshipDraft(storage, 7)).toBeNull();
     storage.setItem(mentorshipDraftKey(7), "{");
     expect(readMentorshipDraft(storage, 7)).toBeNull();
+  });
+
+  it("says whether the draft was saved", () => {
+    const values = { fullName: "Camila Rojas" };
+    expect(writeMentorshipDraft(memoryStorage(), 7, { step: 0, values })).toBe(
+      true,
+    );
+    expect(writeMentorshipDraft(null, 7, { step: 0, values })).toBe(false);
+    const full = {
+      ...memoryStorage(),
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    };
+    expect(writeMentorshipDraft(full, 7, { step: 0, values })).toBe(false);
   });
 
   it("survives storage that throws or is missing", () => {

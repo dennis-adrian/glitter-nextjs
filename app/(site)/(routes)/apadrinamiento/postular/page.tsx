@@ -41,23 +41,24 @@ export default async function MentorshipApplyPage() {
 
   return (
     <div data-bare-page="">
-      <MentorshipFormShell>
-        {view.state === "closed" ? (
+      {view.state === "closed" ? (
+        <MentorshipFormShell>
           <MentorshipClosed
             closesOn={view.closesOn}
             resultsOn={view.resultsOn}
           />
-        ) : (
-          <MentorshipApplicationWizard
-            callId={call.id}
-            applicationsOpenAt={call.applicationsOpenAt}
-            applicationsCloseAt={call.applicationsCloseAt}
-            closesOn={view.closesOnLong}
-            resultsOn={view.resultsOn}
-            summary={mentorshipBasesSummary(view)}
-          />
-        )}
-      </MentorshipFormShell>
+        </MentorshipFormShell>
+      ) : (
+        // The form brings its own frame: its header follows the step.
+        <MentorshipApplicationWizard
+          callId={call.id}
+          applicationsOpenAt={call.applicationsOpenAt}
+          applicationsCloseAt={call.applicationsCloseAt}
+          closesOn={view.closesOnLong}
+          resultsOn={view.resultsOn}
+          summary={mentorshipBasesSummary(view)}
+        />
+      )}
     </div>
   );
 }

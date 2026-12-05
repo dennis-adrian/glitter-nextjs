@@ -10,6 +10,9 @@ import {
   MENTORSHIP_MOTIVATION_MAX_LENGTH,
   MENTORSHIP_PRODUCT_IDEAS_MAX_LENGTH,
   MENTORSHIP_REFERRAL_VALUES,
+  MENTORSHIP_SOCIAL_PLATFORM_VALUES,
+  MENTORSHIP_SOCIAL_PLATFORMS,
+  type MentorshipSocialRow,
   MENTORSHIP_SALES_EXPERIENCE_MAX_LENGTH,
   MENTORSHIP_URL_MAX_LENGTH,
   MENTORSHIP_WEEKLY_HOURS_VALUES,
@@ -72,20 +75,46 @@ export function isMentorshipLink(link: string): boolean {
 }
 
 /**
- * "a.com/x, b.com/y" → both links. Links are told apart by whitespace only,
- * so a comma or semicolon inside a URL stays in it; one left at the end of a
- * link by someone listing them is dropped.
+ * Letters, digits, dots, underscores and hyphens, as the profile form, with
+ * a letter or a digit among them: ".." alone is the way up to the network's
+ * front page, not anyone's profile.
  */
-export function parseMentorshipLinks(value: string | undefined): string[] {
-  return [
-    ...new Set(
-      (value ?? "")
-        .split(/\s+/)
-        .map((link) => link.replace(/[,;]+$/, ""))
-        .filter(Boolean)
-        .map(normalizeMentorshipUrl),
-    ),
-  ];
+const SOCIAL_USERNAME = /^(?=.*[a-zA-Z0-9])[a-zA-Z0-9_.-]{2,100}$/;
+
+/**
+ * The link to a profile, from one row of "Otras redes": the network and
+ * either a username ("@cami", "cami") or a full link to the profile.
+ *
+ * A username becomes the network's own address for it. A link is kept as
+ * pasted (Facebook profiles have several shapes), provided it is a link to
+ * that network and to something in it, not to its front page. Null when the
+ * row gives neither.
+ */
+export function mentorshipSocialUrl(row: MentorshipSocialRow): string | null {
+  const platform = MENTORSHIP_SOCIAL_PLATFORMS.find(
+    (candidate) => candidate.value === row.platform,
+  );
+  const profile = row.profile.trim();
+  if (!platform || !profile) return null;
+
+  if (/^https?:\/\//i.test(profile) || profile.includes("/")) {
+    const link = normalizeMentorshipUrl(profile);
+    if (link.length > MENTORSHIP_URL_MAX_LENGTH || !isMentorshipLink(link)) {
+      return null;
+    }
+    const url = new URL(link);
+    const host = url.hostname.toLowerCase();
+    const ofPlatform = platform.hosts.some(
+      (known) => host === known || host.endsWith(`.${known}`),
+    );
+    const namesSomething = url.pathname.replace(/\/+/g, "") !== "";
+    return ofPlatform && namesSomething ? link : null;
+  }
+
+  const username = profile.replace(/^@+/, "");
+  return SOCIAL_USERNAME.test(username)
+    ? `${platform.profileUrl}${username}`
+    : null;
 }
 
 /**
@@ -189,26 +218,38 @@ function sectionShapes(ctx: MentorshipSchemaContext) {
             .refine(isMentorshipLink, { error: MENTORSHIP_COPY.linkInvalid }),
         ),
       /**
-       * Typed as one line, links apart by spaces; stored as a list. Every
-       * check reports on the field itself, where the form shows it.
+       * One row per network: the network and a username or a link. Stored
+       * as the list of links to those profiles. A row left empty is no
+       * answer, not an error; a bad one reports on its own field.
        */
       socialLinks: z
-        .string()
-        .max(2000, MENTORSHIP_COPY.tooLong)
-        .optional()
-        .transform(parseMentorshipLinks)
-        .refine(
-          (links) =>
-            links.every(
-              (link) =>
-                link.length <= MENTORSHIP_URL_MAX_LENGTH &&
-                isMentorshipLink(link),
-            ),
-          { error: MENTORSHIP_COPY.linkInvalid },
+        .array(
+          z
+            .object({
+              platform: z.enum(MENTORSHIP_SOCIAL_PLATFORM_VALUES, {
+                error: MENTORSHIP_COPY.optionRequired,
+              }),
+              profile: z.string().max(1000, MENTORSHIP_COPY.tooLong),
+            })
+            .superRefine((row, issues) => {
+              if (row.profile.trim() && !mentorshipSocialUrl(row)) {
+                issues.addIssue({
+                  code: "custom",
+                  path: ["profile"],
+                  message: MENTORSHIP_COPY.socialProfileInvalid,
+                });
+              }
+            }),
         )
-        .refine((links) => links.length <= MENTORSHIP_MAX_SOCIAL_LINKS, {
-          error: MENTORSHIP_COPY.tooManyLinks,
-        }),
+        .max(MENTORSHIP_MAX_SOCIAL_LINKS, MENTORSHIP_COPY.tooManyLinks)
+        .optional()
+        .transform((rows) => [
+          ...new Set(
+            (rows ?? [])
+              .map(mentorshipSocialUrl)
+              .filter((link): link is string => link !== null),
+          ),
+        ]),
       artDescription: requiredText(
         MENTORSHIP_COPY.answerRequired,
         MENTORSHIP_ART_DESCRIPTION_MAX_LENGTH,

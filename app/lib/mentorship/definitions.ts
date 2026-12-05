@@ -7,6 +7,13 @@
 export const MENTORSHIP_PATH = "/apadrinamiento";
 export const MENTORSHIP_BASES_PATH = `${MENTORSHIP_PATH}/bases`;
 export const MENTORSHIP_BASES_PDF_PATH = `${MENTORSHIP_BASES_PATH}/pdf`;
+/**
+ * The bases as the form links to them: the page then leads back to the form
+ * instead of offering "Postular" to someone who is already applying.
+ */
+export const MENTORSHIP_BASES_FROM_FORM_PARAM = "desde";
+export const MENTORSHIP_BASES_FROM_FORM_VALUE = "postular";
+export const MENTORSHIP_BASES_FROM_FORM_PATH = `${MENTORSHIP_BASES_PATH}?${MENTORSHIP_BASES_FROM_FORM_PARAM}=${MENTORSHIP_BASES_FROM_FORM_VALUE}`;
 export const MENTORSHIP_APPLY_PATH = `${MENTORSHIP_PATH}/postular`;
 
 /**
@@ -23,6 +30,42 @@ export const MENTORSHIP_MOTIVATION_MAX_LENGTH = 1000;
 export const MENTORSHIP_SALES_EXPERIENCE_MAX_LENGTH = 300;
 export const MENTORSHIP_URL_MAX_LENGTH = 300;
 export const MENTORSHIP_MAX_SOCIAL_LINKS = 5;
+
+/**
+ * The networks of "Otras redes", in the order they are offered. For each:
+ * where a profile lives, given its username, and the hosts a pasted link to
+ * it may have.
+ */
+export const MENTORSHIP_SOCIAL_PLATFORMS = [
+  {
+    value: "instagram",
+    label: "Instagram",
+    profileUrl: "https://www.instagram.com/",
+    hosts: ["instagram.com"],
+  },
+  {
+    value: "tiktok",
+    label: "TikTok",
+    profileUrl: "https://www.tiktok.com/@",
+    hosts: ["tiktok.com"],
+  },
+  {
+    value: "facebook",
+    label: "Facebook",
+    profileUrl: "https://www.facebook.com/",
+    hosts: ["facebook.com", "fb.com", "fb.me"],
+  },
+] as const;
+
+export type MentorshipSocialPlatform =
+  (typeof MENTORSHIP_SOCIAL_PLATFORMS)[number]["value"];
+
+/** One row of "Otras redes" as the form holds it. */
+export type MentorshipSocialRow = {
+  platform: string;
+  /** A username ("@cami", "cami") or a full link to the profile. */
+  profile: string;
+};
 
 /** Mirrors the `mentorship_weekly_hours` enum. */
 export const MENTORSHIP_WEEKLY_HOURS_OPTIONS = [
@@ -68,6 +111,9 @@ export const MENTORSHIP_MERCH_BUDGET_VALUES = valuesOf(
   MENTORSHIP_MERCH_BUDGET_OPTIONS,
 );
 export const MENTORSHIP_REFERRAL_VALUES = valuesOf(MENTORSHIP_REFERRAL_OPTIONS);
+export const MENTORSHIP_SOCIAL_PLATFORM_VALUES = valuesOf(
+  MENTORSHIP_SOCIAL_PLATFORMS,
+);
 
 /** The label of a stored option value: "4_6" → "De 4 a 6". */
 export function mentorshipOptionLabel(
@@ -179,6 +225,7 @@ export const MENTORSHIP_COPY = {
   readFullBases: "Leer las bases completas",
   downloadBases: "Descargar bases (PDF)",
   backToProgram: "Volver al programa",
+  backToApplication: "Volver a tu postulación",
   back: "Volver",
   start: "Empezar postulación",
   next: "Continuar",
@@ -203,7 +250,12 @@ export const MENTORSHIP_COPY = {
   portfolioHint:
     "Revisá que el enlace sea público. Si no podemos abrirlo, no podemos evaluarte.",
   socialLinksLabel: "Otras redes (opcional)",
-  socialLinksHint: "Si son varias, separalas con un espacio.",
+  socialLinksHint: "Escribí tu usuario o pegá el enlace a tu perfil.",
+  socialPlatformLabel: "Red social",
+  socialProfileLabel: "Usuario o enlace",
+  socialProfilePlaceholder: "@usuario o enlace",
+  addSocial: "Agregar red",
+  removeSocial: "Quitar red",
   artDescriptionLabel: "Contanos qué dibujás",
   artDescriptionPlaceholder: "Tu estilo, tus temas, la técnica que usás",
   productIdeasLabel: "¿Qué te gustaría vender?",
@@ -245,7 +297,9 @@ export const MENTORSHIP_COPY = {
   cityRequired: "Escribí tu ciudad.",
   portfolioRequired: "Pegá el enlace a tu portafolio.",
   linkInvalid: "Ese enlace no parece válido. Revisalo y volvé a pegarlo.",
-  tooManyLinks: "Podés sumar hasta 5 enlaces.",
+  tooManyLinks: "Podés sumar hasta 5 redes.",
+  socialProfileInvalid:
+    "Revisá el usuario o el enlace: tiene que ser de la red que elegiste.",
   answerRequired: "Completá este campo.",
   optionRequired: "Elegí una opción.",
   tooLong: "Es demasiado largo.",

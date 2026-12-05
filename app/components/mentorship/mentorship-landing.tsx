@@ -41,7 +41,7 @@ export default function MentorshipLanding({
 
   return (
     <div className="bg-brand-elevated text-base leading-6 text-brand-neutral-strong">
-      <section className="overflow-hidden bg-brand-lavender px-4 pt-6 pb-14 sm:px-6 sm:pt-10 sm:pb-18">
+      <section className="overflow-hidden bg-brand-lavender px-4 pt-10 pb-14 sm:px-6 sm:pt-14 sm:pb-18">
         <div
           className={`${containerClassName} flex flex-wrap items-center gap-10`}
         >

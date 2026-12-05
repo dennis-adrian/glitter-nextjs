@@ -1,10 +1,14 @@
 "use client";
 
+import { PlusIcon, Trash2Icon } from "lucide-react";
 import type { ReactNode } from "react";
+import { useFormContext, useWatch } from "react-hook-form";
 import { PhoneInput as InternationalPhoneInput } from "react-international-phone";
 import "react-international-phone/style.css";
 import "@/app/components/form/fields/styles.css";
 
+import BrandIcon from "@/app/components/brand-icon";
+import { Button } from "@/app/components/ui/button";
 import { Checkbox } from "@/app/components/ui/checkbox";
 import {
   FormControl,
@@ -16,6 +20,12 @@ import {
   useFormField,
 } from "@/app/components/ui/form";
 import { Input } from "@/app/components/ui/input";
+import {
+  MENTORSHIP_COPY,
+  MENTORSHIP_MAX_SOCIAL_LINKS,
+  MENTORSHIP_SOCIAL_PLATFORMS,
+  type MentorshipSocialRow,
+} from "@/app/lib/mentorship/definitions";
 import { mentorshipTextLength } from "@/app/lib/mentorship/schema";
 import { cn } from "@/app/lib/utils";
 
@@ -59,7 +69,13 @@ export function TextField({
               {...field}
               value={field.value ?? ""}
               aria-required={required || undefined}
-              className={controlClassName}
+              className={cn(
+                controlClassName,
+                // iOS gives a date field a width of its own and centres its
+                // value: without these it runs past the card.
+                inputProps.type === "date" &&
+                  "block max-w-full min-w-0 appearance-none text-left [&::-webkit-date-and-time-value]:text-left",
+              )}
             />
           </FormControl>
           {hint ? (
@@ -176,6 +192,142 @@ export function SelectField({
   );
 }
 
+/**
+ * "Otras redes": one row per network, added one at a time. Each row is the
+ * network and a username or a link to the profile.
+ */
+export function SocialLinksField({ name }: { name: string }) {
+  const { control, setValue, getValues } = useFormContext();
+  const rows: MentorshipSocialRow[] = useWatch({ control, name }) ?? [];
+
+  // Removing a row shifts the ones after it, so errors are worked out again.
+  function update(next: MentorshipSocialRow[], shouldValidate = false) {
+    setValue(name, next, { shouldDirty: true, shouldValidate });
+  }
+
+  function addRow() {
+    const current: MentorshipSocialRow[] = getValues(name) ?? [];
+    // The first network not listed yet; any of them may repeat.
+    const platform =
+      MENTORSHIP_SOCIAL_PLATFORMS.find(
+        (candidate) => !current.some((row) => row.platform === candidate.value),
+      ) ?? MENTORSHIP_SOCIAL_PLATFORMS[0];
+    update([...current, { platform: platform.value, profile: "" }]);
+  }
+
+  return (
+    <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
+      <legend className={cn("mb-2 p-0 text-sm font-medium", labelClassName)}>
+        {MENTORSHIP_COPY.socialLinksLabel}
+      </legend>
+      <p className={cn("text-sm text-muted-foreground", hintClassName)}>
+        {MENTORSHIP_COPY.socialLinksHint}
+      </p>
+      {rows.map((row, index) => {
+        const known = MENTORSHIP_SOCIAL_PLATFORMS.find(
+          (candidate) => candidate.value === row.platform,
+        );
+        return (
+          <div
+            key={index}
+            className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 sm:grid-cols-[180px_minmax(0,1fr)_auto]"
+          >
+            <FormField
+              name={`${name}.${index}.platform`}
+              render={({ field }) => (
+                <FormItem className={itemClassName}>
+                  <FormLabel className="sr-only">
+                    {MENTORSHIP_COPY.socialPlatformLabel} {index + 1}
+                  </FormLabel>
+                  <div className="relative min-w-0">
+                    {known ? (
+                      <BrandIcon
+                        brand={known.value}
+                        className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
+                      />
+                    ) : null}
+                    <FormControl>
+                      <select
+                        {...field}
+                        value={field.value ?? ""}
+                        className={cn(
+                          "w-full min-w-0 rounded-md border border-input pr-3 pl-9 ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none",
+                          controlClassName,
+                        )}
+                      >
+                        {MENTORSHIP_SOCIAL_PLATFORMS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </FormControl>
+                  </div>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-11 flex-none text-muted-foreground hover:text-destructive sm:order-last"
+              aria-label={`${MENTORSHIP_COPY.removeSocial} ${index + 1}`}
+              onClick={() =>
+                update(
+                  (getValues(name) as MentorshipSocialRow[]).filter(
+                    (_, i) => i !== index,
+                  ),
+                  true,
+                )
+              }
+            >
+              <Trash2Icon className="size-4" aria-hidden />
+            </Button>
+            <FormField
+              name={`${name}.${index}.profile`}
+              render={({ field }) => (
+                <FormItem
+                  className={cn(itemClassName, "col-span-2 sm:col-span-1")}
+                >
+                  <FormLabel className="sr-only">
+                    {MENTORSHIP_COPY.socialProfileLabel} {index + 1}
+                  </FormLabel>
+                  <FormControl>
+                    <Input
+                      {...field}
+                      value={field.value ?? ""}
+                      placeholder={MENTORSHIP_COPY.socialProfilePlaceholder}
+                      inputMode="url"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      className={controlClassName}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          </div>
+        );
+      })}
+      {rows.length < MENTORSHIP_MAX_SOCIAL_LINKS ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="self-start"
+          onClick={addRow}
+        >
+          <PlusIcon className="mr-1.5 size-4" aria-hidden />
+          {MENTORSHIP_COPY.addSocial}
+        </Button>
+      ) : null}
+    </fieldset>
+  );
+}
+
 /** The country picker joined to the number, prefilled with Bolivia's +591. */
 export function PhoneField({
   name,
@@ -218,7 +370,10 @@ function PhoneControl({
 }) {
   const { error, formItemId, formMessageId } = useFormField();
   return (
-    <div className="min-w-0 [&_.react-international-phone-country-selector-button]:h-11! [&_.react-international-phone-country-selector-button]:bg-card! [&_.react-international-phone-input]:h-11! [&_.react-international-phone-input]:min-w-0 [&_.react-international-phone-input]:flex-1 [&_.react-international-phone-input]:bg-card! [&_.react-international-phone-input]:text-base [&_.react-international-phone-input-container]:flex">
+    // `text-base!`: the shared phone-input styles make the number inherit its
+    // font size, which here is the form's 14px, and iOS zooms the page when
+    // a focused field's text is under 16px.
+    <div className="min-w-0 [&_.react-international-phone-country-selector-button]:h-11! [&_.react-international-phone-country-selector-button]:bg-card! [&_.react-international-phone-input]:h-11! [&_.react-international-phone-input]:min-w-0 [&_.react-international-phone-input]:flex-1 [&_.react-international-phone-input]:bg-card! [&_.react-international-phone-input]:text-base! [&_.react-international-phone-input-container]:flex">
       <InternationalPhoneInput
         className="phone-input"
         value={value}

@@ -2,24 +2,23 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import GlitterLogo from "@/app/components/landing/glitter-logo";
-import {
-  MENTORSHIP_BASES_PATH,
-  MENTORSHIP_COPY,
-  MENTORSHIP_PATH,
-} from "@/app/lib/mentorship/definitions";
-
-const linkClassName =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-brand-ink hover:underline";
 
 /**
- * The frame of /apadrinamiento/postular, which shows no site navigation: the
- * logo, the way back to the program and its bases, and one narrow column.
+ * The frame of /apadrinamiento/postular, which shows no site navigation
+ * (`data-bare-page`): a header and one narrow column.
+ *
+ * The header is the logo alone on the screens that end the form (closed,
+ * under 18, received) and while it loads. The form passes its own: the
+ * volunteer form's bar on a phone (back, step count, exit, progress) and
+ * logo plus "Salir del formulario" on desktop.
  */
 export default function MentorshipFormShell({
   children,
+  header,
   busy,
 }: {
   children: ReactNode;
+  header?: ReactNode;
   busy?: boolean;
 }) {
   return (
@@ -27,34 +26,25 @@ export default function MentorshipFormShell({
       className="flex min-h-dvh flex-col bg-brand-lavender text-sm leading-5 text-brand-neutral-strong"
       aria-busy={busy || undefined}
     >
-      <header className="px-4 py-3 sm:px-6 sm:py-4">
-        <div className="mx-auto flex max-w-[1120px] flex-wrap items-center gap-x-4 gap-y-1">
-          <Link
-            href="/"
-            aria-label="Productora Glitter, inicio"
-            className="mr-auto"
-          >
-            <GlitterLogo height={40} width={40} variant="dark" />
-          </Link>
-          {/* The loading frame names nothing: the flag is not checked yet. */}
-          {busy ? (
-            <span className="min-h-11" />
-          ) : (
-            <>
-              <Link href={MENTORSHIP_PATH} className={linkClassName}>
-                {MENTORSHIP_COPY.programLink}
-              </Link>
-              <Link href={MENTORSHIP_BASES_PATH} className={linkClassName}>
-                {MENTORSHIP_COPY.basesLink}
-              </Link>
-            </>
-          )}
-        </div>
-      </header>
-      <main className="mx-auto flex w-full max-w-[640px] flex-col gap-5 px-4 pt-2 pb-8 sm:px-6 sm:pt-8 sm:pb-14">
+      {header ?? (
+        <header className="px-4 py-3 sm:px-6 sm:py-4">
+          <div className="mx-auto flex max-w-[1120px] items-center">
+            <MentorshipFormLogo />
+          </div>
+        </header>
+      )}
+      <main className="mx-auto flex w-full max-w-[640px] flex-col gap-5 px-4 pt-5 pb-8 sm:px-6 sm:pt-8 sm:pb-14">
         {children}
       </main>
     </div>
+  );
+}
+
+export function MentorshipFormLogo() {
+  return (
+    <Link href="/" aria-label="Productora Glitter, inicio">
+      <GlitterLogo height={40} width={40} variant="dark" />
+    </Link>
   );
 }
 

@@ -1,15 +1,18 @@
 "use client";
 
+import Link from "next/link";
+
 import {
   CommitmentField,
   PhoneField,
   SelectField,
+  SocialLinksField,
   TextAreaField,
   TextField,
 } from "@/app/components/mentorship/mentorship-form-fields";
 import {
   MENTORSHIP_ART_DESCRIPTION_MAX_LENGTH,
-  MENTORSHIP_BASES_PATH,
+  MENTORSHIP_BASES_FROM_FORM_PATH,
   MENTORSHIP_COMMITMENTS,
   MENTORSHIP_COPY,
   MENTORSHIP_MERCH_BUDGET_OPTIONS,
@@ -102,15 +105,7 @@ export function WorkStep() {
         spellCheck={false}
         required
       />
-      <TextField
-        name="socialLinks"
-        label={MENTORSHIP_COPY.socialLinksLabel}
-        hint={MENTORSHIP_COPY.socialLinksHint}
-        inputMode="url"
-        autoCapitalize="none"
-        autoCorrect="off"
-        spellCheck={false}
-      />
+      <SocialLinksField name="socialLinks" />
       <TextAreaField
         name="artDescription"
         label={MENTORSHIP_COPY.artDescriptionLabel}
@@ -167,7 +162,12 @@ export function WorkStep() {
 
 const BASES_LINK_TEXT = "bases de la convocatoria";
 
-export function CommitmentsStep() {
+export function CommitmentsStep({
+  onOpenBases,
+}: {
+  /** Runs before leaving for the bases; may open them some other way. */
+  onOpenBases: (event: React.MouseEvent<HTMLAnchorElement>) => void;
+}) {
   return (
     <div className={`${cardClassName} flex flex-col px-5 py-1`}>
       {MENTORSHIP_COMMITMENTS.map((commitment, index) => {
@@ -184,15 +184,15 @@ export function CommitmentsStep() {
             {before}
             {after !== undefined ? (
               <>
-                {/* A new tab, so the answers on screen stay where they are. */}
-                <a
-                  href={MENTORSHIP_BASES_PATH}
-                  target="_blank"
-                  rel="noopener"
+                {/* The same tab: the answers are saved on the device, and
+                    the bases lead back to this step. */}
+                <Link
+                  href={MENTORSHIP_BASES_FROM_FORM_PATH}
+                  onClick={onOpenBases}
                   className="font-semibold text-primary underline"
                 >
                   {BASES_LINK_TEXT}
-                </a>
+                </Link>
                 {after}
               </>
             ) : null}
