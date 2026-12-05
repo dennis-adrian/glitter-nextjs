@@ -19,7 +19,7 @@ The website runs the public call ("convocatoria"): a short landing page, the ful
 
 | Topic | Decision |
 | --- | --- |
-| Who can apply | Illustrators only, **for now** (the call says so). Other categories may follow; entrepreneurship has no single craft to teach. |
+| Who can apply | Illustrators who already have a solid base in illustration. Glitter is not a drawing school: the program teaches them to exhibit, not to draw. Illustrators only, **for now** (the call says so). Other categories may follow; entrepreneurship has no single craft to teach. |
 | Experience | Must never have exhibited at **any** fair, not just Glitter. Self-declared with a checkbox. |
 | Age | 18 or older on the day they apply. No minors. |
 | Location | Any city in Bolivia. Applicants commit to travelling to Santa Cruz de la Sierra **on their own** for the festival they're assigned. |
@@ -77,9 +77,10 @@ The structure mirrors `app/(site)/(routes)/voluntarios/page.tsx`: hero, a few sh
 1. **Hero.** "Programa de Apadrinamiento Glitter", one line on what it is, "2 cupos", the closing date, and a "Postular" button (or "Convocatoria cerrada").
 2. **Qué incluye.** A tutor (an experienced Glitter illustrator) for two to four months; a space at the festival; your rejillas, as a gift.
 3. **Quién puede postular.** Illustrators (for now), 18 or older, who have never exhibited. From anywhere in Bolivia, travelling to Santa Cruz on their own.
-4. **Cómo funciona.** You apply → Glitter selects 2 people → virtual mentoring with your tutor → your tutor confirms your space → you exhibit at Glitter.
-5. **Tu compromiso.** Attend your tutor's sessions and complete the tasks. If you're dropped or leave without an agreement, you can't apply again or take part in Glitter events. Stated plainly here, with the detail in the bases.
-6. **Call to action.** "Postular", "Leer las bases", "Descargar bases (PDF)".
+4. **Cómo elegimos.** How the two mentees are selected: what is evaluated and by which parameters, plus the "no somos una escuela de dibujo" statement. The criteria themselves are still to be defined (§9).
+5. **Cómo funciona.** You apply → Glitter selects 2 people → virtual mentoring with your tutor → your tutor confirms your space → you exhibit at Glitter.
+6. **Tu compromiso.** Attend your tutor's sessions and complete the tasks. If you're dropped or leave without an agreement, you can't apply again or take part in Glitter events. Stated plainly here, with the detail in the bases.
+7. **Call to action.** "Postular", "Leer las bases", "Descargar bases (PDF)".
 
 Also: metadata, canonical URL and an Open Graph image like `/voluntarios`. Once the flag is on, link the page from the links page and a marketing banner.
 
@@ -254,3 +255,4 @@ Clauses 9 and 10 carry real consequences, so the team should review their final 
 
 1. **Target festival.** Not set for this round yet; the page says "el próximo festival Glitter" until it is.
 2. **Bases text.** The outline in §8 still has to be written in full and reviewed by the team.
+3. **Selection criteria.** The landing page needs a section on how the winners are chosen. Still to define: the criteria and their weight, who evaluates, whether there is an interview, and the results date. Draft criteria in the mockups: base in illustration, own style, potential to turn the work into products, motivation and commitment.
