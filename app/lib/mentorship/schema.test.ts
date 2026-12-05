@@ -196,6 +196,16 @@ describe("buildMentorshipApplicationSchema", () => {
       },
     );
 
+    it("counts an emoji as one character, as the database does", () => {
+      expect(parse({ salesExperience: "🎨".repeat(300) }).success).toBe(true);
+      expect(
+        messagesFor(
+          parse({ salesExperience: "🎨".repeat(301) }),
+          "salesExperience",
+        ),
+      ).toEqual([MENTORSHIP_COPY.tooLong]);
+    });
+
     it("does not count the spaces around an answer", () => {
       expect(parse({ motivation: ` ${"a".repeat(1000)} ` }).success).toBe(true);
     });

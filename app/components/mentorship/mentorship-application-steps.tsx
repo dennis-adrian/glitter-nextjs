@@ -16,7 +16,6 @@ import {
   MENTORSHIP_MOTIVATION_MAX_LENGTH,
   MENTORSHIP_PRODUCT_IDEAS_MAX_LENGTH,
   MENTORSHIP_REFERRAL_OPTIONS,
-  MENTORSHIP_SALES_EXPERIENCE_MAX_LENGTH,
   MENTORSHIP_WEEKLY_HOURS_OPTIONS,
 } from "@/app/lib/mentorship/definitions";
 import type { MentorshipDraftValues } from "@/app/lib/mentorship/draft";
@@ -139,7 +138,6 @@ export function WorkStep() {
         name="salesExperience"
         label={MENTORSHIP_COPY.salesExperienceLabel}
         placeholder={MENTORSHIP_COPY.salesExperiencePlaceholder}
-        maxLength={MENTORSHIP_SALES_EXPERIENCE_MAX_LENGTH}
       />
       <SelectField
         name="weeklyHours"

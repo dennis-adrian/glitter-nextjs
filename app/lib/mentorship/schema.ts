@@ -84,18 +84,30 @@ export function parseMentorshipLinks(value: string | undefined): string[] {
   ];
 }
 
+/**
+ * The length of an answer as the database counts it (`char_length`): in
+ * code points, so an emoji is one character and not the two UTF-16 units
+ * `String.length` reports. The form's counters use it too.
+ */
+export function mentorshipTextLength(value: string): number {
+  return Array.from(value).length;
+}
+
+const withinLength = (max: number) => (value: string) =>
+  mentorshipTextLength(value) <= max;
+
 const requiredText = (message: string, max = 200) =>
   z
     .string({ error: message })
     .trim()
     .min(1, message)
-    .max(max, MENTORSHIP_COPY.tooLong);
+    .refine(withinLength(max), { error: MENTORSHIP_COPY.tooLong });
 
 const optionalText = (max: number) =>
   z
     .string()
     .trim()
-    .max(max, MENTORSHIP_COPY.tooLong)
+    .refine(withinLength(max), { error: MENTORSHIP_COPY.tooLong })
     .optional()
     .transform((value) => (value ? value : null));
 

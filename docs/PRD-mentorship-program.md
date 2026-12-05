@@ -254,7 +254,7 @@ Access: `admin` only. The dashboard layout also lets in `festival_admin` (`app/(
 ## 8. Bases outline (Spanish, to be written in full)
 
 1. **Objetivo del programa.**
-2. **Quién puede postular.** Ilustradores/as (por ahora), mayores de 18 años, que nunca hayan feriado en ninguna feria, de cualquier ciudad de Bolivia.
+2. **Quién puede postular.** Ilustradores/as (por ahora), personas de 18 años o más el día de la postulación, que nunca hayan feriado en ninguna feria, de cualquier ciudad de Bolivia.
 3. **Qué incluye.** Tutoría de 2 a 4 meses con un/a ilustrador/a de Glitter; un espacio sin costo en el primer festival Glitter del 2027; rejillas (cubos) de regalo.
 4. **Qué no incluye.** La producción de merch. Solo para quienes viven fuera de Santa Cruz de la Sierra, también el traslado y la estadía; the copy must not read as if everyone had to travel.
 5. **Modalidad y duración.** Reuniones virtuales o presenciales; modalidad, cantidad, horarios y contenido los define el/la tutor/a. La duración (2 a 4 meses) depende del nivel de cada persona y de lo que necesite aprender antes de su primer festival.

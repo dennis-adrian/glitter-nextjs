@@ -47,7 +47,10 @@ import {
   readMentorshipDraft,
   writeMentorshipDraft,
 } from "@/app/lib/mentorship/draft";
-import { mentorshipToday } from "@/app/lib/mentorship/format";
+import {
+  mentorshipCallState,
+  mentorshipToday,
+} from "@/app/lib/mentorship/format";
 import {
   buildMentorshipApplicationSchema,
   buildMentorshipSectionSchema,
@@ -303,7 +306,22 @@ function Wizard({
     goToStep(step + 1);
   }
 
+  /** The round closed: the page, read again, says so instead of the form. */
+  function showClosed() {
+    clearMentorshipDraft(browserSessionStorage(), callId);
+    router.refresh();
+  }
+
   async function handleSubmit() {
+    // Past the deadline with the form still open: the same way out as when
+    // the server finds the round closed, not a "not open" error on the step.
+    if (
+      mentorshipCallState({ applicationsOpenAt, applicationsCloseAt }) ===
+      "closed"
+    ) {
+      showClosed();
+      return;
+    }
     fullValidationRef.current = true;
     let parsed: MentorshipApplicationValues | null = null;
     // The fields that failed, from this run: formState is a render snapshot.
@@ -365,9 +383,8 @@ function Wizard({
         return;
       }
       if (result.closed) {
-        // The round closed while the form was open: the page now says so.
-        clearMentorshipDraft(browserSessionStorage(), callId);
-        router.refresh();
+        // It closed while the request was on its way.
+        showClosed();
         return;
       }
       setStepError(result.message);

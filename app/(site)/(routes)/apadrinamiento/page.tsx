@@ -42,10 +42,12 @@ export default async function MentorshipPage() {
   await connection();
   await requireFeatureEnabled("mentorship_program");
 
-  const call = await fetchCurrentMentorshipCall();
+  // One clock for picking the round and for saying whether it is open.
+  const now = new Date();
+  const call = await fetchCurrentMentorshipCall(now);
   // No round has ever been created: there is nothing to announce.
   if (!call) notFound();
-  const view = mentorshipCallView(call);
+  const view = mentorshipCallView(call, now);
 
   return (
     <>

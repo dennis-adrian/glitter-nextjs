@@ -16,6 +16,7 @@ import {
   useFormField,
 } from "@/app/components/ui/form";
 import { Input } from "@/app/components/ui/input";
+import { mentorshipTextLength } from "@/app/lib/mentorship/schema";
 import { cn } from "@/app/lib/utils";
 
 /**
@@ -93,7 +94,9 @@ export function TextAreaField({
     <FormField
       name={name}
       render={({ field }) => {
-        const length = String(field.value ?? "").length;
+        // No native `maxLength`: it counts UTF-16 units, so it would stop
+        // an answer with emoji short of the limit the schema applies.
+        const length = mentorshipTextLength(String(field.value ?? "").trim());
         return (
           <FormItem className={itemClassName}>
             <FormLabel className={labelClassName}>{label}</FormLabel>
@@ -102,14 +105,18 @@ export function TextAreaField({
                 {...field}
                 value={field.value ?? ""}
                 placeholder={placeholder}
-                maxLength={maxLength}
                 rows={rows}
                 aria-required={required || undefined}
                 className="w-full resize-none rounded-md border border-input bg-card px-3 py-2 text-base ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none md:text-sm"
               />
             </FormControl>
             {counter ? (
-              <FormDescription className="text-right tabular-nums">
+              <FormDescription
+                className={cn(
+                  "text-right tabular-nums",
+                  length > maxLength && "font-semibold text-destructive",
+                )}
+              >
                 {length} de {maxLength}
               </FormDescription>
             ) : null}

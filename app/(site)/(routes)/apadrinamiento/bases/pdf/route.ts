@@ -15,10 +15,11 @@ export async function GET() {
     return new Response(null, { status: 404 });
   }
 
-  const call = await fetchCurrentMentorshipCall();
+  const now = new Date();
+  const call = await fetchCurrentMentorshipCall(now);
   if (!call) return new Response(null, { status: 404 });
 
-  const pdf = await buildMentorshipBasesPdf(mentorshipCallView(call));
+  const pdf = await buildMentorshipBasesPdf(mentorshipCallView(call, now));
   return new Response(Buffer.from(pdf), {
     headers: {
       "Content-Type": "application/pdf",
