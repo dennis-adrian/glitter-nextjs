@@ -2304,6 +2304,20 @@
       "when": 1796244267499,
       "tag": "0329_cultural_activities",
       "breakpoints": true
+    },
+    {
+      "idx": 330,
+      "version": "7",
+      "when": 1796492152421,
+      "tag": "0330_mentorship_program",
+      "breakpoints": true
+    },
+    {
+      "idx": 331,
+      "version": "7",
+      "when": 1796501311938,
+      "tag": "0331_mentorship_calls_drop_terms_version",
+      "breakpoints": true
     }
   ]
 }

@@ -49,6 +49,13 @@ function redactQueryParams(query: string, params: unknown[]): unknown[] {
     );
   }
 
+  // The same for an application to the Programa de Apadrinamiento.
+  if (/mentorship_applications/i.test(query)) {
+    return params.map((param) =>
+      typeof param === "string" ? "[REDACTED_MENTORSHIP]" : param,
+    );
+  }
+
   if (!/external_participants/i.test(query)) {
     return params;
   }

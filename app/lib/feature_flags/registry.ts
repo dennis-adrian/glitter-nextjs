@@ -80,6 +80,12 @@ export const FEATURE_FLAGS = {
     // the per-admin fan-out during a reservation burst.
     defaultVisibility: "public",
   },
+  mentorship_program: {
+    label: "Programa de Apadrinamiento",
+    description:
+      "Convocatoria pública del Programa de Apadrinamiento: `/apadrinamiento`, las bases con su PDF y el formulario de postulación, que no pide cuenta. Mientras esté oculta, las tres páginas responden 404 y el formulario no recibe postulaciones. El botón de postular sigue además las fechas de la convocatoria.",
+    defaultVisibility: "hidden",
+  },
 } as const satisfies Record<string, FeatureFlagDefinition>;
 
 export type FeatureFlagKey = keyof typeof FEATURE_FLAGS;

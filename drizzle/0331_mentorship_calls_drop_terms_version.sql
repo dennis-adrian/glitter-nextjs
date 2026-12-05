@@ -1,0 +1,1 @@
+ALTER TABLE "mentorship_calls" DROP COLUMN "terms_version";
