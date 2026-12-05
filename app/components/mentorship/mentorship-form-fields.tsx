@@ -59,7 +59,13 @@ export function TextField({
               {...field}
               value={field.value ?? ""}
               aria-required={required || undefined}
-              className={controlClassName}
+              className={cn(
+                controlClassName,
+                // iOS gives a date field a width of its own and centres its
+                // value: without these it runs past the card.
+                inputProps.type === "date" &&
+                  "block max-w-full min-w-0 appearance-none text-left [&::-webkit-date-and-time-value]:text-left",
+              )}
             />
           </FormControl>
           {hint ? (
@@ -218,7 +224,10 @@ function PhoneControl({
 }) {
   const { error, formItemId, formMessageId } = useFormField();
   return (
-    <div className="min-w-0 [&_.react-international-phone-country-selector-button]:h-11! [&_.react-international-phone-country-selector-button]:bg-card! [&_.react-international-phone-input]:h-11! [&_.react-international-phone-input]:min-w-0 [&_.react-international-phone-input]:flex-1 [&_.react-international-phone-input]:bg-card! [&_.react-international-phone-input]:text-base [&_.react-international-phone-input-container]:flex">
+    // `text-base!`: the shared phone-input styles make the number inherit its
+    // font size, which here is the form's 14px, and iOS zooms the page when
+    // a focused field's text is under 16px.
+    <div className="min-w-0 [&_.react-international-phone-country-selector-button]:h-11! [&_.react-international-phone-country-selector-button]:bg-card! [&_.react-international-phone-input]:h-11! [&_.react-international-phone-input]:min-w-0 [&_.react-international-phone-input]:flex-1 [&_.react-international-phone-input]:bg-card! [&_.react-international-phone-input]:text-base! [&_.react-international-phone-input-container]:flex">
       <InternationalPhoneInput
         className="phone-input"
         value={value}
