@@ -102,7 +102,7 @@ The section outline is in §8.
 
 A three-step form on mobile, like `volunteer-application-wizard.tsx`, with the in-progress answers saved on the device (`app/lib/volunteers/draft.ts` pattern).
 
-**Before step 1: "Antes de empezar".** Every "Postular" button lands here first, so nobody starts the form without having seen the bases. The screen shows a five-point summary of the bases (who it is for, what you get, what is on you, what you commit to, what happens if you drop out), links to the full bases and the PDF, and one required checkbox: "Leí las bases de la convocatoria y las acepto." "Empezar postulación" stays disabled until it is ticked. The acceptance and the bases version are saved with the draft and recorded on submit. The summary comes from the same content module as the bases page.
+**Before step 1: "Antes de empezar".** Every "Postular" button lands here first, so nobody starts the form without having seen the bases. The screen shows a five-point summary of the bases (who it is for, what you get, what is on you, what you commit to, what happens if you drop out), links to the full bases and the PDF, and one required checkbox: "Leí las bases de la convocatoria y las acepto." "Empezar postulación" is always enabled; pressing it without the checkbox ticked fails validation and shows an error message on the checkbox ("Tenés que leer y aceptar las bases para continuar."), the same pattern other forms in the app use. The acceptance and the bases version are saved with the draft and recorded on submit. The summary comes from the same content module as the bases page.
 
 **Step 1: Sobre vos**
 
