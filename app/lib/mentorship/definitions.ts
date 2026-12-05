@@ -7,6 +7,13 @@
 export const MENTORSHIP_PATH = "/apadrinamiento";
 export const MENTORSHIP_BASES_PATH = `${MENTORSHIP_PATH}/bases`;
 export const MENTORSHIP_BASES_PDF_PATH = `${MENTORSHIP_BASES_PATH}/pdf`;
+/**
+ * The bases as the form links to them: the page then leads back to the form
+ * instead of offering "Postular" to someone who is already applying.
+ */
+export const MENTORSHIP_BASES_FROM_FORM_PARAM = "desde";
+export const MENTORSHIP_BASES_FROM_FORM_VALUE = "postular";
+export const MENTORSHIP_BASES_FROM_FORM_PATH = `${MENTORSHIP_BASES_PATH}?${MENTORSHIP_BASES_FROM_FORM_PARAM}=${MENTORSHIP_BASES_FROM_FORM_VALUE}`;
 export const MENTORSHIP_APPLY_PATH = `${MENTORSHIP_PATH}/postular`;
 
 /**
@@ -179,6 +186,7 @@ export const MENTORSHIP_COPY = {
   readFullBases: "Leer las bases completas",
   downloadBases: "Descargar bases (PDF)",
   backToProgram: "Volver al programa",
+  backToApplication: "Volver a tu postulación",
   back: "Volver",
   start: "Empezar postulación",
   next: "Continuar",

@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import MentorshipApplyButton from "@/app/components/mentorship/mentorship-apply-button";
 import { buttonVariants } from "@/app/components/ui/button";
 import {
@@ -6,6 +8,7 @@ import {
   mentorshipBases,
 } from "@/app/lib/mentorship/content";
 import {
+  MENTORSHIP_APPLY_PATH,
   MENTORSHIP_BASES_PDF_PATH,
   MENTORSHIP_COPY,
 } from "@/app/lib/mentorship/definitions";
@@ -30,8 +33,14 @@ function DownloadBasesLink({ size }: { size?: "lg" }) {
  */
 export default function MentorshipBases({
   view,
+  fromForm = false,
 }: {
   view: MentorshipCallView;
+  /**
+   * Opened from the application form: the way on is back to the form, and
+   * "Postular" would make no sense to someone already applying.
+   */
+  fromForm?: boolean;
 }) {
   const sections = mentorshipBases(view);
   return (
@@ -106,10 +115,19 @@ export default function MentorshipBases({
             ))}
 
             <div className="flex flex-wrap gap-3 pt-2">
-              <MentorshipApplyButton
-                view={view}
-                compact={view.state === "open"}
-              />
+              {fromForm ? (
+                <Link
+                  href={MENTORSHIP_APPLY_PATH}
+                  className={buttonVariants({ variant: "cta", size: "lg" })}
+                >
+                  {MENTORSHIP_COPY.backToApplication}
+                </Link>
+              ) : (
+                <MentorshipApplyButton
+                  view={view}
+                  compact={view.state === "open"}
+                />
+              )}
               <DownloadBasesLink size="lg" />
             </div>
           </article>

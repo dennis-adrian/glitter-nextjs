@@ -39,7 +39,7 @@ import {
   type MentorshipBasesSummaryPoint,
 } from "@/app/lib/mentorship/content";
 import {
-  MENTORSHIP_BASES_PATH,
+  MENTORSHIP_BASES_FROM_FORM_PATH,
   MENTORSHIP_BASES_PDF_PATH,
   MENTORSHIP_COPY,
   MENTORSHIP_PATH,
@@ -624,8 +624,7 @@ function Wizard({
             </dl>
             <div className="flex flex-wrap gap-3 pt-4">
               <Link
-                href={MENTORSHIP_BASES_PATH}
-                target="_blank"
+                href={MENTORSHIP_BASES_FROM_FORM_PATH}
                 className={buttonVariants({ variant: "outline" })}
               >
                 {MENTORSHIP_COPY.readFullBases}

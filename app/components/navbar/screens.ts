@@ -100,6 +100,16 @@ export const SCREENS: Record<string, ScreenDef> = {
     title: "Actividades culturales",
     parent: "tab:home",
   },
+  // The Programa de Apadrinamiento. Its form (/apadrinamiento/postular) is a
+  // bare page; the bases opened from it lead back to it (ScreenTitle).
+  "/apadrinamiento": {
+    title: "Programa de Apadrinamiento",
+    parent: "tab:home",
+  },
+  "/apadrinamiento/bases": {
+    title: "Bases de la convocatoria",
+    parent: "/apadrinamiento",
+  },
   // Tab pages for participants; staff reach them as any other page.
   "/merch": { title: "Merch", parent: "tab:home" },
   "/supplies": { title: "Mercadito de Insumos", parent: "tab:home" },
