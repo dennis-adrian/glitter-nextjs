@@ -7,12 +7,12 @@ import {
 } from "pdf-lib";
 
 import {
-  MENTORSHIP_BASES,
   MENTORSHIP_BASES_TITLE,
   MENTORSHIP_BASES_VERSION_LINE,
   MENTORSHIP_PROGRAM_NAME,
   MENTORSHIP_TERMS_VERSION,
-  mentorshipBasesHeading,
+  type MentorshipBasesFacts,
+  mentorshipBases,
 } from "@/app/lib/mentorship/content";
 
 /**
@@ -62,7 +62,9 @@ export function wrapPdfText(
   return lines;
 }
 
-export async function buildMentorshipBasesPdf(): Promise<Uint8Array> {
+export async function buildMentorshipBasesPdf(
+  facts: MentorshipBasesFacts,
+): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(`${MENTORSHIP_BASES_TITLE} · ${MENTORSHIP_PROGRAM_NAME}`);
   pdf.setAuthor("Productora Glitter");
@@ -129,11 +131,11 @@ export async function buildMentorshipBasesPdf(): Promise<Uint8Array> {
   });
   y -= 10;
 
-  MENTORSHIP_BASES.forEach((section, index) => {
+  mentorshipBases(facts).forEach((section) => {
     y -= 14;
     // A heading never sits alone at the foot of a page.
     need(STYLE.heading.lineHeight + STYLE.body.lineHeight * 2);
-    write(mentorshipBasesHeading(index), {
+    write(section.heading, {
       font: bold,
       style: STYLE.heading,
       color: INK,

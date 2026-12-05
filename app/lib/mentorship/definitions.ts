@@ -225,8 +225,10 @@ export const MENTORSHIP_COPY = {
   fixBirthdate: "Corregir mi fecha",
 
   receivedTitle: "Postulación recibida",
+  // True for a first application and for a repeated one alike: the screen
+  // must not promise the copy of the answers only a first one is sent.
   receivedEmail:
-    "Te enviamos un correo con la copia de tus respuestas. Si no lo ves, revisá tu carpeta de spam.",
+    "Te enviamos un correo de confirmación. Si no lo ves, revisá tu carpeta de spam.",
 
   closedMessage: "Ya no recibimos postulaciones para esta convocatoria.",
   closedFollowUp:
@@ -250,6 +252,8 @@ export const MENTORSHIP_COPY = {
   commitmentRequired: "Marcá esta casilla para postular.",
   reviewFields: "Revisá los campos marcados.",
   notOpen: "La convocatoria no está abierta.",
+  termsChanged:
+    "Actualizamos las bases de la convocatoria. Recargá la página para leerlas y aceptarlas de nuevo.",
   tooManyRequests:
     "Recibimos demasiados intentos desde tu red. Esperá unos minutos y volvé a intentar.",
   genericError: "No pudimos enviar tu postulación. Volvé a intentar.",

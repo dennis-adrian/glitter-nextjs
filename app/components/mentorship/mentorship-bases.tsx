@@ -1,10 +1,9 @@
 import MentorshipApplyButton from "@/app/components/mentorship/mentorship-apply-button";
 import { buttonVariants } from "@/app/components/ui/button";
 import {
-  MENTORSHIP_BASES,
   MENTORSHIP_BASES_TITLE,
   MENTORSHIP_BASES_VERSION_LINE,
-  mentorshipBasesHeading,
+  mentorshipBases,
 } from "@/app/lib/mentorship/content";
 import {
   MENTORSHIP_BASES_PDF_PATH,
@@ -27,13 +26,14 @@ function DownloadBasesLink({ size }: { size?: "lg" }) {
 
 /**
  * /apadrinamiento/bases: the full rules, rendered from the same sections the
- * PDF is built from (`MENTORSHIP_BASES`).
+ * PDF is built from (`mentorshipBases`), for the same round.
  */
 export default function MentorshipBases({
   view,
 }: {
-  view: Pick<MentorshipCallView, "state" | "applyLabel">;
+  view: MentorshipCallView;
 }) {
+  const sections = mentorshipBases(view);
   return (
     <div className="bg-brand-elevated text-base leading-[26px] text-brand-neutral-strong">
       <section className="bg-brand-lavender px-4 pt-6 pb-10 sm:px-6 sm:pt-8 sm:pb-12">
@@ -57,13 +57,13 @@ export default function MentorshipBases({
             className="min-w-0 flex-[1_1_240px] rounded-[20px] border border-brand-border bg-brand-card px-6 py-4 text-sm leading-5 lg:sticky lg:top-24"
           >
             <ol>
-              {MENTORSHIP_BASES.map((section, index) => (
+              {sections.map((section) => (
                 <li key={section.id}>
                   <a
                     href={`#${section.id}`}
                     className="flex min-h-9 items-center py-1.5 break-words hover:text-primary hover:underline"
                   >
-                    {mentorshipBasesHeading(index)}
+                    {section.heading}
                   </a>
                 </li>
               ))}
@@ -71,7 +71,7 @@ export default function MentorshipBases({
           </nav>
 
           <article className="flex max-w-[720px] min-w-0 flex-[999_1_560px] flex-col gap-9">
-            {MENTORSHIP_BASES.map((section, index) => (
+            {sections.map((section) => (
               <section
                 key={section.id}
                 id={section.id}
@@ -86,7 +86,7 @@ export default function MentorshipBases({
                   id={`${section.id}-title`}
                   className="font-display text-[26px] leading-8 font-bold text-brand-ink"
                 >
-                  {mentorshipBasesHeading(index)}
+                  {section.heading}
                 </h2>
                 {section.blocks.map((block, blockIndex) =>
                   block.type === "paragraph" ? (
@@ -106,7 +106,10 @@ export default function MentorshipBases({
             ))}
 
             <div className="flex flex-wrap gap-3 pt-2">
-              <MentorshipApplyButton view={view} compact />
+              <MentorshipApplyButton
+                view={view}
+                compact={view.state === "open"}
+              />
               <DownloadBasesLink size="lg" />
             </div>
           </article>

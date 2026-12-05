@@ -54,6 +54,8 @@ describe("mentorshipCallView", () => {
       closesOn: "20 de diciembre",
       closesOnLong: "20 de diciembre de 2026",
       period: "entre el 5 y el 20 de diciembre de 2026",
+      range: "del 5 al 20 de diciembre de 2026",
+      seats: "2 cupos",
       resultsOn: "8 de enero de 2027",
       places: "2 personas",
     });

@@ -43,6 +43,23 @@ const callIdSchema = z.number().int().positive();
 /** Same answer for a new application, a repeated one and a bot. */
 const RECEIVED: SubmitMentorshipApplicationResult = { success: true };
 
+/**
+ * Whether the form that was sent showed the bases and the data note this
+ * server would record. A tab left open across a release that changed either
+ * sends the old versions, and must not be stored as accepting the new ones.
+ */
+function acceptedCurrentVersions(input: unknown): boolean {
+  if (typeof input !== "object" || input === null) return false;
+  const sent = input as {
+    termsVersion?: unknown;
+    privacyNoticeVersion?: unknown;
+  };
+  return (
+    sent.termsVersion === MENTORSHIP_TERMS_VERSION &&
+    sent.privacyNoticeVersion === MENTORSHIP_PRIVACY_NOTICE_VERSION
+  );
+}
+
 function honeypotFilled(input: unknown): boolean {
   if (typeof input !== "object" || input === null) return false;
   const value = (input as { website?: unknown }).website;
@@ -100,6 +117,10 @@ export async function submitMentorshipApplication(
   }
   if (state !== "open") {
     return { success: false, message: MENTORSHIP_COPY.notOpen };
+  }
+
+  if (!acceptedCurrentVersions(input)) {
+    return { success: false, message: MENTORSHIP_COPY.termsChanged };
   }
 
   const parsed = buildMentorshipApplicationSchema({

@@ -37,15 +37,28 @@ export function formatMentorshipIsoDate(isoDate: string): string {
  * once when both ends share them.
  */
 export function formatMentorshipPeriod(opensAt: Date, closesAt: Date): string {
+  const { start, end } = periodEnds(opensAt, closesAt);
+  return `entre el ${start} y el ${end}`;
+}
+
+/** The same days as the bases say them: "del 5 al 20 de diciembre de 2026". */
+export function formatMentorshipRange(opensAt: Date, closesAt: Date): string {
+  const { start, end } = periodEnds(opensAt, closesAt);
+  return `del ${start} al ${end}`;
+}
+
+function periodEnds(opensAt: Date, closesAt: Date) {
   const open = laPaz(opensAt);
   const close = laPaz(closesAt);
-  const start =
-    open.year !== close.year
-      ? open.toFormat("d 'de' LLLL 'de' yyyy")
-      : open.month !== close.month
-        ? open.toFormat("d 'de' LLLL")
-        : open.toFormat("d");
-  return `entre el ${start} y el ${close.toFormat("d 'de' LLLL 'de' yyyy")}`;
+  return {
+    start:
+      open.year !== close.year
+        ? open.toFormat("d 'de' LLLL 'de' yyyy")
+        : open.month !== close.month
+          ? open.toFormat("d 'de' LLLL")
+          : open.toFormat("d"),
+    end: close.toFormat("d 'de' LLLL 'de' yyyy"),
+  };
 }
 
 /** Today on La Paz's calendar, as yyyy-MM-dd. */
@@ -62,6 +75,11 @@ export function mentorshipCallState(
   if (time < call.applicationsOpenAt.getTime()) return "upcoming";
   if (time <= call.applicationsCloseAt.getTime()) return "open";
   return "closed";
+}
+
+/** "2 cupos", "1 cupo". */
+export function formatMentorshipSeats(places: number): string {
+  return places === 1 ? "1 cupo" : `${places} cupos`;
 }
 
 /** "2 personas", "1 persona". */
@@ -90,6 +108,13 @@ export function mentorshipCallView(call: MentorshipCall, now = new Date()) {
       call.applicationsOpenAt,
       call.applicationsCloseAt,
     ),
+    /** "del 5 al 20 de diciembre de 2026" */
+    range: formatMentorshipRange(
+      call.applicationsOpenAt,
+      call.applicationsCloseAt,
+    ),
+    /** "2 cupos" */
+    seats: formatMentorshipSeats(call.places),
     /** "8 de enero de 2027" */
     resultsOn: formatMentorshipIsoDate(call.resultsOn),
     /** "2 personas" */

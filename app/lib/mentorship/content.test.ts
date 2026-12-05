@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  MENTORSHIP_BASES,
-  MENTORSHIP_BASES_SUMMARY,
   MENTORSHIP_BASES_VERSION_LINE,
   MENTORSHIP_TERMS_VERSION,
-  mentorshipBasesHeading,
+  mentorshipBases,
+  mentorshipBasesSummary,
   mentorshipLandingContent,
 } from "@/app/lib/mentorship/content";
 import {
@@ -14,12 +13,17 @@ import {
   MENTORSHIP_STEPS,
 } from "@/app/lib/mentorship/definitions";
 
-const landing = mentorshipLandingContent({
+const facts = {
   period: "entre el 5 y el 20 de diciembre de 2026",
+  range: "del 5 al 20 de diciembre de 2026",
   resultsOn: "8 de enero de 2027",
   places: "2 personas",
+  seats: "2 cupos",
   festival: "el primer festival Glitter del 2027",
-});
+};
+const landing = mentorshipLandingContent(facts);
+const bases = mentorshipBases(facts);
+const summary = mentorshipBasesSummary(facts);
 
 /** Every string of the program's public copy, wherever it sits. */
 function strings(value: unknown): string[] {
@@ -32,8 +36,8 @@ function strings(value: unknown): string[] {
 }
 
 const ALL_COPY = strings([
-  MENTORSHIP_BASES,
-  MENTORSHIP_BASES_SUMMARY,
+  bases,
+  summary,
   landing,
   MENTORSHIP_COPY,
   MENTORSHIP_COMMITMENTS,
@@ -42,16 +46,14 @@ const ALL_COPY = strings([
 
 describe("the bases", () => {
   it("has thirteen sections with unique anchors", () => {
-    expect(MENTORSHIP_BASES).toHaveLength(13);
-    expect(new Set(MENTORSHIP_BASES.map((section) => section.id)).size).toBe(
-      13,
-    );
+    expect(bases).toHaveLength(13);
+    expect(new Set(bases.map((section) => section.id)).size).toBe(13);
   });
 
   it("numbers each heading by its position", () => {
-    expect(mentorshipBasesHeading(0)).toBe("1. Objetivo");
-    expect(mentorshipBasesHeading(9)).toBe("10. Baja del programa");
-    expect(mentorshipBasesHeading(12)).toBe("13. Cambios y casos no previstos");
+    expect(bases[0]!.heading).toBe("1. Objetivo");
+    expect(bases[9]!.heading).toBe("10. Baja del programa");
+    expect(bases[12]!.heading).toBe("13. Cambios y casos no previstos");
   });
 
   it("states its version", () => {
@@ -61,7 +63,36 @@ describe("the bases", () => {
   });
 
   it("sums up in five points", () => {
-    expect(MENTORSHIP_BASES_SUMMARY.points).toHaveLength(5);
+    expect(summary).toHaveLength(5);
+  });
+
+  it("takes the round's dates, places and festival from the round", () => {
+    const other = mentorshipBases({
+      range: "del 1 al 15 de junio de 2027",
+      seats: "3 cupos",
+      resultsOn: "30 de junio de 2027",
+      festival: "Glitter v13",
+    });
+    const text = JSON.stringify(other);
+    expect(text).toContain(
+      "Las postulaciones se reciben del 1 al 15 de junio de 2027. Hay 3 cupos.",
+    );
+    expect(text).toContain("El 30 de junio de 2027 avisamos el resultado");
+    expect(text).toContain("Un espacio en Glitter v13, sin costo.");
+    expect(text).not.toMatch(/diciembre de 2026|enero de 2027|del 2027/);
+    expect(
+      JSON.stringify(mentorshipBasesSummary({ festival: "Glitter v13" })),
+    ).toContain("un espacio sin costo en Glitter v13 y rejillas");
+  });
+
+  it("reads as approved for the first round", () => {
+    const text = JSON.stringify(bases);
+    expect(text).toContain(
+      "Las postulaciones se reciben del 5 al 20 de diciembre de 2026. Hay 2 cupos.",
+    );
+    expect(text).toContain(
+      "Un espacio en el primer festival Glitter del 2027, sin costo.",
+    );
   });
 });
 

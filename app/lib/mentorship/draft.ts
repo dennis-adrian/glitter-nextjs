@@ -1,4 +1,8 @@
 import {
+  MENTORSHIP_PRIVACY_NOTICE_VERSION,
+  MENTORSHIP_TERMS_VERSION,
+} from "@/app/lib/mentorship/content";
+import {
   MENTORSHIP_COMMITMENT_NAMES,
   MENTORSHIP_MERCH_BUDGET_VALUES,
   MENTORSHIP_REFERRAL_VALUES,
@@ -16,7 +20,18 @@ import { MENTORSHIP_DEPARTMENT_VALUES } from "@/app/lib/mentorship/schema";
  * site data) or hold something an older version of the form wrote.
  */
 
-const DRAFT_VERSION = 1;
+const DRAFT_VERSION = 2;
+
+/**
+ * The texts a draft's acceptances were given for. A draft restored after
+ * either changed keeps its answers and loses that acceptance, so nobody is
+ * recorded as accepting a version they were not shown.
+ */
+const CURRENT_NOTICES = {
+  termsVersion: MENTORSHIP_TERMS_VERSION,
+  privacyNoticeVersion: MENTORSHIP_PRIVACY_NOTICE_VERSION,
+};
+type DraftNotices = typeof CURRENT_NOTICES;
 
 type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -106,6 +121,7 @@ function sanitize(raw: unknown): Partial<MentorshipDraftValues> {
 export function readMentorshipDraft(
   storage: DraftStorage | null | undefined,
   callId: number,
+  notices: DraftNotices = CURRENT_NOTICES,
 ): MentorshipDraft | null {
   try {
     const stored = storage?.getItem(mentorshipDraftKey(callId));
@@ -114,13 +130,22 @@ export function readMentorshipDraft(
       version?: unknown;
       step?: unknown;
       values?: unknown;
+      termsVersion?: unknown;
+      privacyNoticeVersion?: unknown;
     };
     if (parsed.version !== DRAFT_VERSION) return null;
     const step =
       typeof parsed.step === "number" && Number.isInteger(parsed.step)
         ? Math.min(Math.max(parsed.step, 0), MENTORSHIP_STEPS.length - 1)
         : 0;
-    return { step, values: sanitize(parsed.values) };
+    const values = sanitize(parsed.values);
+    if (parsed.termsVersion !== notices.termsVersion) {
+      delete values.termsAccepted;
+    }
+    if (parsed.privacyNoticeVersion !== notices.privacyNoticeVersion) {
+      delete values.dataConsent;
+    }
+    return { step, values };
   } catch {
     return null;
   }
@@ -130,6 +155,7 @@ export function writeMentorshipDraft(
   storage: DraftStorage | null | undefined,
   callId: number,
   draft: { step: number; values: Record<string, unknown> },
+  notices: DraftNotices = CURRENT_NOTICES,
 ): void {
   try {
     // Destructured out so the honeypot never reaches storage.
@@ -137,7 +163,12 @@ export function writeMentorshipDraft(
     const { website, ...values } = draft.values;
     storage?.setItem(
       mentorshipDraftKey(callId),
-      JSON.stringify({ version: DRAFT_VERSION, step: draft.step, values }),
+      JSON.stringify({
+        version: DRAFT_VERSION,
+        step: draft.step,
+        ...notices,
+        values,
+      }),
     );
   } catch {
     // Full or blocked storage: the form still works, it just won't survive a

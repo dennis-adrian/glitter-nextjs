@@ -6,6 +6,7 @@ import MentorshipApplicationWizard from "@/app/components/mentorship/mentorship-
 import MentorshipClosed from "@/app/components/mentorship/mentorship-closed";
 import MentorshipFormShell from "@/app/components/mentorship/mentorship-form-shell";
 import { requireFeatureEnabled } from "@/app/lib/feature_flags/helpers";
+import { mentorshipBasesSummary } from "@/app/lib/mentorship/content";
 import {
   MENTORSHIP_APPLY_PATH,
   MENTORSHIP_PATH,
@@ -51,6 +52,7 @@ export default async function MentorshipApplyPage() {
             applicationsCloseAt={call.applicationsCloseAt}
             closesOn={view.closesOnLong}
             resultsOn={view.resultsOn}
+            summary={mentorshipBasesSummary(view)}
           />
         )}
       </MentorshipFormShell>

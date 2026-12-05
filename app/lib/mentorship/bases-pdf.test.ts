@@ -11,7 +11,12 @@ import { MENTORSHIP_TERMS_VERSION } from "@/app/lib/mentorship/content";
 
 describe("buildMentorshipBasesPdf", () => {
   it("builds a PDF of the bases that names its version", async () => {
-    const bytes = await buildMentorshipBasesPdf();
+    const bytes = await buildMentorshipBasesPdf({
+      range: "del 5 al 20 de diciembre de 2026",
+      seats: "2 cupos",
+      resultsOn: "8 de enero de 2027",
+      festival: "el primer festival Glitter del 2027",
+    });
 
     expect(Buffer.from(bytes.slice(0, 5)).toString("latin1")).toBe("%PDF-");
     const pdf = await PDFDocument.load(bytes);

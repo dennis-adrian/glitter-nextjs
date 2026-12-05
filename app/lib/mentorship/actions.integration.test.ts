@@ -129,6 +129,9 @@ function application(overrides: Record<string, unknown> = {}) {
     dataConsent: true,
     termsAccepted: true,
     website: "",
+    // What the form shows, and sends along with the answers.
+    termsVersion: MENTORSHIP_TERMS_VERSION,
+    privacyNoticeVersion: MENTORSHIP_PRIVACY_NOTICE_VERSION,
     ...overrides,
   };
 }
@@ -403,6 +406,27 @@ describeDatabase("submitMentorshipApplication", () => {
         application({ motivation: "a".repeat(1001) }),
       ),
     ).resolves.toEqual({ success: false, message: MENTORSHIP_COPY.tooLong });
+
+    expect(await applicationsFor(callId)).toEqual([]);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("refuses a form that showed another version of the bases or the data note", async () => {
+    const callId = await createCall();
+
+    for (const stale of [
+      { termsVersion: "2026-11-v0" },
+      { privacyNoticeVersion: "2026-11-v0" },
+      { termsVersion: undefined },
+    ]) {
+      await expect(
+        actions.submitMentorshipApplication(callId, application(stale)),
+      ).resolves.toEqual({
+        success: false,
+        message: MENTORSHIP_COPY.termsChanged,
+      });
+    }
+    await runAfterTasks();
 
     expect(await applicationsFor(callId)).toEqual([]);
     expect(sendEmail).not.toHaveBeenCalled();

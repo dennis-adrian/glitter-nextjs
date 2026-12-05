@@ -43,6 +43,33 @@ describe("the application draft", () => {
     });
   });
 
+  it("drops an acceptance given for another version of the bases or the data note", () => {
+    const storage = memoryStorage();
+    const accepted = {
+      step: 2,
+      values: {
+        city: "Sucre",
+        termsAccepted: true,
+        dataConsent: true,
+        imageConsent: true,
+      },
+    };
+    const old = { termsVersion: "v1", privacyNoticeVersion: "p1" };
+    writeMentorshipDraft(storage, 7, accepted, old);
+
+    expect(readMentorshipDraft(storage, 7, old)?.values).toEqual(
+      accepted.values,
+    );
+    // New bases: the answers stay, that one acceptance has to be given again.
+    expect(
+      readMentorshipDraft(storage, 7, { ...old, termsVersion: "v2" })?.values,
+    ).toEqual({ city: "Sucre", dataConsent: true, imageConsent: true });
+    expect(
+      readMentorshipDraft(storage, 7, { ...old, privacyNoticeVersion: "p2" })
+        ?.values,
+    ).toEqual({ city: "Sucre", termsAccepted: true, imageConsent: true });
+  });
+
   it("keeps each round's draft apart", () => {
     const storage = memoryStorage();
     writeMentorshipDraft(storage, 7, { step: 0, values: { city: "Sucre" } });
@@ -54,7 +81,7 @@ describe("the application draft", () => {
     storage.setItem(
       mentorshipDraftKey(7),
       JSON.stringify({
-        version: 1,
+        version: 2,
         step: 99,
         values: {
           fullName: 42,

@@ -27,7 +27,13 @@ import { Button, buttonVariants } from "@/app/components/ui/button";
 import { Form } from "@/app/components/ui/form";
 import { Progress } from "@/app/components/ui/progress";
 import { submitMentorshipApplication } from "@/app/lib/mentorship/actions";
-import { MENTORSHIP_BASES_SUMMARY } from "@/app/lib/mentorship/content";
+import {
+  MENTORSHIP_BASES_SUMMARY_LEAD,
+  MENTORSHIP_BASES_SUMMARY_TITLE,
+  MENTORSHIP_PRIVACY_NOTICE_VERSION,
+  MENTORSHIP_TERMS_VERSION,
+  type MentorshipBasesSummaryPoint,
+} from "@/app/lib/mentorship/content";
 import {
   MENTORSHIP_BASES_PATH,
   MENTORSHIP_BASES_PDF_PATH,
@@ -57,6 +63,8 @@ export type MentorshipApplicationWizardProps = {
   closesOn: string;
   /** "8 de enero de 2027". */
   resultsOn: string;
+  /** "Antes de empezar": the bases in five points, for this round. */
+  summary: MentorshipBasesSummaryPoint[];
 };
 
 const DEFAULT_VALUES: MentorshipFormValues = {
@@ -101,9 +109,9 @@ const subscribeNever = () => () => {};
  * in three steps over one form.
  *
  * Each step validates only its own schema section when it is sent; the full
- * schema runs on the last send, as on the server. Answers live in one react-hook-form
- * instance, so going back loses nothing, and in sessionStorage, so a reload
- * does not either.
+ * schema runs on the last send, as on the server. Answers live in one
+ * react-hook-form instance, so going back loses nothing, and in
+ * sessionStorage, so a reload does not either.
  *
  * The draft lives in sessionStorage, which the server cannot read. The server
  * and the first client render show "Antes de empezar"; once hydrated, the
@@ -118,9 +126,10 @@ export default function MentorshipApplicationWizard(
     () => false,
   );
   return hydrated ? (
-    <Wizard key="client" {...props} restoreDraft />
+    // Keyed by round: another round mounts a fresh form with its own draft.
+    <Wizard key={`client-${props.callId}`} {...props} restoreDraft />
   ) : (
-    <Wizard key="server" {...props} restoreDraft={false} />
+    <Wizard key={`server-${props.callId}`} {...props} restoreDraft={false} />
   );
 }
 
@@ -131,6 +140,7 @@ function Wizard({
   applicationsCloseAt,
   closesOn,
   resultsOn,
+  summary,
 }: MentorshipApplicationWizardProps & { restoreDraft: boolean }) {
   const router = useRouter();
   const [initialDraft] = useState(() =>
@@ -146,38 +156,56 @@ function Wizard({
   const formRef = useRef<HTMLFormElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
-  const today = useMemo(() => mentorshipToday(), []);
-  const context = useMemo(
-    () => ({ today, applicationsOpenAt, applicationsCloseAt }),
-    [today, applicationsOpenAt, applicationsCloseAt],
+  /**
+   * The schema's context as of now. La Paz's date is read at every check,
+   * not once per mount: a form left open past midnight counts the age on the
+   * day it is sent, as the server does.
+   */
+  const contextNow = useCallback(
+    () => ({
+      today: mentorshipToday(),
+      applicationsOpenAt,
+      applicationsCloseAt,
+    }),
+    [applicationsOpenAt, applicationsCloseAt],
   );
+  /** For the date picker's upper bound only; checks read the date afresh. */
+  const [today] = useState(() => mentorshipToday());
 
   /** Which step owns each field, to send a failed full check to its step. */
   const fieldSteps = useMemo(() => {
     const map = new Map<string, number>();
     MENTORSHIP_STEPS.forEach((definition, index) => {
-      const shape = buildMentorshipSectionSchema(context, definition.section)
-        .shape as Record<string, unknown>;
+      const shape = buildMentorshipSectionSchema(
+        contextNow(),
+        definition.section,
+      ).shape as Record<string, unknown>;
       for (const field of Object.keys(shape)) map.set(field, index);
     });
     return map;
-  }, [context]);
+  }, [contextNow]);
 
-  const resolver = useMemo<Resolver<MentorshipFormValues>>(() => {
-    const full = zodResolver(buildMentorshipApplicationSchema(context));
-    const sections = MENTORSHIP_STEPS.map((definition) =>
-      zodResolver(buildMentorshipSectionSchema(context, definition.section)),
-    );
-    // The schemas transform (links, defaults), so their output type differs
-    // from the raw values the steps hold; the submit handler reads the full
-    // schema's output.
-    return ((values, resolverContext, options) =>
-      (fullValidationRef.current ? full : sections[stepRef.current]!)(
-        values as never,
-        resolverContext,
-        options as never,
-      )) as Resolver<MentorshipFormValues>;
-  }, [context]);
+  const resolver = useMemo<Resolver<MentorshipFormValues>>(
+    () =>
+      // The schemas transform (links, defaults), so their output type differs
+      // from the raw values the steps hold; the submit handler reads the full
+      // schema's output.
+      ((values, resolverContext, options) => {
+        const context = contextNow();
+        const schema = fullValidationRef.current
+          ? buildMentorshipApplicationSchema(context)
+          : buildMentorshipSectionSchema(
+              context,
+              MENTORSHIP_STEPS[stepRef.current]!.section,
+            );
+        return zodResolver(schema as never)(
+          values as never,
+          resolverContext,
+          options as never,
+        );
+      }) as Resolver<MentorshipFormValues>,
+    [contextNow],
+  );
 
   const form = useForm<MentorshipFormValues>({
     resolver,
@@ -265,7 +293,7 @@ function Wizard({
     // Under 18: a screen of its own, not an error on the date.
     if (
       step === 0 &&
-      !isMentorshipAgeEligible(form.getValues("birthdate"), today)
+      !isMentorshipAgeEligible(form.getValues("birthdate"), mentorshipToday())
     ) {
       setStepError(null);
       setScreen("underage");
@@ -323,10 +351,13 @@ function Wizard({
     try {
       // The raw input, not `parsed`: the server parses it with the same
       // schema, and the parsed output would not parse again.
-      const result = await submitMentorshipApplication(
-        callId,
-        form.getValues(),
-      );
+      // With them go the versions of the bases and the data note this form
+      // showed, which the server refuses if they are no longer current.
+      const result = await submitMentorshipApplication(callId, {
+        ...form.getValues(),
+        termsVersion: MENTORSHIP_TERMS_VERSION,
+        privacyNoticeVersion: MENTORSHIP_PRIVACY_NOTICE_VERSION,
+      });
       if (result.success) {
         clearMentorshipDraft(browserSessionStorage(), callId);
         setScreen("received");
@@ -441,14 +472,14 @@ function Wizard({
             data-mentorship-focus
             className={mentorshipScreenTitleClassName}
           >
-            {MENTORSHIP_BASES_SUMMARY.title}
+            {MENTORSHIP_BASES_SUMMARY_TITLE}
           </h1>
-          <p className="break-words">{MENTORSHIP_BASES_SUMMARY.lead}</p>
+          <p className="break-words">{MENTORSHIP_BASES_SUMMARY_LEAD}</p>
         </div>
 
         <div className="flex flex-col rounded-[20px] border border-brand-border bg-brand-card px-5 pt-1.5 pb-5">
           <dl>
-            {MENTORSHIP_BASES_SUMMARY.points.map((point) => (
+            {summary.map((point) => (
               <div
                 key={point.title}
                 className="flex flex-col gap-0.5 border-b border-brand-border py-3.5 break-words"
