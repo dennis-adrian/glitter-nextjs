@@ -109,9 +109,10 @@ A three-step form on mobile, like `volunteer-application-wizard.tsx`, with the i
 | Field | Rules |
 | --- | --- |
 | Nombre completo | Required. |
+| Nombre artístico | Optional. The alias the person signs their work with; shown to reviewers to find their work. |
 | Email | Required. Trimmed and lowercased. One application per email per round. |
-| Celular (WhatsApp) | Required. Validated with the existing phone validator. |
-| Fecha de nacimiento | Required. 18 or older on the submission date (La Paz calendar). |
+| Celular (WhatsApp) | Required. The field comes prefilled with `+591`. Validated with the existing phone validator. |
+| Fecha de nacimiento | Required. 18 or older on the submission date (La Paz calendar). Under 18, "Continuar" leads to a friendly stop screen ("Este programa es para mayores de 18 años") with "Volver al programa" and "Corregir mi fecha", not a field error. |
 | Departamento | Required. One of `stateOptions` (`app/lib/utils.ts:211`). |
 | Ciudad | Required, free text. |
 
@@ -119,25 +120,33 @@ A three-step form on mobile, like `volunteer-application-wizard.tsx`, with the i
 
 | Field | Rules |
 | --- | --- |
-| Portafolio | Required link: Instagram, Behance, Drive, etc. |
+| Portafolio | Required link: Instagram, Behance, Drive, etc. Note under the field: "Revisá que el enlace sea público. Si no podemos abrirlo, no podemos evaluarte." |
 | Redes | Optional extra links. |
 | Contanos qué dibujás | Required, up to 500 characters. Style, themes, technique. |
-| ¿Qué te gustaría vender? | Optional, up to 500 characters. Stickers, prints, pins, etc. |
-| ¿Por qué querés participar? | Required, up to 800 characters. |
-| Disponibilidad para reuniones | Optional, up to 300 characters. |
-| ¿Cómo te enteraste? | Required. Instagram, TikTok, amigos, universidad, otro. |
+| ¿Qué te gustaría vender? | Required (it is one of the four criteria), up to 500 characters. Stickers, prints, pins, etc. |
+| ¿Por qué querés participar? | Required, up to 800 characters. Placeholder: "Qué te frena hoy para feriar y qué esperás aprender". |
+| ¿Ya vendiste tu trabajo de alguna forma? | Optional, up to 300 characters. Commissions, online sales. Helps calibrate the mentorship. |
+| ¿Cuántas horas por semana podés dedicarle? | Required select: menos de 2, de 2 a 4, de 4 a 6, más de 6. |
+| ¿Contás con un monto para producir tu primer merch? | Required select: sí, todavía no, no sé cuánto cuesta. |
+| ¿Cómo te enteraste? | Required. Instagram de Glitter, TikTok, Facebook, me lo recomendó un amigo/a, me lo recomendó otro/a ilustrador/a, fui a un festival Glitter, otro. |
 
 **Step 3: Compromisos.** All checkboxes are required.
 
 - "Nunca ferié en ninguna feria" (the self-declaration).
 - "Si vivo fuera de Santa Cruz de la Sierra, me comprometo a viajar por mi cuenta para participar presencialmente del festival que me asignen".
+- "Declaro que el trabajo de mi portafolio es de mi autoría". The AI policy that goes with it is not defined yet.
+- "Me comprometo a asistir a las sesiones y completar las tareas que me asigne mi tutor/a".
 - "Autorizo el uso de mi imagen en fotos y videos del programa y del festival".
-- "Leí y acepto las bases de la convocatoria" (links to `/apadrinamiento/bases`; records the bases version).
 - Data processing consent (records the privacy note version).
+- "Leí y acepto las bases de la convocatoria". The words "bases de la convocatoria" are the link to `/apadrinamiento/bases`, inside the label; there is no separate link line. Records the bases version.
 
 Step 3 has no warning box about the ban: that is covered by the "Antes de empezar" summary and the bases. Submitting with any box unticked fails validation and shows an error on that checkbox.
 
-**After submitting:** a "Postulación recibida" screen, plus a confirmation email (pattern: `app/lib/volunteers/email.ts`).
+**After submitting:** a "Postulación recibida" screen, plus a confirmation email with a copy of the answers (pattern: `app/lib/volunteers/email.ts`).
+
+**Closed round:** after the closing date `/apadrinamiento/postular` shows "La convocatoria cerró el 20 de diciembre" with the results date and no form. On the landing page the buttons are disabled ("Convocatoria cerrada") and the closing block has no "Postular" button.
+
+**Emails** (mockups for each): application received with the copy of the answers; repeated application; selected (confirm by a deadline, 15 January 2027 in the mockup, to be confirmed); not selected; waiting list. The last three belong to phase 3, when statuses are set.
 
 ### 4.5 Submit action
 
@@ -145,7 +154,7 @@ Mirror `app/lib/volunteers/actions.ts`:
 
 - Rate limit per network address and a honeypot field.
 - Re-check everything on the server: the round is open, the feature flag is on, and the Zod schema passes (age, required consents, lengths).
-- One application per email per round. A duplicate gets the same "received" answer and no email, so the form never reveals that an address has already applied.
+- One application per email per round. A duplicate gets the same "received" screen, so the form never reveals that an address has already applied. The first application stands, and that address gets a "Ya teníamos tu postulación" email telling them to reply if they need to correct something.
 - Store the bases version, privacy note version and `consented_at`.
 - Send the email after the response (`after()`).
 
@@ -171,10 +180,11 @@ The public page shows the round that is open, or else the most recent one, as vo
 | --- | --- |
 | `id` | serial |
 | `call_id` | FK to `mentorship_calls`, cascade. |
-| `full_name`, `email`, `phone`, `birthdate` | `email` normalized (check constraint); unique `(call_id, email)`. |
+| `full_name`, `artist_name` (nullable), `email`, `phone`, `birthdate` | `email` normalized (check constraint); unique `(call_id, email)`. |
 | `department`, `city` | |
 | `portfolio_url`, `social_links text[]` | |
-| `art_description`, `product_ideas`, `motivation`, `availability` | Length checks in the database as well as Zod. |
+| `art_description`, `product_ideas`, `motivation`, `sales_experience` (nullable) | Length checks in the database as well as Zod. |
+| `weekly_hours`, `merch_budget` | Enums: `lt_2`, `2_4`, `4_6`, `gt_6`; `yes`, `not_yet`, `unknown_cost`. |
 | `referral_source` | Its own enum, not the volunteer one. |
 | `terms_version`, `privacy_notice_version`, `consented_at` | `consented_at` covers every required declaration in step 3. |
 | `status` | Enum `mentorship_application_status`: `pending`, `shortlisted`, `accepted`, `rejected`, `waitlist`. Phase 1 only writes `pending`. |
@@ -270,7 +280,10 @@ Clauses 9, 10 and 11 carry real consequences. Someone with legal training should
 2. **Sanction numbers.** 2 missed sessions, 2 weeks overdue, 7 days to correct and the one-year period are proposals to confirm, as is counting a festival no-show as non-compliance.
 3. **Selection process.** To confirm: the Glitter team evaluates, and preselected applicants are interviewed between 20 December 2026 and 8 January 2027.
 4. **Data retention.** How long application data is kept is not defined; the bases mockup has a placeholder.
-5. **Target festival.** Described as "el primer festival Glitter del 2027"; `target_festival_id` is set once that festival exists.
+5. **AI policy.** The authorship checkbox needs the policy on AI-generated work; not defined.
+6. **FAQ answers to confirm.** Applications are individual (no duos); Glitter takes no commission on sales; selling by commission or online does not count as having exhibited; no cost figure is given for producing merch.
+7. **Waiting list.** Added to the bases and emails; how many people it holds and until when a place can be offered are not defined.
+8. **Target festival.** Described as "el primer festival Glitter del 2027"; `target_festival_id` is set once that festival exists.
 
 Selection criteria shown on the landing page (final copy):
 
