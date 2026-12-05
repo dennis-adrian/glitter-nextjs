@@ -250,15 +250,12 @@ export const MENTORSHIP_COPY = {
   portfolioHint:
     "Revisá que el enlace sea público. Si no podemos abrirlo, no podemos evaluarte.",
   socialLinksLabel: "Otras redes (opcional)",
-  socialLinksHint:
-    "Escribí tu usuario o pegá el enlace a tu perfil. Abrilo para comprobar que funciona.",
+  socialLinksHint: "Escribí tu usuario o pegá el enlace a tu perfil.",
   socialPlatformLabel: "Red social",
   socialProfileLabel: "Usuario o enlace",
   socialProfilePlaceholder: "@usuario o enlace",
   addSocial: "Agregar red",
   removeSocial: "Quitar red",
-  viewProfile: "Ver perfil",
-  openLink: "Abrir enlace",
   artDescriptionLabel: "Contanos qué dibujás",
   artDescriptionPlaceholder: "Tu estilo, tus temas, la técnica que usás",
   productIdeasLabel: "¿Qué te gustaría vender?",

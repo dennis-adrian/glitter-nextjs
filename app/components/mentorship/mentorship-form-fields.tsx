@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLinkIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { PlusIcon, Trash2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { PhoneInput as InternationalPhoneInput } from "react-international-phone";
@@ -26,10 +26,7 @@ import {
   MENTORSHIP_SOCIAL_PLATFORMS,
   type MentorshipSocialRow,
 } from "@/app/lib/mentorship/definitions";
-import {
-  mentorshipSocialUrl,
-  mentorshipTextLength,
-} from "@/app/lib/mentorship/schema";
+import { mentorshipTextLength } from "@/app/lib/mentorship/schema";
 import { cn } from "@/app/lib/utils";
 
 /**
@@ -195,31 +192,9 @@ export function SelectField({
   );
 }
 
-const externalLinkClassName =
-  "inline-flex min-h-11 max-w-full min-w-0 items-center gap-1.5 text-sm font-semibold text-primary hover:underline";
-
-/**
- * Opens what was typed in a new tab, so the person sees for themselves that
- * the link leads where they mean. Nothing here can check that for them.
- */
-export function TryLink({ href, label }: { href: string; label: string }) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={externalLinkClassName}
-    >
-      <ExternalLinkIcon className="size-4 flex-none" aria-hidden />
-      <span className="min-w-0 wrap-anywhere">{label}</span>
-    </a>
-  );
-}
-
 /**
  * "Otras redes": one row per network, added one at a time. Each row is the
- * network and a username or a link to the profile, and offers the profile
- * it resolves to.
+ * network and a username or a link to the profile.
  */
 export function SocialLinksField({ name }: { name: string }) {
   const { control, setValue, getValues } = useFormContext();
@@ -249,7 +224,6 @@ export function SocialLinksField({ name }: { name: string }) {
         {MENTORSHIP_COPY.socialLinksHint}
       </p>
       {rows.map((row, index) => {
-        const url = mentorshipSocialUrl(row);
         const known = MENTORSHIP_SOCIAL_PLATFORMS.find(
           (candidate) => candidate.value === row.platform,
         );
@@ -332,9 +306,6 @@ export function SocialLinksField({ name }: { name: string }) {
                     />
                   </FormControl>
                   <FormMessage />
-                  {url ? (
-                    <TryLink href={url} label={MENTORSHIP_COPY.viewProfile} />
-                  ) : null}
                 </FormItem>
               )}
             />
