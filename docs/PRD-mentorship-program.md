@@ -159,7 +159,7 @@ Mirror `app/lib/volunteers/actions.ts`:
 | `title` | e.g. "Programa de Apadrinamiento 2027". |
 | `places` | int, > 0. 2 this round. |
 | `applications_open_at`, `applications_close_at` | timestamp; close > open. |
-| `target_festival_id` | Nullable FK to `festivals`. Null until the festival is set; the page then says "el próximo festival Glitter". |
+| `target_festival_id` | Nullable FK to `festivals`. Null until the festival is set; the page then says "el primer festival Glitter del 2027" for this round. |
 | `terms_version` | The bases version for this round. |
 | `created_at`, `updated_at` | |
 
@@ -245,23 +245,36 @@ Access: `admin` only. The dashboard layout also lets in `festival_admin` (`app/(
 
 1. **Objetivo del programa.**
 2. **Quién puede postular.** Ilustradores/as (por ahora), mayores de 18 años, que nunca hayan feriado en ninguna feria, de cualquier ciudad de Bolivia.
-3. **Qué incluye.** Tutoría de 2 a 4 meses con un/a ilustrador/a de Glitter; un espacio en el festival; rejillas (cubos) de regalo.
-4. **Qué no incluye.** Traslados y estadía en Santa Cruz de la Sierra, viáticos, producción de merch y materiales. Each one should be stated explicitly.
+3. **Qué incluye.** Tutoría de 2 a 4 meses con un/a ilustrador/a de Glitter; un espacio sin costo en el primer festival Glitter del 2027; rejillas (cubos) de regalo.
+4. **Qué no incluye.** Traslado y estadía en Santa Cruz de la Sierra, y la producción de merch. Each one should be stated explicitly.
 5. **Modalidad y duración.** Reuniones virtuales o presenciales; modalidad, cantidad, horarios y contenido los define el/la tutor/a.
-6. **Postulación y selección.** Fechas, 2 cupos, criterios, la decisión de Glitter es final, la comunicación es por email.
+6. **Postulación y selección.** Postulaciones del 5 al 20 de diciembre de 2026, 2 cupos. El equipo de Glitter revisa todas las postulaciones y entrevista a quienes preselecciona; su decisión es final. El 8 de enero de 2027 se avisa el resultado por correo a todas las personas que postularon, queden o no. Quien no queda puede volver a postular en próximas convocatorias.
 7. **Compromisos del/la participante.** Asistir a las sesiones, completar las tareas, viajar por su cuenta si vive fuera de Santa Cruz de la Sierra, feriar en el festival asignado, participar en el contenido para las redes sociales de Glitter (fotos, videos y el video testimonial) y, si se le pide, crear contenido propio mostrando su proceso y publicarlo en sus redes.
 8. **Confirmación del espacio.** El espacio se confirma cuando el/la tutor/a considera que la persona está lista. Sin medidas ni sector garantizados.
-9. **Baja del programa.** Causales (no asistir a sesiones, no completar tareas, incumplir el programa). Consecuencias: no puede volver a postular y queda vetado/a de eventos y actividades de Glitter, salvo baja por mutuo acuerdo.
-10. **Uso de imagen.** Autorización obligatoria para fotos y videos del programa y del festival, incluido el contenido para las redes sociales de Glitter.
-11. **Datos personales.** Qué se guarda, para qué y por cuánto tiempo.
-12. **Casos no previstos y modificaciones.**
+9. **Baja del programa.**
+   - Incumplimiento: faltar a 2 sesiones sin avisarle antes al/la tutor/a; pasar más de 2 semanas desde la fecha acordada sin entregar una tarea; no presentarse al festival asignado sin avisar.
+   - Antes de la baja, Glitter avisa por correo y la persona tiene 7 días para ponerse al día.
+   - Sanción: quien es dado/a de baja no puede volver a postular al programa ni feriar en Glitter durante un año desde la fecha de la baja. No hay otra sanción.
+   - Sin sanción: si la persona avisa con anticipación que no puede seguir, o por fuerza mayor (salud, emergencia familiar). En esos casos puede volver a postular.
+10. **Uso de imagen.** Autorización para fotos y videos del programa y del festival, incluido el contenido para las redes sociales de Glitter.
+11. **Datos personales.** Los datos del formulario se guardan para evaluar la postulación y contactar a la persona; falta definir por cuánto tiempo. El carnet de identidad se pide solo a las personas seleccionadas, y las bases dicen para qué: confirmar la identidad y la mayoría de edad, y registrar la participación. No se usa para otra cosa ni se comparte con terceros.
+12. **Cambios y casos no previstos.** Si las bases cambian, se publica la nueva versión en la página, con número y fecha, y se avisa por correo a quienes ya postularon. Lo que las bases no contemplan lo resuelve el equipo de Glitter.
 
-Clauses 9 and 10 carry real consequences, so the team should review their final wording before publishing.
+Clauses 9, 10 and 11 carry real consequences. Someone with legal training should review their final wording before publishing.
 
 ---
 
 ## 9. Open questions
 
-1. **Target festival.** Not set for this round yet; the page says "el próximo festival Glitter" until it is.
-2. **Bases text.** The outline in §8 still has to be written in full and reviewed by the team.
-3. **Selection criteria.** The landing page needs a section on how the winners are chosen. Still to define: the criteria and their weight, who evaluates, whether there is an interview, and the results date. Draft criteria in the mockups: base in illustration, own style, potential to turn the work into products, motivation and commitment.
+1. **Legal review.** The sanction (§8.9), image use (§8.10) and personal data / carnet (§8.11) clauses were written without legal advice.
+2. **Sanction numbers.** 2 missed sessions, 2 weeks overdue, 7 days to correct and the one-year period are proposals to confirm, as is counting a festival no-show as non-compliance.
+3. **Selection process.** To confirm: the Glitter team evaluates, and preselected applicants are interviewed between 20 December 2026 and 8 January 2027.
+4. **Data retention.** How long application data is kept is not defined; the bases mockup has a placeholder.
+5. **Target festival.** Described as "el primer festival Glitter del 2027"; `target_festival_id` is set once that festival exists.
+
+Selection criteria shown on the landing page (final copy):
+
+- **Tu base en ilustración.** Que tu portafolio muestre dominio del dibujo y un trabajo constante.
+- **Tu estilo.** Que tu obra tenga una identidad propia y reconocible.
+- **Potencial para feriar.** Que tu trabajo pueda convertirse en productos como stickers, prints o pines.
+- **Motivación y compromiso.** Por qué querés feriar y si podés sostener el programa de 2 a 4 meses.
