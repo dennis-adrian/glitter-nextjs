@@ -32,7 +32,7 @@ The website runs the public call ("convocatoria"): a short landing page, the ful
 | Space confirmation | The space is confirmed only when the tutor says the mentee is ready. |
 | Removal | The program can drop a mentee who breaks the rules: misses the tutor's sessions, doesn't complete assigned tasks, or fails the program in any other way. |
 | Needs more time | A mentee who is doing fine but isn't ready yet moves to the next festival. That is not a drop and carries no ban. |
-| Consequence of leaving | Anyone dropped, or who leaves, can't apply again and is banned from all Glitter events and activities, **unless** the exit was a mutual agreement. The team also recognizes people in person, so the ban doesn't depend on the email they used. |
+| Consequence of leaving | Someone dropped for non-compliance (§8.10) can't apply to the program again or exhibit at Glitter festivals, indefinitely. There is no other sanction: it does not cover other Glitter events or activities. There is no sanction when the person gives advance notice that they can't continue, or in a case of force majeure (health, family emergency); they can apply again. The team also recognizes people in person, so the ban doesn't depend on the email they used. |
 | Identity data | Name and phone at application. The ID number (carnet de identidad) is collected only from the selected mentees, at acceptance. |
 | Round dates | Applications open 5 December 2026 and close 20 December 2026 (La Paz time). |
 | Admin access | Applications are visible to `admin` only, not `festival_admin`. |
@@ -169,8 +169,11 @@ Mirror `app/lib/volunteers/actions.ts`:
 | `places` | int, > 0. 2 this round. |
 | `applications_open_at`, `applications_close_at` | timestamp; close > open. |
 | `target_festival_id` | Nullable FK to `festivals`. Null until the festival is set; the page then says "el primer festival Glitter del 2027" for this round. |
-| `terms_version` | The bases version for this round. |
 | `created_at`, `updated_at` | |
+
+The bases version is not per round: the bases are one text for the whole site, versioned in the content module (§4.3), and each application records the version it accepted. A change to the bases mid-round bumps that version; a form that showed the old one is asked to reload and accept again.
+
+A round also keeps `results_on`, the La Paz day applicants are told the result, so the pages and emails take that date from the row.
 
 The public page shows the round that is open, or else the most recent one, as volunteers do. Until phase 3 adds a setup page, the first round is inserted with a one-off script: opens 2026-12-05, closes 2026-12-20 (end of day, La Paz), 2 places, no target festival yet.
 
@@ -233,9 +236,9 @@ Access: `admin` only. The dashboard layout also lets in `festival_admin` (`app/(
 
 - Change status (shortlist, accept, reject, waitlist), with who and when.
 - Internal notes, one row per note (`volunteer_application_notes` pattern).
-- A round setup page: dates, places, target festival, bases version.
+- A round setup page: dates, places, target festival.
 - Emails when accepted or rejected.
-- Flag an application whose email matches someone who left a previous round without a mutual agreement (see phase 4).
+- Flag an application whose email matches someone dropped from a previous round for non-compliance (see phase 4).
 
 ### Phase 4: the mentorship
 
@@ -243,9 +246,16 @@ Access: `admin` only. The dashboard layout also lets in `festival_admin` (`app/(
 - **Account and identity.** A stand reservation belongs to a user, so an accepted mentee creates a Glitter account with the same email when accepted. Link it to the application. This is also when the ID number is collected, together with the signed commitment: only the selected mentees give it, so the site never stores ID numbers for people who weren't chosen.
 - **More time.** A mentee who is doing fine but isn't ready moves to the next festival: change the mentorship's target festival and planned end. No exit is recorded.
 - **Tutor confirms readiness**, then an admin assigns the free space through the stand grant (§6). Rejillas are a gift, so they're only a note, not a store order.
-- **Exits.** Record the kind of exit: `completed`, `dropped` (by the program: missed sessions, tasks not done, failed), `withdrew`, or `mutual_agreement`. Plus a reason, who and when. A `dropped` or `withdrew` exit:
-  - blocks future applications (matched by email and by the ID number collected at acceptance), and
-  - bans them from Glitter events and activities: an account-level ban or sanction if they have an account, and a check against the same identity for volunteer applications and participant sign-up if they don't.
+- **Exits.** Record the kind of exit, plus a reason, who and when:
+  - `completed`.
+  - `dropped`: by the program, for non-compliance as the bases define it (§8.10), after the 7-day notice, or directly for generative AI use.
+  - `withdrew`: the person gave advance notice that they can't continue, or it was force majeure.
+
+  Only a `dropped` exit carries the sanction of §8.10, and only that one:
+  - it blocks future applications to the program (matched by email and by the ID number collected at acceptance), and
+  - it blocks exhibiting at Glitter festivals: a sanction on the account that stops stand reservations if they have one, and a check against the same identity at participant sign-up if they don't.
+
+  It does not touch other Glitter events or activities, such as volunteering or talks. A `withdrew` exit carries no sanction, and the person can apply again.
 - **Badge.** "Apadrinado/a Glitter" on the public profile once they exhibit.
 - **Possibly later:** a tutor view of their mentee, tracking sponsor contributions, other categories.
 
