@@ -36,7 +36,7 @@ The website runs the public call ("convocatoria"): a short landing page, the ful
 | Identity data | Name and phone at application. The ID number (carnet de identidad) is collected only from the selected mentees, at acceptance. |
 | Round dates | Applications open 5 December 2026 and close 20 December 2026 (La Paz time). |
 | Admin access | Applications are visible to `admin` only, not `festival_admin`. |
-| Image and video | Consent is **required** to apply. Mentees are expected to take part in content for Glitter's social media during the program and the festival (photos, videos, the testimonial video). |
+| Image and video | Consent is **required** to apply. Mentees are expected to take part in content for Glitter's social media during the program and the festival (photos, videos, the testimonial video). They may also be asked to create their own content showing the process and publish it on their own accounts. |
 | Sponsors | Not mentioned in the call. If a brand or university sponsors a mentee's merch later, Glitter tells them during the program. |
 
 ---
@@ -245,7 +245,7 @@ Access: `admin` only. The dashboard layout also lets in `festival_admin` (`app/(
 4. **Qué no incluye.** Traslados y estadía en Santa Cruz de la Sierra, viáticos, producción de merch y materiales. Each one should be stated explicitly.
 5. **Modalidad y duración.** Reuniones virtuales o presenciales; modalidad, cantidad, horarios y contenido los define el/la tutor/a.
 6. **Postulación y selección.** Fechas, 2 cupos, criterios, la decisión de Glitter es final, la comunicación es por email.
-7. **Compromisos del/la participante.** Asistir a las sesiones, completar las tareas, viajar por su cuenta si vive fuera de Santa Cruz de la Sierra, feriar en el festival asignado, participar en el contenido para las redes sociales de Glitter (fotos, videos y el video testimonial).
+7. **Compromisos del/la participante.** Asistir a las sesiones, completar las tareas, viajar por su cuenta si vive fuera de Santa Cruz de la Sierra, feriar en el festival asignado, participar en el contenido para las redes sociales de Glitter (fotos, videos y el video testimonial) y, si se le pide, crear contenido propio mostrando su proceso y publicarlo en sus redes.
 8. **Confirmación del espacio.** El espacio se confirma cuando el/la tutor/a considera que la persona está lista. Sin medidas ni sector garantizados.
 9. **Baja del programa.** Causales (no asistir a sesiones, no completar tareas, incumplir el programa). Consecuencias: no puede volver a postular y queda vetado/a de eventos y actividades de Glitter, salvo baja por mutuo acuerdo.
 10. **Uso de imagen.** Autorización obligatoria para fotos y videos del programa y del festival, incluido el contenido para las redes sociales de Glitter.
