@@ -85,7 +85,8 @@ The structure mirrors `app/(site)/(routes)/voluntarios/page.tsx`: hero, a few sh
 4. **Cómo elegimos.** How the two mentees are selected: what is evaluated and by which parameters, plus the "no somos una escuela de dibujo" statement. The criteria themselves are still to be defined (§9).
 5. **Cómo funciona.** You apply → Glitter selects 2 people → mentoring with your tutor → your tutor confirms your space → you exhibit at Glitter.
 6. **Tu compromiso.** Attend your tutor's sessions and complete the tasks. If you're dropped or leave without an agreement, you can't apply again or take part in Glitter events. Stated plainly here, with the detail in the bases.
-7. **Call to action.** "Postular", "Leer las bases", "Descargar bases (PDF)".
+7. **Preguntas frecuentes.** Placed before "Tu compromiso" on the page. Account needed to apply (no, only an email); already exhibited (not eligible); other categories (illustration only for now); cost (tutoring, space and rejillas are free; travel, lodging and merch production are on the participant); virtual or in person (the tutor decides); needing more time (moves to the next festival).
+8. **Call to action.** The dated main button, "Leer las bases", "Descargar bases (PDF)".
 
 Also: metadata, canonical URL and an Open Graph image like `/voluntarios`. Once the flag is on, link the page from the links page and a marketing banner.
 
