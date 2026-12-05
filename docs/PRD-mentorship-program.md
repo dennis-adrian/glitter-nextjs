@@ -128,7 +128,7 @@ A three-step form on mobile, like `volunteer-application-wizard.tsx`, with the i
 | ¿Ya vendiste tu trabajo de alguna forma? | Optional, up to 300 characters. Commissions, online sales. Helps calibrate the mentorship. |
 | ¿Cuántas horas por semana podés dedicarle? | Required select: menos de 2, de 2 a 4, de 4 a 6, más de 6. |
 | ¿Contás con un monto para producir tu primer merch? | Required select: sí, todavía no, no sé cuánto cuesta. |
-| ¿Cómo te enteraste? | Required. Instagram de Glitter, TikTok, Facebook, me lo recomendó un amigo/a, me lo recomendó otro/a ilustrador/a, fui a un festival Glitter, otro. |
+| ¿Cómo te enteraste? | Required. Instagram de Glitter, TikTok, Facebook, me lo recomendó un/a amigo/a, me lo recomendó otro/a ilustrador/a, fui a un festival Glitter, otro. |
 
 **Step 3: Compromisos.** All checkboxes are required.
 
@@ -271,6 +271,10 @@ Access: `admin` only. The dashboard layout also lets in `festival_admin` (`app/(
 12. **Cambios y casos no previstos.** Si las bases cambian, se publica la nueva versión en la página, con número y fecha, y se avisa por correo a quienes ya postularon. Lo que las bases no contemplan lo resuelve el equipo de Glitter.
 
 Clauses 9, 10 and 11 carry real consequences. Someone with legal training should review their final wording before publishing.
+
+---
+
+Inclusive language, for every text of the program: use the slash form (tutor/a, ilustrador/a, ilustradores/as, un/a, listo/a) or a neutral wording ("las personas seleccionadas", "quienes postularon"). Never the masculine alone. The one exception is the hero question, which spells it out: "¿Sos ilustrador o ilustradora…?".
 
 ---
 
