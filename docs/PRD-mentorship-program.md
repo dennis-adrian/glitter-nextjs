@@ -74,7 +74,12 @@ The routes are gated with a feature flag ("A whole route", `docs/ARCHITECTURE-fe
 
 The structure mirrors `app/(site)/(routes)/voluntarios/page.tsx`: hero, a few short sections, call to action.
 
-1. **Hero.** "Programa de Apadrinamiento Glitter", one line on what it is, "2 cupos", the closing date, and a "Postular" button (or "Convocatoria cerrada").
+1. **Hero.** "Programa de Apadrinamiento Glitter", one line on what it is, and two buttons: the main one and "Leer las bases". No facts block: the opening date lives in "Cómo funciona" and the two spots in "Cómo elegimos". The main button follows the call's dates, and the header and closing buttons follow the same rule:
+   - Opening date set and not reached: disabled, "Postulá desde el 5 de diciembre".
+   - Open: links to the form, "Postulá hasta el 20 de diciembre".
+   - Closed with no upcoming opening date: disabled, "Convocatoria cerrada".
+
+   All copy uses voseo ("Postulá", never "Postula").
 2. **Qué incluye.** A tutor (an experienced Glitter illustrator) for two to four months; a space at the festival; your rejillas, as a gift.
 3. **Quién puede postular.** Illustrators (for now), 18 or older, who have never exhibited. From anywhere in Bolivia, travelling to Santa Cruz on their own.
 4. **Cómo elegimos.** How the two mentees are selected: what is evaluated and by which parameters, plus the "no somos una escuela de dibujo" statement. The criteria themselves are still to be defined (§9).
