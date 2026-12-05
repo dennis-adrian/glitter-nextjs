@@ -203,6 +203,7 @@ export const MENTORSHIP_COPY = {
   portfolioHint:
     "Revisá que el enlace sea público. Si no podemos abrirlo, no podemos evaluarte.",
   socialLinksLabel: "Otras redes (opcional)",
+  socialLinksHint: "Si son varias, separalas con un espacio.",
   artDescriptionLabel: "Contanos qué dibujás",
   artDescriptionPlaceholder: "Tu estilo, tus temas, la técnica que usás",
   productIdeasLabel: "¿Qué te gustaría vender?",
@@ -248,6 +249,7 @@ export const MENTORSHIP_COPY = {
   answerRequired: "Completá este campo.",
   optionRequired: "Elegí una opción.",
   tooLong: "Es demasiado largo.",
+  textInvalid: "Tiene caracteres que no podemos guardar. Volvé a escribirlo.",
   commitmentRequired: "Marcá esta casilla para postular.",
   reviewFields: "Revisá los campos marcados.",
   notOpen: "La convocatoria no está abierta.",

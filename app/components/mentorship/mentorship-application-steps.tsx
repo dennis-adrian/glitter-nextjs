@@ -105,6 +105,7 @@ export function WorkStep() {
       <TextField
         name="socialLinks"
         label={MENTORSHIP_COPY.socialLinksLabel}
+        hint={MENTORSHIP_COPY.socialLinksHint}
         inputMode="url"
         autoCapitalize="none"
         autoCorrect="off"

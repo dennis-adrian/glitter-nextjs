@@ -64,7 +64,11 @@ export function normalizeMentorshipUrl(value: string): string {
  * `https://@cami.dibuja` parses with "cami.dibuja" as its host.
  */
 export function isMentorshipLink(link: string): boolean {
-  return !/^(https?:\/\/)?@/i.test(link) && isHttpUrl(link);
+  if (/^(https?:\/\/)?@/i.test(link) || !isHttpUrl(link)) return false;
+  // "mailto:a@b.com" and "user:pass@site.com" gain a scheme and then parse
+  // as a site reached with credentials. Neither is a link to someone's work.
+  const url = new URL(link);
+  return url.username === "" && url.password === "";
 }
 
 /**
@@ -96,17 +100,22 @@ export function mentorshipTextLength(value: string): number {
 const withinLength = (max: number) => (value: string) =>
   mentorshipTextLength(value) <= max;
 
+/** Postgres `text` cannot hold a NUL, so the insert would fail on one. */
+const withoutNul = (value: string) => !value.includes("\u0000");
+
 const requiredText = (message: string, max = 200) =>
   z
     .string({ error: message })
     .trim()
     .min(1, message)
+    .refine(withoutNul, { error: MENTORSHIP_COPY.textInvalid })
     .refine(withinLength(max), { error: MENTORSHIP_COPY.tooLong });
 
 const optionalText = (max: number) =>
   z
     .string()
     .trim()
+    .refine(withoutNul, { error: MENTORSHIP_COPY.textInvalid })
     .refine(withinLength(max), { error: MENTORSHIP_COPY.tooLong })
     .optional()
     .transform((value) => (value ? value : null));

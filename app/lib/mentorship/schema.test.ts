@@ -206,6 +206,15 @@ describe("buildMentorshipApplicationSchema", () => {
       ).toEqual([MENTORSHIP_COPY.tooLong]);
     });
 
+    it.each(["fullName", "city", "motivation", "salesExperience"])(
+      "rejects a NUL character in %s, which the database cannot store",
+      (field) => {
+        expect(
+          messagesFor(parse({ [field]: "Cami\u0000la Rojas" }), field),
+        ).toEqual([MENTORSHIP_COPY.textInvalid]);
+      },
+    );
+
     it("does not count the spaces around an answer", () => {
       expect(parse({ motivation: ` ${"a".repeat(1000)} ` }).success).toBe(true);
     });
@@ -244,6 +253,21 @@ describe("buildMentorshipApplicationSchema", () => {
       expect(messagesFor(parse({ portfolioUrl }), "portfolioUrl")).toEqual([
         MENTORSHIP_COPY.linkInvalid,
       ]);
+    });
+
+    it.each([
+      "mailto:cami@example.com",
+      "cami:secreto@behance.net/cami",
+      "https://cami@behance.net",
+      "ftp://behance.net/cami",
+      "javascript:alert(1)",
+    ])("rejects %j: not a plain web link", (portfolioUrl) => {
+      expect(messagesFor(parse({ portfolioUrl }), "portfolioUrl")).toEqual([
+        MENTORSHIP_COPY.linkInvalid,
+      ]);
+      expect(
+        messagesFor(parse({ socialLinks: portfolioUrl }), "socialLinks"),
+      ).toEqual([MENTORSHIP_COPY.linkInvalid]);
     });
 
     it("completes a link pasted without its scheme", () => {

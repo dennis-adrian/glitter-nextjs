@@ -449,13 +449,20 @@ describeDatabase("submitMentorshipApplication", () => {
   it("stops a flood from one network address", async () => {
     const callId = await createCall();
     const results = [];
-    for (let attempt = 0; attempt < 61; attempt += 1) {
-      results.push(
-        await actions.submitMentorshipApplication(
-          callId,
-          application({ website: "bot" }),
-        ),
-      );
+    // The limit counts per clock hour: with the clock held, the 61 requests
+    // cannot straddle the turn of one.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date() });
+    try {
+      for (let attempt = 0; attempt < 61; attempt += 1) {
+        results.push(
+          await actions.submitMentorshipApplication(
+            callId,
+            application({ website: "bot" }),
+          ),
+        );
+      }
+    } finally {
+      vi.useRealTimers();
     }
 
     expect(results.slice(0, 60).every((result) => result.success)).toBe(true);

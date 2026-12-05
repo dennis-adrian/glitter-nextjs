@@ -168,12 +168,11 @@ Mirror `app/lib/volunteers/actions.ts`:
 | `title` | e.g. "Programa de Apadrinamiento 2027". |
 | `places` | int, > 0. 2 this round. |
 | `applications_open_at`, `applications_close_at` | timestamp; close > open. |
+| `results_on` | date, required, no default. The La Paz calendar day applicants are told the result; the pages and emails take that date from the row. |
 | `target_festival_id` | Nullable FK to `festivals`. Null until the festival is set; the page then says "el primer festival Glitter del 2027" for this round. |
 | `created_at`, `updated_at` | |
 
 The bases version is not per round: the bases are one text for the whole site, versioned in the content module (§4.3), and each application records the version it accepted. A change to the bases mid-round bumps that version; a form that showed the old one is asked to reload and accept again.
-
-A round also keeps `results_on`, the La Paz day applicants are told the result, so the pages and emails take that date from the row.
 
 The public page shows the round that is open, or else the most recent one, as volunteers do. Until phase 3 adds a setup page, the first round is inserted with a one-off script: opens 2026-12-05, closes 2026-12-20 (end of day, La Paz), 2 places, no target festival yet.
 

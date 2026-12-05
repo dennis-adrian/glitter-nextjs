@@ -35,23 +35,28 @@ const FIRST_CALL = {
 const LOCK_KEY = 2027_0105;
 
 async function main() {
-  const result = await db.transaction(async (tx) => {
-    // Two runs at once wait here, so the second sees the first one's round.
-    await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_KEY})`);
+  const result = await db.transaction(
+    async (tx) => {
+      // Two runs at once wait here, so the second sees the first one's round.
+      await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_KEY})`);
 
-    const [existing] = await tx
-      .select({ id: mentorshipCalls.id })
-      .from(mentorshipCalls)
-      .where(eq(mentorshipCalls.title, FIRST_CALL.title))
-      .limit(1);
-    if (existing) return { id: existing.id, created: false };
+      const [existing] = await tx
+        .select({ id: mentorshipCalls.id })
+        .from(mentorshipCalls)
+        .where(eq(mentorshipCalls.title, FIRST_CALL.title))
+        .limit(1);
+      if (existing) return { id: existing.id, created: false };
 
-    const [created] = await tx
-      .insert(mentorshipCalls)
-      .values(FIRST_CALL)
-      .returning({ id: mentorshipCalls.id });
-    return { id: created!.id, created: true };
-  });
+      const [created] = await tx
+        .insert(mentorshipCalls)
+        .values(FIRST_CALL)
+        .returning({ id: mentorshipCalls.id });
+      return { id: created!.id, created: true };
+    },
+    // Each statement sees what committed before it: the lookup after the
+    // wait must see the other run's round, whatever the database's default.
+    { isolationLevel: "read committed" },
+  );
 
   console.info(
     result.created
