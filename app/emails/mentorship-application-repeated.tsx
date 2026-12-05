@@ -44,7 +44,8 @@ export default function MentorshipApplicationRepeatedEmailTemplate({
             >
               Ya teníamos tu postulación
             </Text>
-            <Text style={styles.text}>
+            {/* A first name can be one long token; it still has to wrap. */}
+            <Text style={{ ...styles.text, overflowWrap: "anywhere" }}>
               Hola, {firstName}. Recibimos otra postulación con este correo,
               pero se puede postular una sola vez por convocatoria.
             </Text>

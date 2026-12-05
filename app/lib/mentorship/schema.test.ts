@@ -240,6 +240,31 @@ describe("buildMentorshipApplicationSchema", () => {
       expect(normalizeMentorshipUrl("http://cami.art")).toBe("http://cami.art");
     });
 
+    it("tells other networks apart by spaces, keeping a URL's own commas", () => {
+      const result = parse({
+        socialLinks:
+          "behance.net/cami;  example.com/a,b;c?x=1,2\ntiktok.com/@cami,",
+      });
+      expect(result.success).toBe(true);
+      if (!result.success) return;
+      expect(result.data.socialLinks).toEqual([
+        "https://behance.net/cami",
+        "https://example.com/a,b;c?x=1,2",
+        "https://tiktok.com/@cami",
+      ]);
+    });
+
+    it("reports a bad link on the field itself, where the form shows it", () => {
+      const result = parse({ socialLinks: "behance.net/cami @cami" });
+      expect(result.success).toBe(false);
+      if (result.success) return;
+      expect(
+        result.error.issues
+          .filter((issue) => issue.path[0] === "socialLinks")
+          .map((issue) => issue.path),
+      ).toEqual([["socialLinks"]]);
+    });
+
     it("rejects other networks that are not links, and more than five", () => {
       expect(
         messagesFor(parse({ socialLinks: "@cami" }), "socialLinks"),

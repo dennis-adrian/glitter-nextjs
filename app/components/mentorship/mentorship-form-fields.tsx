@@ -211,7 +211,7 @@ function PhoneControl({
 }) {
   const { error, formItemId, formMessageId } = useFormField();
   return (
-    <div className="min-w-0 [&_.react-international-phone-country-selector-button]:h-11 [&_.react-international-phone-country-selector-button]:bg-card! [&_.react-international-phone-input]:h-11 [&_.react-international-phone-input]:min-w-0 [&_.react-international-phone-input]:flex-1 [&_.react-international-phone-input]:bg-card! [&_.react-international-phone-input]:text-base [&_.react-international-phone-input-container]:flex">
+    <div className="min-w-0 [&_.react-international-phone-country-selector-button]:h-11! [&_.react-international-phone-country-selector-button]:bg-card! [&_.react-international-phone-input]:h-11! [&_.react-international-phone-input]:min-w-0 [&_.react-international-phone-input]:flex-1 [&_.react-international-phone-input]:bg-card! [&_.react-international-phone-input]:text-base [&_.react-international-phone-input-container]:flex">
       <InternationalPhoneInput
         className="phone-input"
         value={value}

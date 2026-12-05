@@ -58,6 +58,23 @@ export function normalizeMentorshipUrl(value: string): string {
   return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
 }
 
+/**
+ * "a.com/x, b.com/y" → both links. Links are told apart by whitespace only,
+ * so a comma or semicolon inside a URL stays in it; one left at the end of a
+ * link by someone listing them is dropped.
+ */
+export function parseMentorshipLinks(value: string | undefined): string[] {
+  return [
+    ...new Set(
+      (value ?? "")
+        .split(/\s+/)
+        .map((link) => link.replace(/[,;]+$/, ""))
+        .filter(Boolean)
+        .map(normalizeMentorshipUrl),
+    ),
+  ];
+}
+
 const requiredText = (message: string, max = 200) =>
   z
     .string({ error: message })
@@ -141,29 +158,26 @@ function sectionShapes(ctx: MentorshipSchemaContext) {
             .max(MENTORSHIP_URL_MAX_LENGTH, MENTORSHIP_COPY.tooLong)
             .refine(isHttpUrl, { error: MENTORSHIP_COPY.linkInvalid }),
         ),
-      /** Typed as one line; stored as a list of links. */
+      /**
+       * Typed as one line, links apart by spaces; stored as a list. Every
+       * check reports on the field itself, where the form shows it.
+       */
       socialLinks: z
         .string()
         .max(2000, MENTORSHIP_COPY.tooLong)
         .optional()
-        .transform((value) => [
-          ...new Set(
-            (value ?? "")
-              .split(/[\s,;]+/)
-              .filter(Boolean)
-              .map(normalizeMentorshipUrl),
-          ),
-        ])
-        .pipe(
-          z
-            .array(
-              z
-                .string()
-                .max(MENTORSHIP_URL_MAX_LENGTH, MENTORSHIP_COPY.tooLong)
-                .refine(isHttpUrl, { error: MENTORSHIP_COPY.linkInvalid }),
-            )
-            .max(MENTORSHIP_MAX_SOCIAL_LINKS, MENTORSHIP_COPY.tooManyLinks),
-        ),
+        .transform(parseMentorshipLinks)
+        .refine(
+          (links) =>
+            links.every(
+              (link) =>
+                link.length <= MENTORSHIP_URL_MAX_LENGTH && isHttpUrl(link),
+            ),
+          { error: MENTORSHIP_COPY.linkInvalid },
+        )
+        .refine((links) => links.length <= MENTORSHIP_MAX_SOCIAL_LINKS, {
+          error: MENTORSHIP_COPY.tooManyLinks,
+        }),
       artDescription: requiredText(
         MENTORSHIP_COPY.answerRequired,
         MENTORSHIP_ART_DESCRIPTION_MAX_LENGTH,

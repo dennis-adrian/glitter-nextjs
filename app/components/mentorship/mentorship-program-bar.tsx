@@ -37,7 +37,13 @@ export default function MentorshipProgramBar({
             {MENTORSHIP_COPY.basesLink}
           </Link>
         )}
-        <MentorshipApplyButton view={view} size="default" compact />
+        {/* "Postular" while open; before and after, the label says why the
+            button is off: the opening date, or that the round closed. */}
+        <MentorshipApplyButton
+          view={view}
+          size="default"
+          compact={view.state === "open"}
+        />
       </div>
     </nav>
   );

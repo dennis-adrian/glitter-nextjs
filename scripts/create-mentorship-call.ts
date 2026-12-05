@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { MENTORSHIP_TERMS_VERSION } from "@/app/lib/mentorship/content";
 import { db, pool } from "@/db";
@@ -12,39 +12,51 @@ import { mentorshipCalls } from "@/db/schema";
  *   POSTGRES_URL=… pnpm exec tsx scripts/create-mentorship-call.ts
  *
  * It writes to whatever POSTGRES_URL resolves to, so check that first.
+ * Importing `@/db` validates the whole server environment (env.ts), so
+ * CLERK_SECRET_KEY, RESEND_API_KEY and UPLOADTHING_TOKEN have to be set as
+ * well, as for `pnpm migrate`; the script uses none of them.
  *
  * Columns are `timestamp` holding UTC wall-clock. La Paz is UTC−4 all year:
- * the round opens at 00:00 on 5 December 2026 and closes at the end of
- * 20 December 2026, both on La Paz's clock.
+ * the round opens at 00:00 on 5 December 2026 and closes with the last
+ * millisecond of 20 December 2026, both on La Paz's clock.
  */
 const FIRST_CALL = {
   title: "Programa de Apadrinamiento 2027",
   places: 2,
   applicationsOpenAt: new Date("2026-12-05T04:00:00.000Z"),
-  applicationsCloseAt: new Date("2026-12-21T03:59:59.000Z"),
+  applicationsCloseAt: new Date("2026-12-21T03:59:59.999Z"),
   resultsOn: "2027-01-08",
   targetFestivalId: null,
   termsVersion: MENTORSHIP_TERMS_VERSION,
 };
 
-async function main() {
-  const [existing] = await db
-    .select({ id: mentorshipCalls.id })
-    .from(mentorshipCalls)
-    .where(eq(mentorshipCalls.title, FIRST_CALL.title))
-    .limit(1);
-  if (existing) {
-    console.info(
-      `"${FIRST_CALL.title}" already exists (id ${existing.id}); nothing to do.`,
-    );
-    return;
-  }
+/** Any constant: it only has to be the same in every run of this script. */
+const LOCK_KEY = 2027_0105;
 
-  const [created] = await db
-    .insert(mentorshipCalls)
-    .values(FIRST_CALL)
-    .returning({ id: mentorshipCalls.id });
-  console.info(`Created "${FIRST_CALL.title}" (id ${created!.id}).`);
+async function main() {
+  const result = await db.transaction(async (tx) => {
+    // Two runs at once wait here, so the second sees the first one's round.
+    await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_KEY})`);
+
+    const [existing] = await tx
+      .select({ id: mentorshipCalls.id })
+      .from(mentorshipCalls)
+      .where(eq(mentorshipCalls.title, FIRST_CALL.title))
+      .limit(1);
+    if (existing) return { id: existing.id, created: false };
+
+    const [created] = await tx
+      .insert(mentorshipCalls)
+      .values(FIRST_CALL)
+      .returning({ id: mentorshipCalls.id });
+    return { id: created!.id, created: true };
+  });
+
+  console.info(
+    result.created
+      ? `Created "${FIRST_CALL.title}" (id ${result.id}).`
+      : `"${FIRST_CALL.title}" already exists (id ${result.id}); nothing to do.`,
+  );
 }
 
 main()

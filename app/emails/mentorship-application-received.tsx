@@ -66,7 +66,8 @@ export default function MentorshipApplicationReceivedEmailTemplate({
             >
               Recibimos tu postulación
             </Text>
-            <Text style={styles.text}>
+            {/* A first name can be one long token; it still has to wrap. */}
+            <Text style={{ ...styles.text, overflowWrap: "anywhere" }}>
               Hola, {firstName}. Gracias por postular al Programa de
               Apadrinamiento Glitter.
             </Text>

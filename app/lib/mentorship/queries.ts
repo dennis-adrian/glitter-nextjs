@@ -1,10 +1,9 @@
 import "server-only";
 
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { cache } from "react";
 
 import type { MentorshipCall } from "@/app/lib/mentorship/definitions";
-import { mentorshipCallState } from "@/app/lib/mentorship/format";
 import { db } from "@/db";
 import { festivals, mentorshipCalls } from "@/db/schema";
 
@@ -22,34 +21,27 @@ const callColumns = {
 };
 
 /**
- * The round to show out of `calls` (newest opening first): the one that is
- * open, or else the most recent one, which is either still to open or the
- * last one that closed.
+ * The round `/apadrinamiento` shows: the one that is open, or else the most
+ * recent one, which is either still to open or the last one that closed.
+ * Null when none has been created.
  */
-export function pickCurrentMentorshipCall(
-  calls: MentorshipCall[],
-  now: Date = new Date(),
-): MentorshipCall | null {
-  return (
-    calls.find((call) => mentorshipCallState(call, now) === "open") ??
-    calls[0] ??
-    null
-  );
-}
-
-/** The round `/apadrinamiento` shows. Null when none has been created. */
 export const fetchCurrentMentorshipCall = cache(
   async (): Promise<MentorshipCall | null> => {
-    const calls = await db
+    const now = new Date();
+    const [call] = await db
       .select(callColumns)
       .from(mentorshipCalls)
       .leftJoin(festivals, eq(festivals.id, mentorshipCalls.targetFestivalId))
       .orderBy(
+        // The open round first, however many newer ones are scheduled.
+        desc(
+          sql`(${mentorshipCalls.applicationsOpenAt} <= ${now} and ${mentorshipCalls.applicationsCloseAt} >= ${now})`,
+        ),
         desc(mentorshipCalls.applicationsOpenAt),
         desc(mentorshipCalls.id),
       )
-      .limit(10);
-    return pickCurrentMentorshipCall(calls);
+      .limit(1);
+    return call ?? null;
   },
 );
 
