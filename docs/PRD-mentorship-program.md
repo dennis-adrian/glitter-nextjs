@@ -124,7 +124,7 @@ A three-step form on mobile, like `volunteer-application-wizard.tsx`, with the i
 | Redes | Optional extra links. |
 | Contanos qué dibujás | Required, up to 500 characters. Style, themes, technique. |
 | ¿Qué te gustaría vender? | Required (it is one of the four criteria), up to 500 characters. Stickers, prints, pins, etc. |
-| ¿Por qué querés participar? | Required, up to 800 characters. Placeholder: "Qué te frena hoy para feriar y qué esperás aprender". |
+| ¿Por qué querés participar? | Required, up to 1000 characters. Placeholder: "Qué te frena hoy para feriar y qué esperás aprender". |
 | ¿Ya vendiste tu trabajo de alguna forma? | Optional, up to 300 characters. Commissions, online sales. Helps calibrate the mentorship. |
 | ¿Cuántas horas por semana podés dedicarle? | Required select: menos de 2, de 2 a 4, de 4 a 6, más de 6. |
 | ¿Contás con un monto para producir tu primer merch? | Required select: sí, todavía no, no sé cuánto cuesta. |
