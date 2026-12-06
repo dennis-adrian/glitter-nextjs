@@ -235,6 +235,8 @@ export default function MentorshipCallForm({
               className="min-h-11 sm:w-auto md:min-h-10"
               wrap
               disabled={form.formState.isSubmitting || isConfirming}
+              loading={isConfirming}
+              loadingLabel="Guardando..."
               label={isNew ? "Crear convocatoria" : "Guardar cambios"}
               submittingLabel="Guardando..."
             />

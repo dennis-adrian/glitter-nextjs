@@ -9682,8 +9682,22 @@ export const mentorshipResultEmails = pgTable(
       .notNull()
       .references(() => mentorshipApplications.id, { onDelete: "cascade" }),
     kind: mentorshipResultEmailKindEnum("kind").notNull(),
-    /** When the send was claimed. */
+    /**
+     * When the current attempt was claimed: what keeps two requests from
+     * sending at once. A retry of an unfinished send moves it forward.
+     */
     claimedAt: timestamp("claimed_at").defaultNow().notNull(),
+    /**
+     * When the first attempt was made, and never moved: Resend remembers the
+     * idempotency key from then, so this is what bounds automatic retries.
+     */
+    firstAttemptAt: timestamp("first_attempt_at").defaultNow().notNull(),
+    /**
+     * What the email said of the round when it was first attempted. A retry
+     * must say the same, or it is not the same email.
+     */
+    places: integer("places"),
+    confirmBy: date("confirm_by"),
     /** When Resend accepted it; null while the send is in flight. */
     sentAt: timestamp("sent_at"),
     sentByUserId: integer("sent_by_user_id").references(() => users.id, {

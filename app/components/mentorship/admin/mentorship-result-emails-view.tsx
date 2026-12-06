@@ -323,19 +323,24 @@ export default function MentorshipResultEmailsView({
         >
           <p className="break-words text-muted-foreground">
             Empezamos a enviarles un correo y no supimos si salió. Ya no se
-            puede reintentar sin riesgo de que lo reciban dos veces: fijate en
-            Resend o preguntale a la persona, y marcá qué pasó. Hasta entonces
-            no reciben ningún otro correo.
+            puede reintentar sin riesgo de que lo reciban dos veces, o de que
+            diga otra cosa que el primero: fijate en Resend o preguntale a la
+            persona, y marcá qué pasó. Hasta entonces no reciben ningún otro
+            correo.
           </p>
           <ul className="flex flex-col">
             {unresolved.map((row) => (
               <Person key={row.applicationId} callId={call.id} row={row}>
-                «{MENTORSHIP_RESULT_EMAIL_LABELS[row.plan.kind]}» · intento del{" "}
-                {formatMentorshipDateTime(row.plan.claimedAt)}
+                «{MENTORSHIP_RESULT_EMAIL_LABELS[row.plan.kind]}» · último
+                intento: {formatMentorshipDateTime(row.plan.claimedAt)}
+                {row.plan.confirmBy
+                  ? ` · decía que se podía confirmar hasta el ${formatMentorshipIsoDate(row.plan.confirmBy)}`
+                  : ""}
                 <MentorshipResultEmailResolve
                   callId={call.id}
                   applicationId={row.applicationId}
                   kind={row.plan.kind}
+                  claimedAt={row.plan.claimedAt}
                 />
               </Person>
             ))}

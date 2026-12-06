@@ -21,10 +21,13 @@ export default function MentorshipResultEmailResolve({
   callId,
   applicationId,
   kind,
+  claimedAt,
 }: {
   callId: number;
   applicationId: number;
   kind: MentorshipResultEmailKind;
+  /** The attempt this row shows: the answer is about that one only. */
+  claimedAt: Date;
 }) {
   const router = useRouter();
   const [isSaving, startSaving] = useTransition();
@@ -36,6 +39,7 @@ export default function MentorshipResultEmailResolve({
           callId,
           applicationId,
           kind,
+          claimedAt: claimedAt.toISOString(),
           delivered,
         });
         if (result.success) toast.success(result.message);

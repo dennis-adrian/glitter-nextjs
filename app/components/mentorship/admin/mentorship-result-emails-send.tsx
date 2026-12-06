@@ -56,7 +56,13 @@ export default function MentorshipResultEmailsSend({
   const isSending = progress !== null;
 
   const send = async () => {
-    const tally: Progress = { done: 0, sent: 0, failed: 0, skipped: 0 };
+    const tally: Progress = {
+      done: 0,
+      sent: 0,
+      failed: 0,
+      skipped: 0,
+      unconfirmed: 0,
+    };
     setProgress({ ...tally });
     try {
       for (
@@ -88,7 +94,7 @@ export default function MentorshipResultEmailsSend({
         setProgress({ ...tally });
       }
       const message = mentorshipSendSummary(tally);
-      if (tally.failed > 0) toast.warning(message);
+      if (tally.failed + tally.unconfirmed > 0) toast.warning(message);
       else toast.success(message);
     } catch (error) {
       toastActionError(error, MENTORSHIP_REVIEW_COPY.genericError);

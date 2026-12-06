@@ -371,7 +371,15 @@ export async function fetchMentorshipResultEmailRows(
 ): Promise<MentorshipResultEmailRow[]> {
   await assertMentorshipAdmin();
 
-  const [applications, records] = await Promise.all([
+  const [[round], applications, records] = await Promise.all([
+    db
+      .select({
+        places: mentorshipCalls.places,
+        confirmBy: mentorshipCalls.confirmBy,
+      })
+      .from(mentorshipCalls)
+      .where(eq(mentorshipCalls.id, callId))
+      .limit(1),
     db
       .select({
         applicationId: mentorshipApplications.id,
@@ -390,7 +398,10 @@ export async function fetchMentorshipResultEmailRows(
         applicationId: mentorshipResultEmails.applicationId,
         kind: mentorshipResultEmails.kind,
         claimedAt: mentorshipResultEmails.claimedAt,
+        firstAttemptAt: mentorshipResultEmails.firstAttemptAt,
         sentAt: mentorshipResultEmails.sentAt,
+        places: mentorshipResultEmails.places,
+        confirmBy: mentorshipResultEmails.confirmBy,
         sender: authorColumns,
       })
       .from(mentorshipResultEmails)
@@ -410,6 +421,7 @@ export async function fetchMentorshipResultEmailRows(
       application.status,
       own satisfies MentorshipResultEmailRecord[],
       now,
+      round,
     );
     return {
       ...application,

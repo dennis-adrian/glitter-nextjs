@@ -77,10 +77,44 @@ export const MENTORSHIP_RESULT_RETRY_WINDOW_MS = 23 * 60 * 60 * 1000;
 /** A row of `mentorship_result_emails`. */
 export type MentorshipResultEmailRecord = {
   kind: MentorshipResultEmailKind;
+  /** When the current attempt was claimed. */
   claimedAt: Date;
+  /** When the first attempt was made; the current one's when left out. */
+  firstAttemptAt?: Date;
   /** Null while the send is in flight. */
   sentAt: Date | null;
+  /** What the email said of the round when it was first attempted. */
+  places?: number | null;
+  confirmBy?: string | null;
 };
+
+/** What the result emails say of the round. */
+export type MentorshipResultEmailRound = {
+  places: number;
+  /** yyyy-MM-dd */
+  confirmBy: string | null;
+};
+
+/**
+ * Whether an email first attempted with these words would say something
+ * else today. The selected email states the deadline; the other two, the
+ * places. A row without a snapshot has nothing to differ from.
+ */
+function saysSomethingElse(
+  record: MentorshipResultEmailRecord,
+  round: MentorshipResultEmailRound,
+) {
+  if (record.kind === "accepted") {
+    return (
+      record.confirmBy !== undefined && record.confirmBy !== round.confirmBy
+    );
+  }
+  return (
+    record.places !== undefined &&
+    record.places !== null &&
+    record.places !== round.places
+  );
+}
 
 /**
  * What "Enviar resultados" does with one application:
@@ -103,7 +137,14 @@ export type MentorshipResultEmailPlan =
     }
   | { group: "sent"; kind: MentorshipResultEmailKind; sentAt: Date }
   | { group: "sending"; kind: MentorshipResultEmailKind }
-  | { group: "unresolved"; kind: MentorshipResultEmailKind; claimedAt: Date }
+  | {
+      group: "unresolved";
+      kind: MentorshipResultEmailKind;
+      /** Identifies the attempt the admin is asked about. */
+      claimedAt: Date;
+      /** The deadline that attempt stated, for the selected email. */
+      confirmBy: string | null;
+    }
   | { group: "undecided" }
   | { group: "changed"; told: MentorshipResultEmailKind; toldAt: Date };
 
@@ -124,6 +165,8 @@ export function planMentorshipResultEmail(
   status: MentorshipApplicationStatus,
   records: readonly MentorshipResultEmailRecord[],
   now: Date = new Date(),
+  /** The round as it stands; left out, no attempt is compared against it. */
+  round?: MentorshipResultEmailRound,
 ): MentorshipResultEmailPlan {
   const owed = resultEmailKindFor(status);
   const sent = records
@@ -144,16 +187,25 @@ export function planMentorshipResultEmail(
   );
   if (inFlight) return { group: "sending", kind: inFlight.kind };
   // One that outlived its request may have landed. It is retried only as the
-  // same email, and only while Resend still remembers its key.
+  // same email, saying the same, and only while Resend still remembers its
+  // key: that runs from the FIRST attempt, however many retries followed.
+  const sinceFirst = (record: MentorshipResultEmailRecord) =>
+    now.getTime() - (record.firstAttemptAt ?? record.claimedAt).getTime();
   const unconfirmed = claims.find(
     (record) =>
-      record.kind !== owed || age(record) >= MENTORSHIP_RESULT_RETRY_WINDOW_MS,
+      record.kind !== owed ||
+      sinceFirst(record) >= MENTORSHIP_RESULT_RETRY_WINDOW_MS ||
+      (round !== undefined && saysSomethingElse(record, round)),
   );
   if (unconfirmed) {
     return {
       group: "unresolved",
       kind: unconfirmed.kind,
       claimedAt: unconfirmed.claimedAt,
+      confirmBy:
+        unconfirmed.kind === "accepted"
+          ? (unconfirmed.confirmBy ?? null)
+          : null,
     };
   }
 
@@ -281,7 +333,10 @@ export function decideMentorshipStatusChange(input: {
 
   const owed = resultEmailKindFor(input.to);
   const toldOther = input.told.filter((kind) => kind !== owed);
-  if (toldOther.length > 0) {
+  // Already holding the email of the status it moves to, the person knows
+  // where they stand: nothing is promised and nothing is missing.
+  const alreadyTold = owed !== null && input.told.includes(owed);
+  if (toldOther.length > 0 && !alreadyTold) {
     const names = toldOther
       .map((kind) => `«${MENTORSHIP_RESULT_EMAIL_LABELS[kind]}»`)
       .join(" y ");
@@ -536,6 +591,9 @@ export function mentorshipCallEditWarnings(input: {
   resultEmailsSent: number;
   /** Of those, the "selected" ones, which state the deadline to confirm. */
   selectedEmailsSent: number;
+  /** Sends that were started and not confirmed: they may have arrived. */
+  resultEmailsUnconfirmed?: number;
+  selectedEmailsUnconfirmed?: number;
   now?: Date;
 }): string[] {
   const { current, next } = input;
@@ -544,6 +602,8 @@ export function mentorshipCallEditWarnings(input: {
   const closeChanged =
     current.applicationsCloseAt.getTime() !==
     next.applicationsCloseAt.getTime();
+  const openChanged =
+    current.applicationsOpenAt.getTime() !== next.applicationsOpenAt.getTime();
 
   if (
     closeChanged &&
@@ -567,7 +627,8 @@ export function mentorshipCallEditWarnings(input: {
         `${told} que el resultado llegaba el ${formatMentorshipIsoDate(current.resultsOn)}. Nadie recibe un aviso del cambio.`,
       );
     }
-    if (input.outsideNewDates > 0) {
+    // Only an edit of the dates leaves anything outside them.
+    if (input.outsideNewDates > 0 && (openChanged || closeChanged)) {
       warnings.push(
         `${applicationCount(input.outsideNewDates)} ya ${input.outsideNewDates === 1 ? "recibida queda" : "recibidas quedan"} fuera de las nuevas fechas. Se ${input.outsideNewDates === 1 ? "conserva y se puede" : "conservan y se pueden"} revisar igual.`,
       );
@@ -579,20 +640,30 @@ export function mentorshipCallEditWarnings(input: {
       `Hay ${acceptedCount(input.accepted)} y la convocatoria quedaría con ${formatMentorshipSeats(next.places)}.`,
     );
   }
-  if (current.places !== next.places && input.resultEmailsSent > 0) {
-    warnings.push(
-      `Ya salieron correos de resultado que dicen que la convocatoria tenía ${formatMentorshipSeats(current.places)}.`,
-    );
+  // What an email said is whatever the round said when it left, which an
+  // earlier edit may have changed since: no value is quoted here.
+  if (current.places !== next.places) {
+    if (input.resultEmailsSent > 0) {
+      warnings.push(
+        "Ya salieron correos de resultado, y dicen los cupos que la convocatoria tenía cuando se enviaron. Nadie recibe un aviso del cambio.",
+      );
+    } else if ((input.resultEmailsUnconfirmed ?? 0) > 0) {
+      warnings.push(
+        "Hay correos de resultado que pueden haber salido, con los cupos que la convocatoria tenía entonces. Nadie recibe un aviso del cambio.",
+      );
+    }
   }
 
-  if (
-    current.confirmBy !== null &&
-    current.confirmBy !== next.confirmBy &&
-    input.selectedEmailsSent > 0
-  ) {
-    warnings.push(
-      `Ya salió el correo a ${input.selectedEmailsSent === 1 ? "1 persona seleccionada" : `${input.selectedEmailsSent} personas seleccionadas`}, y dice que pueden confirmar hasta el ${formatMentorshipIsoDate(current.confirmBy)}. Nadie recibe un aviso del cambio.`,
-    );
+  if (current.confirmBy !== null && current.confirmBy !== next.confirmBy) {
+    if (input.selectedEmailsSent > 0) {
+      warnings.push(
+        `Ya salió el correo a ${input.selectedEmailsSent === 1 ? "1 persona seleccionada" : `${input.selectedEmailsSent} personas seleccionadas`}, con la fecha límite para confirmar que tenía la convocatoria cuando se envió. Nadie recibe un aviso del cambio.`,
+      );
+    } else if ((input.selectedEmailsUnconfirmed ?? 0) > 0) {
+      warnings.push(
+        "El correo a una persona seleccionada puede haber salido, con la fecha límite para confirmar que tenía la convocatoria entonces. Nadie recibe un aviso del cambio.",
+      );
+    }
   }
 
   return warnings;
@@ -654,8 +725,10 @@ export type MentorshipResultSendOutcome = {
   /**
    * `skipped`: the application no longer is as the admin reviewed it, or
    * already has this email. Nothing was sent.
+   * `failed`: Resend refused it; nothing went out, and it can be sent again.
+   * `unconfirmed`: nobody knows whether it went out (a timeout).
    */
-  outcome: "sent" | "skipped" | "failed";
+  outcome: "sent" | "skipped" | "failed" | "unconfirmed";
 };
 
 export type MentorshipResultSendResult =
@@ -674,6 +747,11 @@ export const mentorshipResultResolveInputSchema = z.object({
   callId: id,
   applicationId: id,
   kind: z.enum(MENTORSHIP_RESULT_EMAIL_KINDS),
+  /**
+   * The attempt the admin was asked about, as the page showed it. An answer
+   * about an older attempt settles nothing about a newer one.
+   */
+  claimedAt: z.iso.datetime(),
   /** What the admin found out: whether that email reached the person. */
   delivered: z.boolean(),
 });
@@ -686,6 +764,7 @@ export type MentorshipSendTally = {
   sent: number;
   failed: number;
   skipped: number;
+  unconfirmed: number;
 };
 
 /** "1 correo", "12 correos". */
@@ -707,11 +786,18 @@ export function mentorshipSendSummary(tally: MentorshipSendTally): string {
         : `${tally.failed} no salieron: volvé a enviar para reintentarlos`,
     );
   }
+  if (tally.unconfirmed > 0) {
+    parts.push(
+      tally.unconfirmed === 1
+        ? "1 quedó sin confirmar: no sabemos si salió. Actualizá la página en unos minutos para ver cómo quedó"
+        : `${tally.unconfirmed} quedaron sin confirmar: no sabemos si salieron. Actualizá la página en unos minutos para ver cómo quedaron`,
+    );
+  }
   if (tally.skipped > 0) {
     parts.push(
       tally.skipped === 1
-        ? "1 se salteó porque cambió mientras revisabas"
-        : `${tally.skipped} se saltearon porque cambiaron mientras revisabas`,
+        ? "1 se salteó: ya no le correspondía ese correo"
+        : `${tally.skipped} se saltearon: ya no les correspondía ese correo`,
     );
   }
   return `${parts.join(". ")}.`;

@@ -369,6 +369,7 @@ describeDatabase("mentorship admin actions", () => {
             callId,
             applicationId,
             kind: "accepted",
+            claimedAt: new Date().toISOString(),
             delivered: true,
           }),
         ).resolves.toEqual(UNAUTHORIZED);
@@ -1270,13 +1271,18 @@ describeDatabase("mentorship admin actions", () => {
           recipients: [{ applicationId: ids.rejected, kind: "rejected" }],
         });
 
+      // Not "failed": nobody knows whether it went out.
       await expect(send()).resolves.toEqual({
         success: true,
-        outcomes: [{ applicationId: ids.rejected, outcome: "failed" }],
+        outcomes: [{ applicationId: ids.rejected, outcome: "unconfirmed" }],
       });
       consoleError.mockRestore();
       const [claim] = await resultEmailRows(ids.rejected);
-      expect(claim).toMatchObject({ kind: "rejected", sentAt: null });
+      expect(claim).toMatchObject({
+        kind: "rejected",
+        sentAt: null,
+        places: 1,
+      });
 
       // Right away it counts as in flight: nothing is sent on top of it.
       await expect(send()).resolves.toMatchObject({
@@ -1285,13 +1291,19 @@ describeDatabase("mentorship admin actions", () => {
       expect(sendEmail).toHaveBeenCalledTimes(1);
 
       // Later, inside Resend's window, the same email goes under the same key.
+      const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
       await integrationDb!
         .update(mentorshipResultEmails)
-        .set({ claimedAt: new Date(Date.now() - 60 * 60 * 1000) })
+        .set({ claimedAt: hourAgo, firstAttemptAt: hourAgo })
         .where(eq(mentorshipResultEmails.id, claim!.id));
       await expect(send()).resolves.toMatchObject({
         outcomes: [{ outcome: "sent" }],
       });
+      // The same row: the first attempt's time is kept, never restarted.
+      const [finished] = await resultEmailRows(ids.rejected);
+      expect(finished!.id).toBe(claim!.id);
+      expect(finished!.firstAttemptAt).toEqual(hourAgo);
+      expect(finished!.sentAt).not.toBeNull();
       expect(sendEmail.mock.calls.map(([, options]) => options)).toEqual([
         { idempotencyKey: `mentorship-result:${ids.rejected}:rejected` },
         { idempotencyKey: `mentorship-result:${ids.rejected}:rejected` },
@@ -1304,14 +1316,22 @@ describeDatabase("mentorship admin actions", () => {
         Date.now() - MENTORSHIP_RESULT_RETRY_WINDOW_MS - 60 * 60 * 1000,
       );
       const stuck = async () => {
-        await integrationDb!
-          .insert(mentorshipResultEmails)
-          .values({
-            applicationId: ids.rejected,
-            kind: "rejected",
-            claimedAt: old,
-          });
+        await integrationDb!.insert(mentorshipResultEmails).values({
+          applicationId: ids.rejected,
+          kind: "rejected",
+          claimedAt: old,
+          firstAttemptAt: old,
+          places: 1,
+        });
       };
+      const resolve = (delivered: boolean, claimedAt: Date = old) =>
+        actions.resolveMentorshipResultEmail({
+          callId,
+          applicationId: ids.rejected,
+          kind: "rejected",
+          claimedAt: claimedAt.toISOString(),
+          delivered,
+        });
       const planOf = async () =>
         (await queries.fetchMentorshipResultEmailRows(callId)).find(
           (row) => row.applicationId === ids.rejected,
@@ -1332,15 +1352,14 @@ describeDatabase("mentorship admin actions", () => {
       });
       expect(sendEmail).not.toHaveBeenCalled();
 
-      // It did arrive: recorded as sent when it was attempted, never resent.
+      // An answer about another attempt settles nothing.
       await expect(
-        actions.resolveMentorshipResultEmail({
-          callId,
-          applicationId: ids.rejected,
-          kind: "rejected",
-          delivered: true,
-        }),
-      ).resolves.toMatchObject({ success: true });
+        resolve(true, new Date(old.getTime() - 60_000)),
+      ).resolves.toMatchObject({ success: false });
+      expect(await planOf()).toMatchObject({ group: "unresolved" });
+
+      // It did arrive: recorded as sent when it was attempted, never resent.
+      await expect(resolve(true)).resolves.toMatchObject({ success: true });
       expect(await planOf()).toMatchObject({ group: "sent", kind: "rejected" });
       expect((await resultEmailRows(ids.rejected))[0]!.sentAt).toEqual(old);
       await expect(send()).resolves.toMatchObject({
@@ -1349,31 +1368,223 @@ describeDatabase("mentorship admin actions", () => {
       expect(sendEmail).not.toHaveBeenCalled();
 
       // Settling it twice is refused.
-      await expect(
-        actions.resolveMentorshipResultEmail({
-          callId,
-          applicationId: ids.rejected,
-          kind: "rejected",
-          delivered: false,
-        }),
-      ).resolves.toMatchObject({ success: false });
+      await expect(resolve(false)).resolves.toMatchObject({ success: false });
 
       // It did not arrive: the attempt is forgotten and the email is owed.
       await integrationDb!
         .delete(mentorshipResultEmails)
         .where(eq(mentorshipResultEmails.applicationId, ids.rejected));
       await stuck();
-      await expect(
-        actions.resolveMentorshipResultEmail({
-          callId,
-          applicationId: ids.rejected,
-          kind: "rejected",
-          delivered: false,
-        }),
-      ).resolves.toMatchObject({ success: true });
+      await expect(resolve(false)).resolves.toMatchObject({ success: true });
       expect(await planOf()).toMatchObject({ group: "send", kind: "rejected" });
       await expect(send()).resolves.toMatchObject({
         outcomes: [{ outcome: "sent" }],
+      });
+    });
+
+    it("stops retrying on its own once two unknown outcomes span Resend's window", async () => {
+      const { callId, ids } = await reviewedRound();
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+      const send = () =>
+        sendResults({
+          callId,
+          recipients: [{ applicationId: ids.rejected, kind: "rejected" }],
+        });
+      const age = (set: { claimedAt?: Date; firstAttemptAt?: Date }) =>
+        integrationDb!
+          .update(mentorshipResultEmails)
+          .set(set)
+          .where(eq(mentorshipResultEmails.applicationId, ids.rejected));
+      const hoursAgo = (hours: number) =>
+        new Date(Date.now() - hours * 60 * 60 * 1000);
+
+      // First attempt: a timeout.
+      sendEmail.mockRejectedValue(new Error("Resend request timed out"));
+      await expect(send()).resolves.toMatchObject({
+        outcomes: [{ outcome: "unconfirmed" }],
+      });
+      // Twelve hours later, a retry under the same key: a timeout again.
+      await age({ claimedAt: hoursAgo(12), firstAttemptAt: hoursAgo(12) });
+      await expect(send()).resolves.toMatchObject({
+        outcomes: [{ outcome: "unconfirmed" }],
+      });
+      expect(sendEmail).toHaveBeenCalledTimes(2);
+
+      // Twelve more: 24 h since the FIRST attempt, 12 h since the last one.
+      await age({ claimedAt: hoursAgo(12), firstAttemptAt: hoursAgo(24) });
+      sendEmail.mockResolvedValue({ data: { id: "email" }, error: null });
+      await expect(send()).resolves.toMatchObject({
+        outcomes: [{ outcome: "skipped" }],
+      });
+      consoleError.mockRestore();
+      expect(sendEmail).toHaveBeenCalledTimes(2);
+      const rows = await queries.fetchMentorshipResultEmailRows(callId);
+      expect(
+        rows.find((row) => row.applicationId === ids.rejected)?.plan,
+      ).toMatchObject({ group: "unresolved", kind: "rejected" });
+    });
+
+    it("keeps the claim of a retry Resend refuses: its first attempt may have landed", async () => {
+      const { callId, ids } = await reviewedRound();
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+      const send = () =>
+        sendResults({
+          callId,
+          recipients: [{ applicationId: ids.rejected, kind: "rejected" }],
+        });
+      sendEmail.mockRejectedValueOnce(new Error("Resend request timed out"));
+      await send();
+      const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+      await integrationDb!
+        .update(mentorshipResultEmails)
+        .set({ claimedAt: hourAgo, firstAttemptAt: hourAgo })
+        .where(eq(mentorshipResultEmails.applicationId, ids.rejected));
+
+      sendEmail.mockResolvedValueOnce({
+        data: null,
+        error: {
+          name: "internal_server_error",
+          message: "boom",
+          statusCode: 500,
+        },
+      });
+      await expect(send()).resolves.toMatchObject({
+        outcomes: [{ outcome: "unconfirmed" }],
+      });
+      consoleError.mockRestore();
+      expect(await resultEmailRows(ids.rejected)).toHaveLength(1);
+    });
+
+    it("keeps the claim while Resend says an earlier request is still running", async () => {
+      const { callId, ids } = await reviewedRound();
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+      sendEmail.mockResolvedValueOnce({
+        data: null,
+        error: {
+          name: "concurrent_idempotent_requests",
+          message: "in progress",
+          statusCode: 409,
+        },
+      });
+
+      await expect(
+        sendResults({
+          callId,
+          recipients: [{ applicationId: ids.rejected, kind: "rejected" }],
+        }),
+      ).resolves.toMatchObject({ outcomes: [{ outcome: "unconfirmed" }] });
+      consoleError.mockRestore();
+      expect(await resultEmailRows(ids.rejected)).toHaveLength(1);
+    });
+
+    it("does not retry a selected email after its deadline was edited, and shows what it said", async () => {
+      const { callId, ids } = await reviewedRound();
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+      sendEmail.mockRejectedValueOnce(new Error("Resend request timed out"));
+      await sendResults({
+        callId,
+        recipients: [{ applicationId: ids.accepted, kind: "accepted" }],
+      });
+      consoleError.mockRestore();
+      const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+      await integrationDb!
+        .update(mentorshipResultEmails)
+        .set({ claimedAt: hourAgo, firstAttemptAt: hourAgo })
+        .where(eq(mentorshipResultEmails.applicationId, ids.accepted));
+
+      // The deadline moves while nobody knows whether that email arrived.
+      await integrationDb!
+        .update(mentorshipCalls)
+        .set({ confirmBy: dayFromNow(45) })
+        .where(eq(mentorshipCalls.id, callId));
+
+      const rows = await queries.fetchMentorshipResultEmailRows(callId);
+      expect(
+        rows.find((row) => row.applicationId === ids.accepted)?.plan,
+      ).toMatchObject({
+        group: "unresolved",
+        kind: "accepted",
+        confirmBy: CONFIRM_BY,
+      });
+      sendEmail.mockClear();
+      await expect(
+        sendResults({
+          callId,
+          recipients: [{ applicationId: ids.accepted, kind: "accepted" }],
+        }),
+      ).resolves.toMatchObject({ outcomes: [{ outcome: "skipped" }] });
+      expect(sendEmail).not.toHaveBeenCalled();
+    });
+
+    it("stops the batch when the round is edited between two recipients", async () => {
+      const { callId, ids, recipients: reviewed } = await reviewedRound();
+      // The first email leaves; the round changes before the second claim.
+      sendEmail.mockImplementationOnce(async () => {
+        await integrationDb!
+          .update(mentorshipCalls)
+          .set({ places: 2 })
+          .where(eq(mentorshipCalls.id, callId));
+        return { data: { id: "email" }, error: null };
+      });
+
+      const result = await sendResults({
+        callId,
+        recipients: reviewed,
+        reviewed: { places: 1, confirmBy: CONFIRM_BY },
+      });
+
+      expect(result).toEqual({
+        success: false,
+        message: MENTORSHIP_REVIEW_COPY.callChanged,
+        outcomes: [{ applicationId: ids.accepted, outcome: "sent" }],
+      });
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+      expect(await resultEmailRows(ids.waitlist)).toEqual([]);
+      expect(await resultEmailRows(ids.rejected)).toEqual([]);
+    });
+
+    it("warns of a selected email that may have gone out when the deadline changes", async () => {
+      const callId = await createCall();
+      const applicationId = await createApplication(callId, {
+        status: "accepted",
+      });
+      await integrationDb!
+        .insert(mentorshipResultEmails)
+        .values({ applicationId, kind: "accepted", confirmBy: CONFIRM_BY });
+      const [round] = await integrationDb!
+        .select()
+        .from(mentorshipCalls)
+        .where(eq(mentorshipCalls.id, callId));
+      const laPazDay = (date: Date) =>
+        new Date(date.getTime() - 4 * 60 * 60 * 1000)
+          .toISOString()
+          .slice(0, 10);
+
+      const result = await actions.saveMentorshipCall({
+        callId,
+        title: round!.title,
+        places: 1,
+        opensOn: laPazDay(round!.applicationsOpenAt),
+        closesOn: laPazDay(round!.applicationsCloseAt),
+        resultsOn: RESULTS_ON,
+        confirmBy: dayFromNow(45),
+        targetFestivalId: null,
+      });
+      expect(result).toMatchObject({
+        success: false,
+        warnings: [
+          expect.stringContaining(
+            "El correo a una persona seleccionada puede haber salido",
+          ),
+        ],
       });
     });
 

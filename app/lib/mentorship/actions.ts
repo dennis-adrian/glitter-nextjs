@@ -160,11 +160,11 @@ export async function submitMentorshipApplication(
         .from(mentorshipCalls)
         .where(eq(mentorshipCalls.id, call.id))
         .for("share");
-      if (!round || mentorshipCallState(round, now) !== "open") {
-        throw new RoundNotOpen(
-          round ? mentorshipCallState(round, now) === "closed" : true,
-        );
-      }
+      // The wait for the lock may have been long: the round is judged by
+      // the clock now, not by when the request arrived. `now` stays the
+      // moment of consent.
+      const state = round ? mentorshipCallState(round, new Date()) : "closed";
+      if (state !== "open") throw new RoundNotOpen(state === "closed");
 
       const [inserted] = await tx
         .insert(mentorshipApplications)
