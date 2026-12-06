@@ -83,7 +83,7 @@ export const FEATURE_FLAGS = {
   mentorship_program: {
     label: "Programa de Apadrinamiento",
     description:
-      "Convocatoria pública del Programa de Apadrinamiento: `/apadrinamiento`, las bases con su PDF y el formulario de postulación, que no pide cuenta. Mientras esté oculta, las tres páginas responden 404 y el formulario no recibe postulaciones. El botón de postular sigue además las fechas de la convocatoria.",
+      "Convocatoria pública del Programa de Apadrinamiento: `/apadrinamiento`, las bases con su PDF y el formulario de postulación, que no pide cuenta. Mientras esté oculta, las tres páginas responden 404 y el formulario no recibe postulaciones. El botón de postular sigue además las fechas de la convocatoria. También habilita «Apadrinamiento» en el panel, donde se leen las postulaciones: esa sección es solo para administradores globales. Mientras esté oculta, se habilita marcando a cada administrador; marcar a alguien con otro rol no le da acceso a las postulaciones.",
     defaultVisibility: "hidden",
   },
 } as const satisfies Record<string, FeatureFlagDefinition>;

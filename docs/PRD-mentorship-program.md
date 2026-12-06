@@ -24,7 +24,7 @@ The website runs the public call ("convocatoria"): a short landing page, the ful
 | Age | 18 or older on the day they apply. No minors. |
 | Location | Any city in Bolivia. Applicants commit to travelling to Santa Cruz de la Sierra **on their own** for the festival they're assigned. |
 | Account | Not needed to apply. They leave their email and contact details. |
-| Places this round | 2 mentees. |
+| Places this round | 1 mentee. |
 | Tutor | An experienced Glitter illustrator, assigned by Glitter. |
 | Duration and format | Two to four months, not fixed. Meetings can be virtual or in person; the tutor sets their format, number, schedule and content. |
 | What Glitter gives | One full space at the festival (never a half stand, so they don't learn to share a table) and their rejillas. Both are free. The rejillas (also called "cubos") are a **gift** they keep. |
@@ -74,7 +74,7 @@ The routes are gated with a feature flag ("A whole route", `docs/ARCHITECTURE-fe
 
 The structure mirrors `app/(site)/(routes)/voluntarios/page.tsx`: hero, a few short sections, call to action.
 
-1. **Hero.** "Programa de Apadrinamiento Glitter", one line on what it is, and two buttons: the main one and "Leer las bases". No facts block: the opening date lives in "Cómo funciona" and the two spots in "Cómo elegimos". The main button follows the call's dates, and the header and closing buttons follow the same rule:
+1. **Hero.** "Programa de Apadrinamiento Glitter", one line on what it is, and two buttons: the main one and "Leer las bases". No facts block: the opening date lives in "Cómo funciona" and the one spot in "Cómo elegimos". The main button follows the call's dates, and the header and closing buttons follow the same rule:
    - Opening date set and not reached: disabled, "Postulá desde el 5 de diciembre".
    - Open: links to the form, "Postulá hasta el 20 de diciembre".
    - Closed with no upcoming opening date: disabled, "Convocatoria cerrada".
@@ -82,8 +82,8 @@ The structure mirrors `app/(site)/(routes)/voluntarios/page.tsx`: hero, a few sh
    All copy uses voseo ("Postulá", never "Postula").
 2. **Qué incluye.** A tutor (an experienced Glitter illustrator) for two to four months; a space at the festival; your rejillas, as a gift.
 3. **Quién puede postular.** Illustrators (for now), 18 or older, who have never exhibited. From anywhere in Bolivia, travelling to Santa Cruz on their own.
-4. **Cómo elegimos.** How the two mentees are selected: what is evaluated and by which parameters, plus the "no somos una escuela de dibujo" statement. The criteria themselves are still to be defined (§9).
-5. **Cómo funciona.** You apply → Glitter selects 2 people → mentoring with your tutor → your tutor confirms your space → you exhibit at Glitter.
+4. **Cómo elegimos.** How the mentee is selected: what is evaluated and by which parameters, plus the "no somos una escuela de dibujo" statement. The criteria themselves are still to be defined (§9).
+5. **Cómo funciona.** You apply → Glitter selects 1 person → mentoring with your tutor → your tutor confirms your space → you exhibit at Glitter.
 6. **Preguntas frecuentes.** Account needed to apply (no, only an email); already exhibited (not eligible); other categories (illustration only for now); cost (tutoring, space and rejillas are free; travel, lodging and merch production are on the participant); virtual or in person (the tutor decides); needing more time (moves to the next festival).
 7. **Call to action.** The dated main button. There is no "Tu compromiso" section on the landing page: the commitments and the ban live in the bases page and in step 3 of the form.
 
@@ -166,7 +166,7 @@ Mirror `app/lib/volunteers/actions.ts`:
 | --- | --- |
 | `id` | serial |
 | `title` | e.g. "Programa de Apadrinamiento 2027". |
-| `places` | int, > 0. 2 this round. |
+| `places` | int, > 0. 1 this round. |
 | `applications_open_at`, `applications_close_at` | timestamp; close > open. |
 | `results_on` | date, required, no default. The La Paz calendar day applicants are told the result; the pages and emails take that date from the row. |
 | `target_festival_id` | Nullable FK to `festivals`. Null until the festival is set; the page then says "el primer festival Glitter del 2027" for this round. |
@@ -174,7 +174,7 @@ Mirror `app/lib/volunteers/actions.ts`:
 
 The bases version is not per round: the bases are one text for the whole site, versioned in the content module (§4.3), and each application records the version it accepted. A change to the bases mid-round bumps that version; a form that showed the old one is asked to reload and accept again.
 
-The public page shows the round that is open, or else the most recent one, as volunteers do. Until phase 3 adds a setup page, the first round is inserted with a one-off script: opens 2026-12-05, closes 2026-12-20 (end of day, La Paz), 2 places, no target festival yet.
+The public page shows the round that is open, or else the most recent one, as volunteers do. Until phase 3 adds a setup page, the first round is inserted with a one-off script: opens 2026-12-05, closes 2026-12-20 (end of day, La Paz), 1 place, no target festival yet.
 
 **`mentorship_applications`:**
 
@@ -239,6 +239,15 @@ Access: `admin` only. The dashboard layout also lets in `festival_admin` (`app/(
 - Emails when accepted or rejected.
 - Flag an application whose email matches someone dropped from a previous round for non-compliance (see phase 4).
 
+**As built** (migration `0332_mentorship_review`; rules in `app/lib/mentorship/review.ts`, writes in `app/lib/mentorship/admin-actions.ts`):
+
+- **Status.** Every status may follow every other, from "Revisión" on the application's page. `reviewed_by_user_id` and `reviewed_at` hold the last change. Accepting past the round's places, or moving someone who was already sent a result, asks for a confirmation first. A status change never sends an email, and is refused while a result email is leaving for that person. "Already sent a result" goes by the last email sent: someone taken off the waiting list and moved back to it was last told they had a place. A confirmation is bound to the warnings that were read: if they changed meanwhile, the new ones are shown instead of saving. The same holds for the round's setup.
+- **Notes.** `mentorship_application_notes`, signed, never shown to the applicant.
+- **Round setup.** `/dashboard/apadrinamiento/nueva` and `…/[callId]/configurar`. Dates are La Paz days, stored as the first round was (00:00 of the opening day to 23:59:59.999 of the closing day). Two rounds may not overlap. Editing a round that has applications lists what those people were already told and asks before saving; it never deletes an application or emails anyone. The places and the confirmation deadline cannot be changed while a result email is leaving.
+- **Result emails.** Sent only from `…/[callId]/resultados`, by its button: selected, waiting list, not selected. `mentorship_result_emails` records each one (kind, when, by whom) and its unique `(application_id, kind)` keeps anyone from getting the same result twice; a retry after a partial failure sends only what is missing. Pending and shortlisted applications are listed and never emailed. Someone on the waiting list who is then accepted is owed the selected email; any other change after a result went out is listed for a person to handle. A send whose outcome is unknown (a timeout, a server that died) keeps its claim: it is retried under the same Resend idempotency key for 23 hours counted from the first attempt (`first_attempt_at`, migration `0333`), and only while the round still says what that attempt said (`places` and `confirm_by` are stored with it). After that it is listed as "Sin confirmar" until an admin marks whether it arrived. While a send is unconfirmed, no other result goes to that person. The send carries the places, the deadline and the results day the admin's page showed, and is refused if the round was edited since.
+- **Confirmation deadline.** `mentorship_calls.confirm_by`, nullable. The selected email states it and asks the person to confirm by replying; it cannot be sent while the round has none, or once that day has passed. Replies go to the team's inbox (`Reply-To`). The button and the confirmation page of the mockup belong to phase 4.
+- **Not built:** the flag for previously dropped applicants, which needs phase 4's exits.
+
 ### Phase 4: the mentorship
 
 - **`mentorships`** table, created from an accepted application: mentee, tutor (a `users` row), start date, planned end (two to four months), status, readiness confirmation (who and when), reservation id once the space is given.
@@ -267,7 +276,7 @@ Access: `admin` only. The dashboard layout also lets in `festival_admin` (`app/(
 3. **Qué incluye.** Tutoría de 2 a 4 meses con un/a ilustrador/a de Glitter; un espacio sin costo en el primer festival Glitter del 2027; rejillas (cubos) de regalo.
 4. **Qué no incluye.** La producción de merch. Solo para quienes viven fuera de Santa Cruz de la Sierra, también el traslado y la estadía; the copy must not read as if everyone had to travel.
 5. **Modalidad y duración.** Reuniones virtuales o presenciales; modalidad, cantidad, horarios y contenido los define el/la tutor/a. La duración (2 a 4 meses) depende del nivel de cada persona y de lo que necesite aprender antes de su primer festival.
-6. **Postulación y selección.** Postulaciones del 5 al 20 de diciembre de 2026, 2 cupos. El equipo de Glitter revisa todas las postulaciones y entrevista a quienes preselecciona. The bases do not state that the decision is final. El 8 de enero de 2027 se avisa el resultado por correo a todas las personas que postularon, queden o no. Quien no queda puede volver a postular en próximas convocatorias.
+6. **Postulación y selección.** Postulaciones del 5 al 20 de diciembre de 2026, 1 cupo. El equipo de Glitter revisa todas las postulaciones y entrevista a quienes preselecciona. The bases do not state that the decision is final. El 8 de enero de 2027 se avisa el resultado por correo a todas las personas que postularon, queden o no. Quien no queda puede volver a postular en próximas convocatorias.
 7. **Compromisos del/la participante.** Asistir a las sesiones, completar las tareas, viajar por su cuenta si vive fuera de Santa Cruz de la Sierra, feriar en el festival asignado, participar en el contenido para las redes sociales de Glitter (fotos, videos y el video testimonial) y, si se le pide, crear contenido propio mostrando su proceso y publicarlo en sus redes.
 8. **Trabajo propio, sin IA generativa.** Todo el trabajo del portafolio, y lo que se produzca y venda durante el programa, tiene que ser de autoría propia. No se aceptan diseños creados con IA generativa, en ninguna medida. Usarla es motivo para descartar la postulación o dar de baja.
 9. **Confirmación del espacio.** El espacio se confirma cuando el/la tutor/a considera que la persona está lista. Las medidas del espacio y el sector se definen al finalizar el programa.

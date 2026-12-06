@@ -29,7 +29,7 @@ import {
   consumeActionRateLimit,
 } from "@/app/lib/rate-limit";
 import { db } from "@/db";
-import { mentorshipApplications } from "@/db/schema";
+import { mentorshipApplications, mentorshipCalls } from "@/db/schema";
 
 /**
  * Per network address. Generous on purpose: applicants share a university's
@@ -42,6 +42,13 @@ const callIdSchema = z.number().int().positive();
 
 /** Same answer for a new application, a repeated one and a bot. */
 const RECEIVED: SubmitMentorshipApplicationResult = { success: true };
+
+/** The round stopped being open between the first check and the insert. */
+class RoundNotOpen extends Error {
+  constructor(readonly closed: boolean) {
+    super("The round is not open");
+  }
+}
 
 /**
  * Whether the form that was sent showed the bases and the data note this
@@ -140,54 +147,80 @@ export async function submitMentorshipApplication(
   let applicationId: number | null;
   let earlier: { id: number; fullName: string; createdAt: Date } | null = null;
   try {
-    const [inserted] = await db
-      .insert(mentorshipApplications)
-      .values({
-        callId: call.id,
-        fullName: values.fullName,
-        artistName: values.artistName,
-        email: values.email,
-        phone: values.phone,
-        birthdate: values.birthdate,
-        department: values.department,
-        city: values.city,
-        portfolioUrl: values.portfolioUrl,
-        socialLinks: values.socialLinks,
-        artDescription: values.artDescription,
-        productIdeas: values.productIdeas,
-        motivation: values.motivation,
-        salesExperience: values.salesExperience,
-        weeklyHours: values.weeklyHours,
-        merchBudget: values.merchBudget,
-        referralSource: values.referralSource,
-        termsVersion: MENTORSHIP_TERMS_VERSION,
-        privacyNoticeVersion: MENTORSHIP_PRIVACY_NOTICE_VERSION,
-        consentedAt: now,
-      })
-      .onConflictDoNothing({
-        target: [mentorshipApplications.callId, mentorshipApplications.email],
-      })
-      .returning({ id: mentorshipApplications.id });
-    applicationId = inserted?.id ?? null;
-
-    if (applicationId === null) {
-      const [existing] = await db
+    const saved = await db.transaction(async (tx) => {
+      // The round is read again, locked against an edit of its dates
+      // (saveMentorshipCall locks the same row): whichever commits first
+      // decides. An edit that closed the round refuses this application, and
+      // one still waiting counts it.
+      const [round] = await tx
         .select({
-          id: mentorshipApplications.id,
-          fullName: mentorshipApplications.fullName,
-          createdAt: mentorshipApplications.createdAt,
+          applicationsOpenAt: mentorshipCalls.applicationsOpenAt,
+          applicationsCloseAt: mentorshipCalls.applicationsCloseAt,
         })
-        .from(mentorshipApplications)
-        .where(
-          and(
-            eq(mentorshipApplications.callId, call.id),
-            eq(mentorshipApplications.email, values.email),
-          ),
-        )
-        .limit(1);
-      earlier = existing ?? null;
-    }
+        .from(mentorshipCalls)
+        .where(eq(mentorshipCalls.id, call.id))
+        .for("share");
+      // The wait for the lock may have been long: the round is judged by
+      // the clock now, not by when the request arrived. `now` stays the
+      // moment of consent.
+      const state = round ? mentorshipCallState(round, new Date()) : "closed";
+      if (state !== "open") throw new RoundNotOpen(state === "closed");
+
+      const [inserted] = await tx
+        .insert(mentorshipApplications)
+        .values({
+          callId: call.id,
+          fullName: values.fullName,
+          artistName: values.artistName,
+          email: values.email,
+          phone: values.phone,
+          birthdate: values.birthdate,
+          department: values.department,
+          city: values.city,
+          portfolioUrl: values.portfolioUrl,
+          socialLinks: values.socialLinks,
+          artDescription: values.artDescription,
+          productIdeas: values.productIdeas,
+          motivation: values.motivation,
+          salesExperience: values.salesExperience,
+          weeklyHours: values.weeklyHours,
+          merchBudget: values.merchBudget,
+          referralSource: values.referralSource,
+          termsVersion: MENTORSHIP_TERMS_VERSION,
+          privacyNoticeVersion: MENTORSHIP_PRIVACY_NOTICE_VERSION,
+          consentedAt: now,
+        })
+        .onConflictDoNothing({
+          target: [mentorshipApplications.callId, mentorshipApplications.email],
+        })
+        .returning({ id: mentorshipApplications.id });
+      if (inserted) return { applicationId: inserted.id, earlier: null };
+      {
+        const [existing] = await tx
+          .select({
+            id: mentorshipApplications.id,
+            fullName: mentorshipApplications.fullName,
+            createdAt: mentorshipApplications.createdAt,
+          })
+          .from(mentorshipApplications)
+          .where(
+            and(
+              eq(mentorshipApplications.callId, call.id),
+              eq(mentorshipApplications.email, values.email),
+            ),
+          )
+          .limit(1);
+        return { applicationId: null, earlier: existing ?? null };
+      }
+    });
+    applicationId = saved.applicationId;
+    earlier = saved.earlier;
   } catch (error) {
+    if (error instanceof RoundNotOpen) {
+      return error.closed
+        ? { success: false, closed: true, message: MENTORSHIP_COPY.closedLabel }
+        : { success: false, message: MENTORSHIP_COPY.notOpen };
+    }
     // Drizzle's error message lists every param: the applicant's name,
     // phone, email and free text. Log only what Postgres says went wrong.
     const cause = error instanceof Error && error.cause ? error.cause : error;

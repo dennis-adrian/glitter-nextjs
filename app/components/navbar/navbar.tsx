@@ -29,6 +29,7 @@ export default async function Navbar() {
       creditsEnabled,
       blogEnabled,
       communicationsEnabled,
+      mentorshipEnabled,
       paidProgramsEnabled,
     },
     notificationsEnabled,
@@ -83,6 +84,7 @@ export default async function Navbar() {
         activeFestival={activeFestival}
         blogEnabled={blogEnabled}
         communicationsEnabled={communicationsEnabled}
+        mentorshipEnabled={mentorshipEnabled}
         paidProgramsEnabled={paidProgramsEnabled}
         notificationsEnabled={notificationsEnabled}
         pushPublicKey={pushPublicKey}

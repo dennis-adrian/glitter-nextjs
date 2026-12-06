@@ -5,8 +5,10 @@ import { mentorshipCalls } from "@/db/schema";
 
 /**
  * One-off: creates the first round of the Programa de Apadrinamiento
- * (docs/PRD-mentorship-program.md §4.6), until the dashboard has a setup
- * page for rounds. Idempotent: a round with this title is left as it is.
+ * (docs/PRD-mentorship-program.md §4.6). Later rounds are created and edited
+ * in the dashboard (/dashboard/apadrinamiento/nueva), which stores the dates
+ * the same way; this stays for a database that has no round yet.
+ * Idempotent: a round with this title is left as it is.
  *
  *   POSTGRES_URL=… pnpm exec tsx scripts/create-mentorship-call.ts
  *
@@ -24,7 +26,7 @@ import { mentorshipCalls } from "@/db/schema";
  */
 const FIRST_CALL = {
   title: "Programa de Apadrinamiento 2027",
-  places: 2,
+  places: 1,
   applicationsOpenAt: new Date("2026-12-05T04:00:00.000Z"),
   applicationsCloseAt: new Date("2026-12-21T03:59:59.999Z"),
   resultsOn: "2027-01-08",
