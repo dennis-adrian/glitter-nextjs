@@ -526,7 +526,13 @@ async function claimResultEmail(
         );
       const [claim] = await tx
         .insert(mentorshipResultEmails)
-        .values({ applicationId, kind, sentByUserId: adminId })
+        // Stamped by this server's clock, the one its age is later read by.
+        .values({
+          applicationId,
+          kind,
+          sentByUserId: adminId,
+          claimedAt: new Date(),
+        })
         .returning({ id: mentorshipResultEmails.id });
       return {
         claimId: claim!.id,
