@@ -47,6 +47,8 @@ type Props = {
    * Comunicaciones entry for global admins only.
    */
   communicationsEnabled?: boolean;
+  /** The `mentorship_program` flag for this viewer; shown to global admins only. */
+  mentorshipEnabled?: boolean;
   /** Staff's check-in, enrollments and program payments exist only then. */
   paidProgramsEnabled?: boolean;
   /** Shows the bell to whoever the `notifications` flag lets in. */
@@ -75,6 +77,7 @@ export default function NavbarClient({
   activeFestival = null,
   blogEnabled,
   communicationsEnabled = false,
+  mentorshipEnabled = false,
   paidProgramsEnabled = false,
   notificationsEnabled,
   pushPublicKey = null,
@@ -96,6 +99,7 @@ export default function NavbarClient({
     blogEnabled,
     creditsEnabled,
     communicationsEnabled,
+    mentorshipEnabled,
     paidProgramsEnabled,
     suppliesOpen: effectiveSuppliesOpen,
     activeFestival,
@@ -158,6 +162,7 @@ export default function NavbarClient({
                   blogEnabled={blogEnabled}
                   creditsEnabled={creditsEnabled}
                   communicationsEnabled={communicationsEnabled}
+                  mentorshipEnabled={mentorshipEnabled}
                   paidProgramsEnabled={paidProgramsEnabled}
                   suppliesOpen={effectiveSuppliesOpen}
                   activeFestival={activeFestival}
