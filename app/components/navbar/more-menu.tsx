@@ -109,6 +109,8 @@ type MoreMenuProps = {
   creditsEnabled: boolean;
   /** The `comunicados` flag for this viewer; shown to global admins only. */
   communicationsEnabled?: boolean;
+  /** The `mentorship_program` flag for this viewer; shown to global admins only. */
+  mentorshipEnabled?: boolean;
   /** Staff's check-in, enrollments and program payments exist only then. */
   paidProgramsEnabled?: boolean;
   suppliesOpen?: boolean;
@@ -121,6 +123,7 @@ export default function MoreMenu({
   blogEnabled,
   creditsEnabled,
   communicationsEnabled = false,
+  mentorshipEnabled = false,
   paidProgramsEnabled = false,
   suppliesOpen = false,
 }: MoreMenuProps) {
@@ -132,6 +135,7 @@ export default function MoreMenu({
     blogEnabled,
     creditsEnabled,
     communicationsEnabled,
+    mentorshipEnabled,
     paidProgramsEnabled,
     suppliesOpen,
   });

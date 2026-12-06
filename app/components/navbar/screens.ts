@@ -495,6 +495,15 @@ export const SCREENS: Record<string, ScreenDef> = {
     title: "Regalo",
     parent: "/dashboard/credits/gifts",
   },
+  "/dashboard/apadrinamiento": { title: "Apadrinamiento", parent: MENU },
+  "/dashboard/apadrinamiento/[callId]": {
+    title: "Postulaciones",
+    parent: "/dashboard/apadrinamiento",
+  },
+  "/dashboard/apadrinamiento/[callId]/[applicationId]": {
+    title: "Postulación",
+    parent: "/dashboard/apadrinamiento/[callId]",
+  },
   "/dashboard/communications": { title: "Comunicaciones", parent: MENU },
   "/dashboard/communications/[id]": {
     title: "Comunicado",

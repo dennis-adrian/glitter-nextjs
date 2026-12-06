@@ -11,6 +11,7 @@ import {
   CoinsIcon,
   FileTextIcon,
   GiftIcon,
+  HeartHandshakeIcon,
   HomeIcon,
   ImagesIcon,
   KeyRoundIcon,
@@ -142,6 +143,12 @@ export type AppNavigationInput = {
    * global admins, so festival admins never see it.
    */
   communicationsEnabled?: boolean;
+  /**
+   * The `mentorship_program` flag for this viewer. Like Comunicaciones, its
+   * entry is only ever added for global admins: applications hold personal
+   * data festival admins may not read.
+   */
+  mentorshipEnabled?: boolean;
   /** The supplies market is open; it is only ever offered to verified profiles. */
   suppliesOpen?: boolean;
   /** For staff: the festival in progress, whose sections lead the sidebar. */
@@ -442,6 +449,12 @@ const ADMIN: NavSection = {
       href: "/dashboard/communications",
       icon: MegaphoneIcon,
     },
+    {
+      key: "admin-mentorship",
+      label: "Apadrinamiento",
+      href: "/dashboard/apadrinamiento",
+      icon: HeartHandshakeIcon,
+    },
     festivalsAdminLink,
     {
       key: "admin-store",
@@ -659,13 +672,19 @@ const OPERATION_KEYS = [
   "admin-infractions",
   "admin-credits",
   "admin-communications",
+  "admin-mentorship",
   "admin-external-participants",
 ];
 
 /** Operation pages behind a flag: left out while their flag is off. */
-function operationKeys(communicationsEnabled: boolean) {
+function operationKeys(
+  communicationsEnabled: boolean,
+  mentorshipEnabled: boolean,
+) {
   return OPERATION_KEYS.filter(
-    (key) => communicationsEnabled || key !== "admin-communications",
+    (key) =>
+      (communicationsEnabled || key !== "admin-communications") &&
+      (mentorshipEnabled || key !== "admin-mentorship"),
   );
 }
 
@@ -753,9 +772,10 @@ function buildStaffNavigation(
   activeFestival: StaffFestival | null,
   communicationsEnabled: boolean,
   paidProgramsEnabled: boolean,
+  mentorshipEnabled: boolean,
 ): AppNavigation {
   const isAdmin = viewer?.role === "admin";
-  const operation = operationKeys(communicationsEnabled);
+  const operation = operationKeys(communicationsEnabled, mentorshipEnabled);
   const programs = programsAdminSection(paidProgramsEnabled);
   const home: NavLink = {
     key: "home",
@@ -914,6 +934,7 @@ export function buildAppNavigation({
   creditsEnabled = false,
   communicationsEnabled = false,
   paidProgramsEnabled = false,
+  mentorshipEnabled = false,
   suppliesOpen = false,
   activeFestival = null,
 }: AppNavigationInput): AppNavigation {
@@ -925,6 +946,7 @@ export function buildAppNavigation({
       activeFestival,
       communicationsEnabled,
       paidProgramsEnabled,
+      mentorshipEnabled,
     );
   }
 

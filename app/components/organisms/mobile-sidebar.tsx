@@ -94,6 +94,8 @@ type MobileSidebarProps = {
   creditsEnabled?: boolean;
   /** The `comunicados` flag for this viewer; shown to global admins only. */
   communicationsEnabled?: boolean;
+  /** The `mentorship_program` flag for this viewer; shown to global admins only. */
+  mentorshipEnabled?: boolean;
   /** Staff's check-in, enrollments and program payments exist only then. */
   paidProgramsEnabled?: boolean;
   suppliesOpen?: boolean;
@@ -113,6 +115,7 @@ const MobileSidebar = ({
   blogEnabled = false,
   creditsEnabled = false,
   communicationsEnabled = false,
+  mentorshipEnabled = false,
   paidProgramsEnabled = false,
   suppliesOpen = false,
   activeFestival = null,
@@ -136,6 +139,7 @@ const MobileSidebar = ({
         blogEnabled,
         creditsEnabled,
         communicationsEnabled,
+        mentorshipEnabled,
         paidProgramsEnabled,
         suppliesOpen,
         activeFestival,

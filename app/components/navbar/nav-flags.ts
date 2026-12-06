@@ -29,12 +29,14 @@ export async function resolveNavFlags() {
     blogEnabled,
     communicationsEnabled,
     paidProgramsEnabled,
+    mentorshipEnabled,
   ] = await Promise.all([
     resolveProgramsHref(),
     isLayoutFeatureEnabled("credits"),
     isLayoutFeatureEnabled("blog"),
     isLayoutFeatureEnabled("comunicados"),
     isLayoutFeatureEnabled("paid_programs"),
+    isLayoutFeatureEnabled("mentorship_program"),
   ]);
 
   return {
@@ -43,6 +45,7 @@ export async function resolveNavFlags() {
     blogEnabled,
     communicationsEnabled,
     paidProgramsEnabled,
+    mentorshipEnabled,
   };
 }
 
