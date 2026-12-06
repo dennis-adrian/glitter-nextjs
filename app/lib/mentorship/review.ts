@@ -73,6 +73,20 @@ export const MENTORSHIP_RESULT_CLAIM_STALE_MS = 10 * 60 * 1000;
  */
 export const MENTORSHIP_RESULT_RETRY_WINDOW_MS = 23 * 60 * 60 * 1000;
 
+/**
+ * Whether a claim that was never stamped as sent is still within the time a
+ * send may take: its email may be leaving right now.
+ */
+export function isMentorshipResultClaimInFlight(
+  claim: { claimedAt: Date; sentAt: Date | null },
+  now: Date = new Date(),
+): boolean {
+  return (
+    claim.sentAt === null &&
+    now.getTime() - claim.claimedAt.getTime() < MENTORSHIP_RESULT_CLAIM_STALE_MS
+  );
+}
+
 /** A row of `mentorship_result_emails`. */
 export type MentorshipResultEmailRecord = {
   kind: MentorshipResultEmailKind;
@@ -122,14 +136,15 @@ function isPastDay(day: string, now: Date) {
  * What "Enviar resultados" does with one application:
  * - `send`: it is owed the email of its status. `after` is the earlier
  *   result it was already sent, when it has one (waiting list, then a place).
- * - `sent`: it already has the email of its status.
+ * - `sent`: the last result it was sent is the email of its status.
  * - `sending`: an email is being sent to it right now, by another request.
  * - `unresolved`: a send was started and never confirmed, and it can no
  *   longer be retried safely. Never emailed until an admin says whether that
  *   email went out.
  * - `undecided`: still pending or shortlisted. Never emailed.
- * - `changed`: it was sent one result and now stands in another state. Never
- *   emailed by the bulk send: only a person can word that message.
+ * - `changed`: the last result it was sent is not the one of its status
+ *   (also when an older email was). Never emailed by the bulk send: only a
+ *   person can word that message.
  */
 export type MentorshipResultEmailPlan =
   | {
@@ -181,11 +196,9 @@ export function planMentorshipResultEmail(
 
   // Sends that were started and not confirmed come first: while one is in
   // flight nothing else may leave, whatever the status has become since.
-  const age = (record: MentorshipResultEmailRecord) =>
-    now.getTime() - record.claimedAt.getTime();
   const claims = records.filter((record) => record.sentAt === null);
-  const inFlight = claims.find(
-    (record) => age(record) < MENTORSHIP_RESULT_CLAIM_STALE_MS,
+  const inFlight = claims.find((record) =>
+    isMentorshipResultClaimInFlight(record, now),
   );
   if (inFlight) return { group: "sending", kind: inFlight.kind };
   // One that outlived its request may have landed. It is retried only as the
@@ -222,8 +235,15 @@ export function planMentorshipResultEmail(
       : { group: "undecided" };
   }
 
-  const same = sent.find((record) => record.kind === owed);
-  if (same) return { group: "sent", kind: owed, sentAt: same.sentAt };
+  // The last result the person was sent is where they think they stand: an
+  // older email of this status, followed by another one, does not tell them
+  // they are back. It still keeps this one from being sent a second time.
+  if (latest?.kind === owed) {
+    return { group: "sent", kind: owed, sentAt: latest.sentAt };
+  }
+  if (latest && sent.some((record) => record.kind === owed)) {
+    return { group: "changed", told: latest.kind, toldAt: latest.sentAt };
+  }
 
   const other = sent.find((record) => !isFollowUp(record.kind, owed));
   if (other) {
@@ -269,6 +289,10 @@ export const MENTORSHIP_REVIEW_COPY = {
   sendInterrupted:
     "El envío se interrumpió. Actualizá la página para ver qué salió antes de volver a enviar.",
   confirmChange: "Confirmá el cambio para guardarlo.",
+  statusWhileSending:
+    "A esta persona se le está enviando un correo de resultado en este momento. Esperá unos minutos y actualizá la página antes de cambiar su estado.",
+  setupWhileSending:
+    "Se están enviando correos de resultado de esta convocatoria en este momento, con los cupos y la fecha límite actuales. Esperá unos minutos antes de cambiarlos.",
 } as const;
 
 /**
@@ -305,6 +329,10 @@ function acceptedCount(count: number) {
  * - moving an application that was already sent its result, since nothing
  *   tells the person about the change.
  *
+ * Refused outright while a result email is leaving for this person: the
+ * send already claimed it for the status it read, and would deliver it
+ * after the change was saved.
+ *
  * `acceptedOthers` counts the round's accepted applications without this
  * one; `told` are the result emails this one was sent, and `unconfirmed`
  * those whose send was started and never confirmed.
@@ -317,7 +345,14 @@ export function decideMentorshipStatusChange(input: {
   acceptedOthers: number;
   places: number;
   told: readonly MentorshipResultEmailKind[];
+  /**
+   * The result email sent last, which is where the person thinks they
+   * stand. Left out, it is the last of `told`.
+   */
+  latestTold?: MentorshipResultEmailKind | null;
   unconfirmed?: readonly MentorshipResultEmailKind[];
+  /** Whether a result email is being sent to this person right now. */
+  sending?: boolean;
   /**
    * The warnings the admin read and accepted, exactly; null on a first
    * attempt. Accepting one set does not accept another: if they changed in
@@ -330,6 +365,12 @@ export function decideMentorshipStatusChange(input: {
   }
   if (input.from === input.to) {
     return { outcome: "refuse", message: MENTORSHIP_REVIEW_COPY.sameStatus };
+  }
+  if (input.sending) {
+    return {
+      outcome: "refuse",
+      message: MENTORSHIP_REVIEW_COPY.statusWhileSending,
+    };
   }
 
   const warnings: string[] = [];
@@ -347,9 +388,15 @@ export function decideMentorshipStatusChange(input: {
       .join(" y ");
   const unconfirmed = input.unconfirmed ?? [];
   const toldOther = input.told.filter((kind) => kind !== owed);
-  // Already holding the email of the status it moves to, the person knows
-  // where they stand: nothing is promised and nothing is missing.
-  const alreadyTold = owed !== null && input.told.includes(owed);
+  // When the last email they got is the one of the status it moves to, the
+  // person knows where they stand: nothing is promised and nothing is
+  // missing. An older one does not count: selected off the waiting list and
+  // moved back to it, the last thing they read offered them a place.
+  const latestTold =
+    input.latestTold === undefined
+      ? (input.told.at(-1) ?? null)
+      : input.latestTold;
+  const alreadyTold = owed !== null && latestTold === owed;
   if (toldOther.length > 0 && !alreadyTold) {
     // The follow-up is promised only when nothing stands in its way.
     const followsUp =
@@ -436,14 +483,22 @@ export const mentorshipResultSendInputSchema = z.object({
     .min(1, "No hay correos para enviar.")
     .max(MENTORSHIP_RESULT_SEND_BATCH),
   /**
-   * What the emails' text depends on, as the admin's page showed it. If the
-   * round was edited since, nothing is sent until they review it again.
+   * What the emails' text depends on, as the admin's page showed it, and the
+   * results day the page judged "too early" by. If the round was edited
+   * since, nothing is sent until they review it again.
    */
   reviewed: z.object({
     places: z.number().int().positive(),
     confirmBy: z.string().nullable(),
+    resultsOn: z.string(),
   }),
 });
+
+/** The round as the admin's page showed it when they pressed "Enviar". */
+export type MentorshipResultSendReviewed = MentorshipResultEmailRound & {
+  /** yyyy-MM-dd */
+  resultsOn: string;
+};
 
 /** Whether the deadline to confirm is behind today, on La Paz's calendar. */
 export function isMentorshipConfirmByPast(

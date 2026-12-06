@@ -248,11 +248,12 @@ async function sendResults(
     .select({
       places: mentorshipCalls.places,
       confirmBy: mentorshipCalls.confirmBy,
+      resultsOn: mentorshipCalls.resultsOn,
     })
     .from(mentorshipCalls)
     .where(eq(mentorshipCalls.id, Number(input.callId)));
   return actions.sendMentorshipResultEmails({
-    reviewed: call ?? { places: 1, confirmBy: null },
+    reviewed: call ?? { places: 1, confirmBy: null, resultsOn: RESULTS_ON },
     ...input,
   });
 }
@@ -695,6 +696,111 @@ describeDatabase("mentorship admin actions", () => {
         warnings: [expect.stringContaining("«Esta vez no quedaste»")],
       });
       expect((await applicationRow(applicationId)).status).toBe("rejected");
+    });
+  });
+
+  describe("status and the result emails", () => {
+    it("asks before moving a selectee back to the waiting list, whatever an older email said", async () => {
+      const callId = await createCall();
+      const applicationId = await createApplication(callId, {
+        status: "accepted",
+      });
+      const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+      const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+      await integrationDb!.insert(mentorshipResultEmails).values([
+        { applicationId, kind: "waitlist", sentAt: twoHoursAgo, places: 1 },
+        { applicationId, kind: "accepted", sentAt: hourAgo },
+      ]);
+
+      const first = await actions.updateMentorshipApplicationStatus({
+        callId,
+        applicationId,
+        status: "waitlist",
+        expectedStatus: "accepted",
+      });
+      expect(first).toMatchObject({
+        success: false,
+        warnings: [expect.stringContaining("«Quedaste en el programa»")],
+      });
+      expect((await applicationRow(applicationId)).status).toBe("accepted");
+
+      await expect(
+        actions.updateMentorshipApplicationStatus({
+          callId,
+          applicationId,
+          status: "waitlist",
+          expectedStatus: "accepted",
+          confirmedWarnings: first.success ? null : first.warnings,
+        }),
+      ).resolves.toMatchObject({ success: true });
+
+      // Back on the list, they are not shown as holding their result, and
+      // the waiting-list email they once got is not sent again.
+      const [row] = await queries.fetchMentorshipResultEmailRows(callId);
+      expect(row?.plan).toMatchObject({ group: "changed", told: "accepted" });
+      await expect(
+        sendResults({
+          callId,
+          recipients: [{ applicationId, kind: "waitlist" }],
+        }),
+      ).resolves.toMatchObject({ outcomes: [{ outcome: "skipped" }] });
+      expect(sendEmail).not.toHaveBeenCalled();
+
+      // Given the place again, the last email already says so.
+      await expect(
+        actions.updateMentorshipApplicationStatus({
+          callId,
+          applicationId,
+          status: "accepted",
+          expectedStatus: "waitlist",
+        }),
+      ).resolves.toMatchObject({ success: true });
+    });
+
+    it("does not let a status change slip under a result email that is leaving", async () => {
+      const callId = await createCall();
+      const applicationId = await createApplication(callId, {
+        status: "accepted",
+      });
+      const reject = (confirmedWarnings?: string[]) =>
+        actions.updateMentorshipApplicationStatus({
+          callId,
+          applicationId,
+          status: "rejected",
+          expectedStatus: "accepted",
+          confirmedWarnings,
+        });
+
+      // The claim is committed and the email is on its way to Resend when
+      // another admin rejects the application.
+      let during: Awaited<ReturnType<typeof reject>> | undefined;
+      sendEmail.mockImplementationOnce(async () => {
+        during = await reject();
+        return { data: { id: "email" }, error: null };
+      });
+      await expect(
+        sendResults({
+          callId,
+          recipients: [{ applicationId, kind: "accepted" }],
+        }),
+      ).resolves.toMatchObject({ outcomes: [{ outcome: "sent" }] });
+
+      expect(during).toEqual({
+        success: false,
+        message: MENTORSHIP_REVIEW_COPY.statusWhileSending,
+      });
+      expect((await applicationRow(applicationId)).status).toBe("accepted");
+
+      // Once the email is recorded, the change is the usual one: it says
+      // what the person was told, and saves once that is confirmed.
+      const after = await reject();
+      expect(after).toMatchObject({
+        success: false,
+        warnings: [expect.stringContaining("«Quedaste en el programa»")],
+      });
+      await expect(
+        reject(after.success ? undefined : after.warnings),
+      ).resolves.toMatchObject({ success: true });
     });
   });
 
@@ -1642,7 +1748,7 @@ describeDatabase("mentorship admin actions", () => {
       const result = await sendResults({
         callId,
         recipients: reviewed,
-        reviewed: { places: 1, confirmBy: CONFIRM_BY },
+        reviewed: { places: 1, confirmBy: CONFIRM_BY, resultsOn: RESULTS_ON },
       });
 
       expect(result).toEqual({
@@ -1660,9 +1766,15 @@ describeDatabase("mentorship admin actions", () => {
       const applicationId = await createApplication(callId, {
         status: "accepted",
       });
-      await integrationDb!
-        .insert(mentorshipResultEmails)
-        .values({ applicationId, kind: "accepted", confirmBy: CONFIRM_BY });
+      // Claimed long enough ago that no request can still be sending it.
+      const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+      await integrationDb!.insert(mentorshipResultEmails).values({
+        applicationId,
+        kind: "accepted",
+        confirmBy: CONFIRM_BY,
+        claimedAt: hourAgo,
+        firstAttemptAt: hourAgo,
+      });
       const [round] = await integrationDb!
         .select()
         .from(mentorshipCalls)
@@ -1719,7 +1831,7 @@ describeDatabase("mentorship admin actions", () => {
         sendResults({
           callId,
           recipients: reviewed,
-          reviewed: { places: 2, confirmBy: CONFIRM_BY },
+          reviewed: { places: 2, confirmBy: CONFIRM_BY, resultsOn: RESULTS_ON },
         }),
       ).resolves.toEqual({
         success: false,
@@ -1729,7 +1841,11 @@ describeDatabase("mentorship admin actions", () => {
         sendResults({
           callId,
           recipients: reviewed,
-          reviewed: { places: 1, confirmBy: dayFromNow(40) },
+          reviewed: {
+            places: 1,
+            confirmBy: dayFromNow(40),
+            resultsOn: RESULTS_ON,
+          },
         }),
       ).resolves.toEqual({
         success: false,
@@ -1897,6 +2013,235 @@ describeDatabase("mentorship admin actions", () => {
       });
       expect(result).toMatchObject({ outcomes: [{ outcome: "skipped" }] });
       expect(sendEmail).not.toHaveBeenCalled();
+    });
+
+    it("lets an admin settle a waiting-list send that timed out before the person was accepted, then sends the selected email", async () => {
+      const { callId, ids } = await reviewedRound({ places: 2 });
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+      sendEmail.mockRejectedValueOnce(new Error("Resend request timed out"));
+      await expect(
+        sendResults({
+          callId,
+          recipients: [{ applicationId: ids.waitlist, kind: "waitlist" }],
+        }),
+      ).resolves.toMatchObject({ outcomes: [{ outcome: "unconfirmed" }] });
+      consoleError.mockRestore();
+      sendEmail.mockClear();
+
+      // The request is long over; the person is then given a place.
+      const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+      await integrationDb!
+        .update(mentorshipResultEmails)
+        .set({ claimedAt: hourAgo, firstAttemptAt: hourAgo })
+        .where(eq(mentorshipResultEmails.applicationId, ids.waitlist));
+      await integrationDb!
+        .update(mentorshipApplications)
+        .set({ status: "accepted" })
+        .where(eq(mentorshipApplications.id, ids.waitlist));
+
+      const planOf = async () =>
+        (await queries.fetchMentorshipResultEmailRows(callId)).find(
+          (row) => row.applicationId === ids.waitlist,
+        )?.plan;
+      const sendSelected = () =>
+        sendResults({
+          callId,
+          recipients: [{ applicationId: ids.waitlist, kind: "accepted" }],
+        });
+
+      // The old claim blocks the selected email, and the page says which
+      // attempt it is asking about.
+      const blocked = await planOf();
+      expect(blocked).toMatchObject({
+        group: "unresolved",
+        kind: "waitlist",
+        claimedAt: hourAgo,
+      });
+      await expect(sendSelected()).resolves.toMatchObject({
+        outcomes: [{ outcome: "skipped" }],
+      });
+      expect(sendEmail).not.toHaveBeenCalled();
+
+      // The admin answers for exactly that attempt: it did arrive.
+      await expect(
+        actions.resolveMentorshipResultEmail({
+          callId,
+          applicationId: ids.waitlist,
+          kind: "waitlist",
+          claimedAt: hourAgo.toISOString(),
+          delivered: true,
+        }),
+      ).resolves.toMatchObject({ success: true });
+      expect(await planOf()).toEqual({
+        group: "send",
+        kind: "accepted",
+        after: "waitlist",
+      });
+
+      await expect(sendSelected()).resolves.toMatchObject({
+        outcomes: [{ outcome: "sent" }],
+      });
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+      expect(sendEmail.mock.calls[0]![0].subject).toBe(
+        MENTORSHIP_RESULT_SUBJECTS.accepted,
+      );
+      expect(await planOf()).toMatchObject({ group: "sent", kind: "accepted" });
+    });
+
+    it("does not refuse a batch over a selected recipient who already has the email", async () => {
+      // The deadline passed after the selected email went out; a page left
+      // open since still lists that person next to the others.
+      const callId = await createCall({ confirmBy: dayFromNow(-2) });
+      const accepted = await createApplication(callId, { status: "accepted" });
+      const rejected = await createApplication(callId, { status: "rejected" });
+      await integrationDb!.insert(mentorshipResultEmails).values({
+        applicationId: accepted,
+        kind: "accepted",
+        sentAt: new Date(Date.now() - 5 * DAY),
+        confirmBy: dayFromNow(-2),
+      });
+
+      await expect(
+        sendResults({
+          callId,
+          recipients: [
+            { applicationId: accepted, kind: "accepted" },
+            { applicationId: rejected, kind: "rejected" },
+          ],
+        }),
+      ).resolves.toEqual({
+        success: true,
+        outcomes: [
+          { applicationId: accepted, outcome: "skipped" },
+          { applicationId: rejected, outcome: "sent" },
+        ],
+      });
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends nothing from a page that showed another results day, and sends early from one that shows today's", async () => {
+      const { callId, ids, recipients: reviewed } = await reviewedRound();
+      const round = {
+        places: 1,
+        confirmBy: CONFIRM_BY,
+        resultsOn: RESULTS_ON,
+      };
+
+      // The results day moved after the page loaded: its warning is stale.
+      await expect(
+        sendResults({
+          callId,
+          recipients: reviewed,
+          reviewed: { ...round, resultsOn: dayFromNow(-1) },
+        }),
+      ).resolves.toEqual({
+        success: false,
+        message: MENTORSHIP_REVIEW_COPY.callChanged,
+      });
+      expect(sendEmail).not.toHaveBeenCalled();
+      expect(await resultEmailRows(ids.rejected)).toEqual([]);
+
+      // A fresh page shows the day, still ahead, and its warning: sending
+      // early is the admin's call.
+      await expect(
+        sendResults({ callId, recipients: reviewed, reviewed: round }),
+      ).resolves.toMatchObject({
+        success: true,
+        outcomes: [
+          { outcome: "sent" },
+          { outcome: "sent" },
+          { outcome: "sent" },
+        ],
+      });
+    });
+
+    it("stops the batch when the results day is edited between two recipients", async () => {
+      const { callId, ids, recipients: reviewed } = await reviewedRound();
+      sendEmail.mockImplementationOnce(async () => {
+        await integrationDb!
+          .update(mentorshipCalls)
+          .set({ resultsOn: dayFromNow(25) })
+          .where(eq(mentorshipCalls.id, callId));
+        return { data: { id: "email" }, error: null };
+      });
+
+      await expect(
+        sendResults({ callId, recipients: reviewed }),
+      ).resolves.toEqual({
+        success: false,
+        message: MENTORSHIP_REVIEW_COPY.callChanged,
+        outcomes: [{ applicationId: ids.accepted, outcome: "sent" }],
+      });
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not let the deadline or the places change under an email that is leaving", async () => {
+      const { callId, ids } = await reviewedRound();
+      const [round] = await integrationDb!
+        .select()
+        .from(mentorshipCalls)
+        .where(eq(mentorshipCalls.id, callId));
+      const laPazDay = (date: Date) =>
+        new Date(date.getTime() - 4 * 60 * 60 * 1000)
+          .toISOString()
+          .slice(0, 10);
+      const edit = (changes: Partial<MentorshipCallInput>) =>
+        actions.saveMentorshipCall({
+          callId,
+          title: round!.title,
+          places: 1,
+          opensOn: laPazDay(round!.applicationsOpenAt),
+          closesOn: laPazDay(round!.applicationsCloseAt),
+          resultsOn: RESULTS_ON,
+          confirmBy: CONFIRM_BY,
+          targetFestivalId: null,
+          ...changes,
+        });
+
+      // The selected email is claimed, with the deadline it read, and on
+      // its way to Resend when the setup form is saved.
+      const during: Awaited<ReturnType<typeof edit>>[] = [];
+      sendEmail.mockImplementationOnce(async () => {
+        during.push(await edit({ confirmBy: dayFromNow(45) }));
+        during.push(await edit({ places: 3 }));
+        // What no email states is not held back.
+        during.push(await edit({ title: "Otro título" }));
+        return { data: { id: "email" }, error: null };
+      });
+      await expect(
+        sendResults({
+          callId,
+          recipients: [{ applicationId: ids.accepted, kind: "accepted" }],
+        }),
+      ).resolves.toMatchObject({ outcomes: [{ outcome: "sent" }] });
+
+      const refusal = {
+        success: false,
+        message: MENTORSHIP_REVIEW_COPY.setupWhileSending,
+      };
+      expect(during[0]).toEqual(refusal);
+      expect(during[1]).toEqual(refusal);
+      expect(during[2]).toMatchObject({ success: true });
+
+      // The email said the deadline the round still has.
+      const [saved] = await integrationDb!
+        .select()
+        .from(mentorshipCalls)
+        .where(eq(mentorshipCalls.id, callId));
+      expect(saved).toMatchObject({ places: 1, confirmBy: CONFIRM_BY });
+      const html = renderToStaticMarkup(sendEmail.mock.calls[0]![0].react);
+      expect(html).toContain(formatMentorshipIsoDate(CONFIRM_BY));
+
+      // With the send recorded, the edit is the usual one: it warns that
+      // the email stated the old deadline, and asks.
+      await expect(
+        edit({ title: "Otro título", confirmBy: dayFromNow(45) }),
+      ).resolves.toMatchObject({
+        success: false,
+        warnings: [expect.stringContaining("Ya salió el correo")],
+      });
     });
 
     it("waits for a send in flight, and retakes one that never finished", async () => {

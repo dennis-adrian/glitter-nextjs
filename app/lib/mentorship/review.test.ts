@@ -256,6 +256,72 @@ describe("decideMentorshipStatusChange", () => {
     ).toEqual({ outcome: "apply" });
   });
 
+  it("asks before moving a selectee back to the waiting list they came off", () => {
+    // Waiting list, then a place and its email: the last thing they read
+    // offered them a place, whatever the older email said.
+    const decision = decideMentorshipStatusChange({
+      ...base,
+      from: "accepted",
+      expectedFrom: "accepted",
+      to: "waitlist",
+      told: ["waitlist", "accepted"],
+      latestTold: "accepted",
+    });
+    expect(decision).toMatchObject({
+      outcome: "confirm",
+      warnings: [expect.stringContaining("«Quedaste en el programa»")],
+    });
+    expect(
+      decision.outcome === "confirm" ? decision.warnings.join(" ") : "",
+    ).toContain("no se le envía otro correo");
+
+    // The destination is what the last email said: nothing to ask.
+    expect(
+      decideMentorshipStatusChange({
+        ...base,
+        from: "pending",
+        to: "accepted",
+        places: 2,
+        told: ["waitlist", "accepted"],
+        latestTold: "accepted",
+      }),
+    ).toEqual({ outcome: "apply" });
+  });
+
+  it("refuses while a result email is leaving for that person, confirmed or not", () => {
+    const change = {
+      ...base,
+      from: "accepted",
+      expectedFrom: "accepted",
+      to: "rejected",
+      unconfirmed: ["accepted"],
+      sending: true,
+    } as const;
+    const refusal = {
+      outcome: "refuse",
+      message: MENTORSHIP_REVIEW_COPY.statusWhileSending,
+    };
+    expect(decideMentorshipStatusChange(change)).toEqual(refusal);
+
+    // The warnings a send that hung would earn do not unlock it.
+    const hung = decideMentorshipStatusChange({ ...change, sending: false });
+    expect(hung.outcome).toBe("confirm");
+    expect(
+      decideMentorshipStatusChange({
+        ...change,
+        confirmedWarnings: hung.outcome === "confirm" ? hung.warnings : [],
+      }),
+    ).toEqual(refusal);
+    // Once the send is over, the confirmation is what it always was.
+    expect(
+      decideMentorshipStatusChange({
+        ...change,
+        sending: false,
+        confirmedWarnings: hung.outcome === "confirm" ? hung.warnings : [],
+      }),
+    ).toEqual({ outcome: "apply" });
+  });
+
   it("gives every warning at once", () => {
     const decision = decideMentorshipStatusChange({
       ...base,
@@ -340,6 +406,26 @@ describe("planMentorshipResultEmail", () => {
         planMentorshipResultEmail(status, [sent(told)], NOW),
       ).toMatchObject({ group: "changed", told });
     }
+  });
+
+  it("goes by the last result sent, not by an older one of the same status", () => {
+    // Waiting list, then a place and its email, then back to the list.
+    const records = [sent("waitlist", 120), sent("accepted", 60)];
+    expect(planMentorshipResultEmail("waitlist", records, NOW)).toEqual({
+      group: "changed",
+      told: "accepted",
+      toldAt: records[1]!.sentAt,
+    });
+    // The older email still keeps the same result from going out twice.
+    expect(planMentorshipResultEmail("waitlist", records, NOW).group).not.toBe(
+      "send",
+    );
+    // Standing where the last email left them, they have their result.
+    expect(planMentorshipResultEmail("accepted", records, NOW)).toEqual({
+      group: "sent",
+      kind: "accepted",
+      sentAt: records[1]!.sentAt,
+    });
   });
 
   it("surfaces someone told a result who is undecided again", () => {
@@ -919,7 +1005,7 @@ describe("the other inputs", () => {
       mentorshipResultSendInputSchema.safeParse({
         callId: 1,
         recipients: recipients(count),
-        reviewed: { places: 1, confirmBy: null },
+        reviewed: { places: 1, confirmBy: null, resultsOn: "2027-01-08" },
       }).success;
     expect(parse(0)).toBe(false);
     expect(parse(MENTORSHIP_RESULT_SEND_BATCH)).toBe(true);
@@ -933,6 +1019,14 @@ describe("the other inputs", () => {
         recipients: [{ applicationId: 1, kind: "rejected" }],
       }).success,
     ).toBe(false);
+    // The results day too: the page's "too early" warning came from it.
+    expect(
+      mentorshipResultSendInputSchema.safeParse({
+        callId: 1,
+        recipients: [{ applicationId: 1, kind: "rejected" }],
+        reviewed: { places: 1, confirmBy: null },
+      }).success,
+    ).toBe(false);
   });
 
   it("refuses a result email kind that does not exist", () => {
@@ -940,7 +1034,7 @@ describe("the other inputs", () => {
       mentorshipResultSendInputSchema.safeParse({
         callId: 1,
         recipients: [{ applicationId: 1, kind: "pending" }],
-        reviewed: { places: 1, confirmBy: null },
+        reviewed: { places: 1, confirmBy: null, resultsOn: "2027-01-08" },
       }).success,
     ).toBe(false);
   });

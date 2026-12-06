@@ -31,6 +31,8 @@ import {
 import {
   decideMentorshipStatusChange,
   isMentorshipConfirmByPast,
+  isMentorshipResultClaimInFlight,
+  MENTORSHIP_RESULT_CLAIM_STALE_MS,
   MENTORSHIP_REVIEW_COPY,
   type MentorshipAdminResult,
   mentorshipCallEditWarnings,
@@ -46,6 +48,7 @@ import {
   type MentorshipResultSendInput,
   mentorshipResultSendInputSchema,
   type MentorshipResultSendOutcome,
+  type MentorshipResultSendReviewed,
   type MentorshipResultSendResult,
   type MentorshipStatusInput,
   mentorshipStatusInputSchema,
@@ -163,11 +166,12 @@ function resultEmailsOf(tx: Tx, applicationId: number) {
 async function lockRoundForEmails(
   tx: Tx,
   callId: number,
-): Promise<MentorshipResultEmailRound | null> {
+): Promise<MentorshipResultSendReviewed | null> {
   const [call] = await tx
     .select({
       places: mentorshipCalls.places,
       confirmBy: mentorshipCalls.confirmBy,
+      resultsOn: mentorshipCalls.resultsOn,
     })
     .from(mentorshipCalls)
     .where(eq(mentorshipCalls.id, callId))
@@ -177,18 +181,21 @@ async function lockRoundForEmails(
 
 /**
  * Why the round cannot send what the admin reviewed, or null when it can:
- * it was edited since, or the selected email has no deadline to state.
+ * it was edited since, or the selected email has no deadline to state. The
+ * results day counts as reviewed too: the page warns of a send before it,
+ * and a page that showed another day gave another warning, or none.
  * `sendsSelected` is whether a selected email is really about to leave: a
  * recipient that will be skipped anyway refuses nothing.
  */
 function roundRefusal(
-  round: MentorshipResultEmailRound,
-  reviewed: MentorshipResultEmailRound,
+  round: MentorshipResultSendReviewed,
+  reviewed: MentorshipResultSendReviewed,
   sendsSelected: boolean,
 ): string | null {
   if (
     round.places !== reviewed.places ||
-    round.confirmBy !== reviewed.confirmBy
+    round.confirmBy !== reviewed.confirmBy ||
+    round.resultsOn !== reviewed.resultsOn
   ) {
     return MENTORSHIP_REVIEW_COPY.callChanged;
   }
@@ -258,15 +265,28 @@ export async function updateMentorshipApplicationStatus(
         resultEmailsOf(tx, applicationId),
       ]);
 
+      // Oldest first: the last one is where the person thinks they stand.
+      const sent = emails
+        .filter(
+          (email): email is typeof email & { sentAt: Date } =>
+            email.sentAt !== null,
+        )
+        .sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime());
+      // Read after the locks, by the clock the claims were stamped with.
+      const now = new Date();
       const decision = decideMentorshipStatusChange({
         from: application.status,
         to: status,
         expectedFrom: expectedStatus,
         acceptedOthers: accepted?.total ?? 0,
         places: call.places,
-        told: emails
-          .filter((email) => email.sentAt !== null)
-          .map((email) => email.kind),
+        told: sent.map((email) => email.kind),
+        latestTold: sent.at(-1)?.kind ?? null,
+        // A send claimed this email for the status it read and has not
+        // handed it over yet: the change waits for it.
+        sending: emails.some((email) =>
+          isMentorshipResultClaimInFlight(email, now),
+        ),
         // Started and never confirmed: said as that, not as received.
         unconfirmed: emails
           .filter((email) => email.sentAt === null)
@@ -276,7 +296,6 @@ export async function updateMentorshipApplicationStatus(
       if (decision.outcome === "refuse") throw new Refusal(decision.message);
       if (decision.outcome === "confirm") return decision.warnings;
 
-      const now = new Date();
       await tx
         .update(mentorshipApplications)
         .set({
@@ -368,8 +387,9 @@ const count = sql<number>`count(*)::int`.mapWith(Number);
  * to confirm: what the edit changes for a round people already applied to
  * (review.ts, `mentorshipCallEditWarnings`). The round's row is locked, which
  * the public form's insert waits on, so an application and an edit of the
- * dates are counted one after the other. No edit touches an application or
- * sends anything.
+ * dates are counted one after the other. The places and the deadline to
+ * confirm are also refused a change while a result email that states them
+ * is leaving. No edit touches an application or sends anything.
  */
 export async function saveMentorshipCall(
   input: MentorshipCallInput,
@@ -469,6 +489,41 @@ export async function saveMentorshipCall(
         }
 
         const inCall = eq(mentorshipApplications.callId, values.callId);
+
+        // A send claims each email under this row's lock and hands it to
+        // Resend after releasing it, with the places and the deadline it
+        // read. Those do not change under an email that is leaving: the
+        // edit waits until the send has recorded it or given it up.
+        if (
+          current.places !== values.places ||
+          current.confirmBy !== values.confirmBy
+        ) {
+          const [leaving] = await tx
+            .select({ id: mentorshipResultEmails.id })
+            .from(mentorshipResultEmails)
+            .innerJoin(
+              mentorshipApplications,
+              eq(
+                mentorshipApplications.id,
+                mentorshipResultEmails.applicationId,
+              ),
+            )
+            .where(
+              and(
+                inCall,
+                isNull(mentorshipResultEmails.sentAt),
+                gt(
+                  mentorshipResultEmails.claimedAt,
+                  new Date(Date.now() - MENTORSHIP_RESULT_CLAIM_STALE_MS),
+                ),
+              ),
+            )
+            .limit(1);
+          if (leaving) {
+            throw new Refusal(MENTORSHIP_REVIEW_COPY.setupWhileSending);
+          }
+        }
+
         const sentEmails = () =>
           tx
             .select({ total: count })
@@ -617,7 +672,7 @@ async function claimResultEmail(
   applicationId: number,
   kind: MentorshipResultEmailKind,
   adminId: number,
-  reviewed: MentorshipResultEmailRound,
+  reviewed: MentorshipResultSendReviewed,
 ) {
   try {
     return await db.transaction(async (tx) => {
@@ -750,33 +805,60 @@ export async function sendMentorshipResultEmails(
       .select({
         places: mentorshipCalls.places,
         confirmBy: mentorshipCalls.confirmBy,
+        resultsOn: mentorshipCalls.resultsOn,
       })
       .from(mentorshipCalls)
       .where(eq(mentorshipCalls.id, callId))
       .limit(1);
     if (!call) return refused(MENTORSHIP_REVIEW_COPY.callNotFound);
     // Before anything is claimed, for the whole request at once. The
-    // deadline matters only if a selected email is really owed: a recipient
-    // listed as accepted that no longer is will be skipped, and refuses
-    // nothing. Each claim checks again, under its locks.
+    // deadline matters only if a selected email is really about to leave,
+    // which the claim's own planner says: a recipient listed as accepted
+    // that no longer is, or that already has the email, will be skipped and
+    // refuses nothing. Each claim checks again, under its locks.
     const selectedIds = recipients
       .filter((recipient) => recipient.kind === "accepted")
       .map((recipient) => recipient.applicationId);
-    const stillSelected =
-      selectedIds.length === 0
-        ? []
-        : await db
-            .select({ id: mentorshipApplications.id })
-            .from(mentorshipApplications)
-            .where(
-              and(
-                eq(mentorshipApplications.callId, callId),
-                eq(mentorshipApplications.status, "accepted"),
-                inArray(mentorshipApplications.id, selectedIds),
-              ),
-            )
-            .limit(1);
-    const refusal = roundRefusal(call, reviewed, stillSelected.length > 0);
+    let sendsSelected = false;
+    if (selectedIds.length > 0) {
+      const [selected, records] = await Promise.all([
+        db
+          .select({
+            id: mentorshipApplications.id,
+            status: mentorshipApplications.status,
+          })
+          .from(mentorshipApplications)
+          .where(
+            and(
+              eq(mentorshipApplications.callId, callId),
+              inArray(mentorshipApplications.id, selectedIds),
+            ),
+          ),
+        db
+          .select({
+            applicationId: mentorshipResultEmails.applicationId,
+            kind: mentorshipResultEmails.kind,
+            claimedAt: mentorshipResultEmails.claimedAt,
+            firstAttemptAt: mentorshipResultEmails.firstAttemptAt,
+            sentAt: mentorshipResultEmails.sentAt,
+            places: mentorshipResultEmails.places,
+            confirmBy: mentorshipResultEmails.confirmBy,
+          })
+          .from(mentorshipResultEmails)
+          .where(inArray(mentorshipResultEmails.applicationId, selectedIds)),
+      ]);
+      const now = new Date();
+      sendsSelected = selected.some((application) => {
+        const plan = planMentorshipResultEmail(
+          application.status,
+          records.filter((record) => record.applicationId === application.id),
+          now,
+          call,
+        );
+        return plan.group === "send" && plan.kind === "accepted";
+      });
+    }
+    const refusal = roundRefusal(call, reviewed, sendsSelected);
     if (refusal) return refused(refusal);
 
     // One at a time: Resend's rate limit is per second, and each claim

@@ -40,8 +40,11 @@ export default function MentorshipResultEmailsSend({
   blockedReason,
 }: {
   callId: number;
-  /** What the emails' text depends on, as this page showed it. */
-  reviewed: { places: number; confirmBy: string | null };
+  /**
+   * What the emails' text depends on, and the results day the warnings were
+   * worked out from, as this page showed them.
+   */
+  reviewed: { places: number; confirmBy: string | null; resultsOn: string };
   /** Who the page listed under "Para enviar", with the email each gets. */
   recipients: MentorshipResultRecipient[];
   /** "3 correos: 1 «Quedaste en el programa»…" */

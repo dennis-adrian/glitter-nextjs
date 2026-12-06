@@ -283,7 +283,11 @@ export default function MentorshipResultEmailsView({
                 applicationId: row.applicationId,
                 kind: row.plan.kind,
               }))}
-              reviewed={{ places: call.places, confirmBy: call.confirmBy }}
+              reviewed={{
+                places: call.places,
+                confirmBy: call.confirmBy,
+                resultsOn: call.resultsOn,
+              }}
               summary={summary}
               warnings={warnings}
               blockedReason={
