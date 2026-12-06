@@ -24,7 +24,7 @@ import { mentorshipCalls } from "@/db/schema";
  */
 const FIRST_CALL = {
   title: "Programa de Apadrinamiento 2027",
-  places: 2,
+  places: 1,
   applicationsOpenAt: new Date("2026-12-05T04:00:00.000Z"),
   applicationsCloseAt: new Date("2026-12-21T03:59:59.999Z"),
   resultsOn: "2027-01-08",
