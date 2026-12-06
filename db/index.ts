@@ -49,8 +49,9 @@ function redactQueryParams(query: string, params: unknown[]): unknown[] {
     );
   }
 
-  // The same for an application to the Programa de Apadrinamiento.
-  if (/mentorship_applications/i.test(query)) {
+  // The same for an application to the Programa de Apadrinamiento, and for
+  // the team's internal notes about it.
+  if (/mentorship_application(s|_notes)/i.test(query)) {
     return params.map((param) =>
       typeof param === "string" ? "[REDACTED_MENTORSHIP]" : param,
     );

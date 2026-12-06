@@ -15,6 +15,7 @@ import {
 import {
   fetchMentorshipAdminCall,
   fetchMentorshipApplicationDetail,
+  fetchMentorshipApplicationReview,
 } from "@/app/lib/mentorship/admin-queries";
 
 // The name is the applicant's: it stays out of the tab title and history.
@@ -22,8 +23,9 @@ export const metadata: Metadata = { title: "Postulación de apadrinamiento" };
 
 /**
  * One application: every answer, the age on the day it arrived, the
- * portfolio and other links, and the versions accepted. Read-only. Global
- * admins only. The query string is the list's, so "back" returns to the
+ * portfolio and other links, the versions accepted, and its review: the
+ * status with who last changed it, and the internal notes. Global admins
+ * only. The query string is the list's, so "back" returns to the
  * same search, filters and page.
  */
 export default async function MentorshipApplicationAdminPage(props: {
@@ -37,11 +39,12 @@ export default async function MentorshipApplicationAdminPage(props: {
   const applicationId = parseMentorshipAdminId(params.applicationId);
   if (callId === null || applicationId === null) notFound();
 
-  const [call, application] = await Promise.all([
+  const [call, application, review] = await Promise.all([
     fetchMentorshipAdminCall(callId),
     fetchMentorshipApplicationDetail(callId, applicationId),
+    fetchMentorshipApplicationReview(callId, applicationId),
   ]);
-  if (!call || !application) notFound();
+  if (!call || !application || !review) notFound();
 
   const backHref = withMentorshipListQuery(
     mentorshipCallAdminPath(callId),
@@ -53,6 +56,7 @@ export default async function MentorshipApplicationAdminPage(props: {
       <ScreenTitle title="Postulación" backHref={backHref} />
       <MentorshipApplicationDetail
         application={application}
+        review={review}
         callTitle={call.title}
         backHref={backHref}
       />

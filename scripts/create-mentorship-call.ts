@@ -5,8 +5,10 @@ import { mentorshipCalls } from "@/db/schema";
 
 /**
  * One-off: creates the first round of the Programa de Apadrinamiento
- * (docs/PRD-mentorship-program.md §4.6), until the dashboard has a setup
- * page for rounds. Idempotent: a round with this title is left as it is.
+ * (docs/PRD-mentorship-program.md §4.6). Later rounds are created and edited
+ * in the dashboard (/dashboard/apadrinamiento/nueva), which stores the dates
+ * the same way; this stays for a database that has no round yet.
+ * Idempotent: a round with this title is left as it is.
  *
  *   POSTGRES_URL=… pnpm exec tsx scripts/create-mentorship-call.ts
  *

@@ -616,6 +616,8 @@ describeDatabase("mentorship admin queries", () => {
         privacyNoticeVersion: "2026-12-v1",
         consentedAt,
         status: "pending",
+        reviewedByUserId: null,
+        reviewedAt: null,
         createdAt,
         updatedAt: createdAt,
       });

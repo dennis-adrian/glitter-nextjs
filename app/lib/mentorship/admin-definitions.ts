@@ -9,8 +9,9 @@ import type {
 
 /**
  * The admin of the Programa de Apadrinamiento (/dashboard/apadrinamiento):
- * shared types, labels and paths. Read-only for now: nothing here changes an
- * application. Client-safe: no database, no server-only imports.
+ * shared types, labels and paths. The rules of the review (status changes,
+ * result emails, the round's setup) are in review.ts. Client-safe: no
+ * database, no server-only imports.
  */
 
 export const MENTORSHIP_ADMIN_PATH = "/dashboard/apadrinamiento";
@@ -20,6 +21,12 @@ export const mentorshipApplicationAdminPath = (
   callId: number,
   applicationId: number,
 ) => `${mentorshipCallAdminPath(callId)}/${applicationId}`;
+
+export const MENTORSHIP_NEW_CALL_ADMIN_PATH = `${MENTORSHIP_ADMIN_PATH}/nueva`;
+export const mentorshipCallSettingsAdminPath = (callId: number) =>
+  `${mentorshipCallAdminPath(callId)}/configurar`;
+export const mentorshipCallResultsAdminPath = (callId: number) =>
+  `${mentorshipCallAdminPath(callId)}/resultados`;
 
 /** Mirrors the `mentorship_application_status` enum, in the order shown. */
 export const MENTORSHIP_APPLICATION_STATUSES = [
@@ -130,6 +137,9 @@ export type MentorshipAdminCall = {
   applicationsCloseAt: Date;
   /** yyyy-MM-dd, on La Paz's calendar. */
   resultsOn: string;
+  /** The last day to confirm a place (yyyy-MM-dd); null until it is set. */
+  confirmBy: string | null;
+  targetFestivalId: number | null;
   /** The target festival's name; null until the round has one. */
   festivalName: string | null;
   /** With no filter: the stat tiles. */
@@ -188,6 +198,9 @@ export type MentorshipApplicationDetail = {
   privacyNoticeVersion: string;
   consentedAt: Date;
   status: MentorshipApplicationStatus;
+  /** Who last changed the status; null while nobody has. */
+  reviewedByUserId: number | null;
+  reviewedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 };
