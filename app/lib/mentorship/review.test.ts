@@ -1,0 +1,564 @@
+import { describe, expect, it } from "vitest";
+
+import { MENTORSHIP_APPLICATION_STATUSES } from "@/app/lib/mentorship/admin-definitions";
+import {
+  decideMentorshipStatusChange,
+  MENTORSHIP_RESULT_CLAIM_STALE_MS,
+  MENTORSHIP_REVIEW_COPY,
+  mentorshipCallEditWarnings,
+  mentorshipCallInputSchema,
+  mentorshipCallInstants,
+  mentorshipClosingInstant,
+  mentorshipLaPazDay,
+  mentorshipNoteInputSchema,
+  mentorshipOpeningInstant,
+  mentorshipResultSendInputSchema,
+  MENTORSHIP_NOTE_MAX_LENGTH,
+  MENTORSHIP_RESULT_SEND_BATCH,
+  planMentorshipResultEmail,
+  resultEmailKindFor,
+} from "@/app/lib/mentorship/review";
+
+const NOW = new Date("2027-01-08T15:00:00.000Z");
+const minutesAgo = (minutes: number) =>
+  new Date(NOW.getTime() - minutes * 60_000);
+
+describe("decideMentorshipStatusChange", () => {
+  const base = {
+    from: "pending",
+    expectedFrom: "pending",
+    acceptedOthers: 0,
+    places: 1,
+    told: [],
+    confirmed: false,
+  } as const;
+
+  it("lets every status follow every other", () => {
+    for (const from of MENTORSHIP_APPLICATION_STATUSES) {
+      for (const to of MENTORSHIP_APPLICATION_STATUSES) {
+        if (from === to) continue;
+        expect(
+          decideMentorshipStatusChange({
+            ...base,
+            from,
+            expectedFrom: from,
+            to,
+            places: 5,
+          }),
+        ).toEqual({ outcome: "apply" });
+      }
+    }
+  });
+
+  it("refuses a change to the status it already has", () => {
+    expect(decideMentorshipStatusChange({ ...base, to: "pending" })).toEqual({
+      outcome: "refuse",
+      message: MENTORSHIP_REVIEW_COPY.sameStatus,
+    });
+  });
+
+  it("refuses a change made from a screen that shows an older status", () => {
+    expect(
+      decideMentorshipStatusChange({
+        ...base,
+        from: "rejected",
+        expectedFrom: "pending",
+        to: "accepted",
+        confirmed: true,
+      }),
+    ).toEqual({
+      outcome: "refuse",
+      message: MENTORSHIP_REVIEW_COPY.staleStatus,
+    });
+  });
+
+  it("accepts while the round has a place left", () => {
+    expect(
+      decideMentorshipStatusChange({
+        ...base,
+        to: "accepted",
+        places: 2,
+        acceptedOthers: 1,
+      }),
+    ).toEqual({ outcome: "apply" });
+  });
+
+  it("asks before accepting more applications than the round has places", () => {
+    const decision = decideMentorshipStatusChange({
+      ...base,
+      to: "accepted",
+      places: 1,
+      acceptedOthers: 1,
+    });
+    expect(decision).toEqual({
+      outcome: "confirm",
+      warnings: [
+        "La convocatoria tiene 1 cupo y ya hay 1 postulación aceptada. Con esta serían 2.",
+      ],
+    });
+  });
+
+  it("names the places in the plural", () => {
+    const decision = decideMentorshipStatusChange({
+      ...base,
+      to: "accepted",
+      places: 2,
+      acceptedOthers: 3,
+    });
+    expect(decision).toMatchObject({
+      warnings: [
+        "La convocatoria tiene 2 cupos y ya hay 3 postulaciones aceptadas. Con esta serían 4.",
+      ],
+    });
+  });
+
+  it("saves over the places once confirmed", () => {
+    expect(
+      decideMentorshipStatusChange({
+        ...base,
+        to: "accepted",
+        acceptedOthers: 1,
+        confirmed: true,
+      }),
+    ).toEqual({ outcome: "apply" });
+  });
+
+  it("does not count the places for any other status", () => {
+    expect(
+      decideMentorshipStatusChange({
+        ...base,
+        to: "waitlist",
+        acceptedOthers: 4,
+      }),
+    ).toEqual({ outcome: "apply" });
+  });
+
+  it("asks before moving someone who was already sent a different result", () => {
+    const decision = decideMentorshipStatusChange({
+      ...base,
+      from: "accepted",
+      expectedFrom: "accepted",
+      to: "rejected",
+      told: ["accepted"],
+    });
+    expect(decision.outcome).toBe("confirm");
+    expect(decision).toMatchObject({
+      warnings: [expect.stringContaining("«Quedaste en el programa»")],
+    });
+    expect(decision).toMatchObject({
+      warnings: [expect.stringContaining("no se le envía otro correo")],
+    });
+  });
+
+  it("says the selected email is still to be sent to someone off the waiting list", () => {
+    const decision = decideMentorshipStatusChange({
+      ...base,
+      from: "waitlist",
+      expectedFrom: "waitlist",
+      to: "accepted",
+      told: ["waitlist"],
+    });
+    expect(decision).toMatchObject({
+      outcome: "confirm",
+      warnings: [expect.stringContaining("sale cuando lo envíes")],
+    });
+  });
+
+  it("does not ask when the status goes back to the result already sent", () => {
+    expect(
+      decideMentorshipStatusChange({
+        ...base,
+        from: "pending",
+        to: "rejected",
+        told: ["rejected"],
+      }),
+    ).toEqual({ outcome: "apply" });
+  });
+
+  it("gives every warning at once", () => {
+    const decision = decideMentorshipStatusChange({
+      ...base,
+      from: "rejected",
+      expectedFrom: "rejected",
+      to: "accepted",
+      acceptedOthers: 1,
+      told: ["rejected"],
+    });
+    expect(decision).toMatchObject({ outcome: "confirm" });
+    expect(
+      decision.outcome === "confirm" ? decision.warnings : [],
+    ).toHaveLength(2);
+  });
+});
+
+describe("resultEmailKindFor", () => {
+  it("gives one email per decision and none while undecided", () => {
+    expect(resultEmailKindFor("accepted")).toBe("accepted");
+    expect(resultEmailKindFor("waitlist")).toBe("waitlist");
+    expect(resultEmailKindFor("rejected")).toBe("rejected");
+    expect(resultEmailKindFor("pending")).toBeNull();
+    expect(resultEmailKindFor("shortlisted")).toBeNull();
+  });
+});
+
+describe("planMentorshipResultEmail", () => {
+  const sent = (kind: "accepted" | "waitlist" | "rejected", minutes = 60) => ({
+    kind,
+    claimedAt: minutesAgo(minutes),
+    sentAt: minutesAgo(minutes),
+  });
+  const claimed = (
+    kind: "accepted" | "waitlist" | "rejected",
+    minutes: number,
+  ) => ({ kind, claimedAt: minutesAgo(minutes), sentAt: null });
+
+  it("owes each decided application the email of its status", () => {
+    for (const status of ["accepted", "waitlist", "rejected"] as const) {
+      expect(planMentorshipResultEmail(status, [], NOW)).toEqual({
+        group: "send",
+        kind: status,
+        after: null,
+      });
+    }
+  });
+
+  it("never emails an application that is still pending or shortlisted", () => {
+    expect(planMentorshipResultEmail("pending", [], NOW)).toEqual({
+      group: "undecided",
+    });
+    expect(planMentorshipResultEmail("shortlisted", [], NOW)).toEqual({
+      group: "undecided",
+    });
+  });
+
+  it("does not send the same result twice", () => {
+    const record = sent("rejected");
+    expect(planMentorshipResultEmail("rejected", [record], NOW)).toEqual({
+      group: "sent",
+      kind: "rejected",
+      sentAt: record.sentAt,
+    });
+  });
+
+  it("sends the selected email to someone who was on the waiting list", () => {
+    expect(
+      planMentorshipResultEmail("accepted", [sent("waitlist")], NOW),
+    ).toEqual({ group: "send", kind: "accepted", after: "waitlist" });
+  });
+
+  it("leaves every other change after a result to a person", () => {
+    const cases = [
+      ["rejected", "accepted"],
+      ["waitlist", "accepted"],
+      ["accepted", "rejected"],
+      ["waitlist", "rejected"],
+      ["rejected", "waitlist"],
+    ] as const;
+    for (const [status, told] of cases) {
+      expect(
+        planMentorshipResultEmail(status, [sent(told)], NOW),
+      ).toMatchObject({ group: "changed", told });
+    }
+  });
+
+  it("surfaces someone told a result who is undecided again", () => {
+    expect(
+      planMentorshipResultEmail("pending", [sent("rejected")], NOW),
+    ).toMatchObject({ group: "changed", told: "rejected" });
+  });
+
+  it("waits for a send another request is making", () => {
+    expect(
+      planMentorshipResultEmail("accepted", [claimed("accepted", 1)], NOW),
+    ).toEqual({ group: "sending", kind: "accepted" });
+  });
+
+  it("retakes a claim that outlived its send", () => {
+    const stale = MENTORSHIP_RESULT_CLAIM_STALE_MS / 60_000 + 1;
+    expect(
+      planMentorshipResultEmail("accepted", [claimed("accepted", stale)], NOW),
+    ).toEqual({ group: "send", kind: "accepted", after: null });
+  });
+
+  it("ignores a claim for another kind that was never sent", () => {
+    expect(
+      planMentorshipResultEmail("rejected", [claimed("accepted", 1)], NOW),
+    ).toEqual({ group: "send", kind: "rejected", after: null });
+  });
+});
+
+describe("mentorshipCallInputSchema", () => {
+  const valid = {
+    title: "  Programa de Apadrinamiento 2028  ",
+    places: "2",
+    opensOn: "2027-12-05",
+    closesOn: "2027-12-20",
+    resultsOn: "2028-01-08",
+    confirmBy: "",
+    targetFestivalId: "",
+  };
+
+  it("reads the form's strings", () => {
+    expect(mentorshipCallInputSchema.parse(valid)).toEqual({
+      title: "Programa de Apadrinamiento 2028",
+      places: 2,
+      opensOn: "2027-12-05",
+      closesOn: "2027-12-20",
+      resultsOn: "2028-01-08",
+      confirmBy: null,
+      targetFestivalId: null,
+      confirmed: false,
+    });
+  });
+
+  it("keeps the deadline and the festival when given", () => {
+    expect(
+      mentorshipCallInputSchema.parse({
+        ...valid,
+        callId: 3,
+        confirmBy: "2028-01-15",
+        targetFestivalId: "12",
+      }),
+    ).toMatchObject({
+      callId: 3,
+      confirmBy: "2028-01-15",
+      targetFestivalId: 12,
+    });
+  });
+
+  const messageFor = (overrides: Record<string, unknown>) =>
+    mentorshipCallInputSchema.safeParse({ ...valid, ...overrides }).error
+      ?.issues[0]?.message;
+
+  it("refuses a close before the opening", () => {
+    expect(messageFor({ closesOn: "2027-12-04" })).toBe(
+      "El cierre no puede ser anterior a la apertura.",
+    );
+  });
+
+  it("accepts a round that opens and closes the same day", () => {
+    expect(
+      mentorshipCallInputSchema.safeParse({ ...valid, closesOn: "2027-12-05" })
+        .success,
+    ).toBe(true);
+  });
+
+  it("refuses no places, and places that are not a whole number", () => {
+    expect(messageFor({ places: "0" })).toBe(
+      "Tiene que haber al menos 1 cupo.",
+    );
+    expect(messageFor({ places: "-1" })).toBe(
+      "Tiene que haber al menos 1 cupo.",
+    );
+    expect(messageFor({ places: "1.5" })).toBe("Indicá un número entero.");
+    expect(messageFor({ places: "" })).toBe("Tiene que haber al menos 1 cupo.");
+  });
+
+  it("refuses results on or before the closing day", () => {
+    expect(messageFor({ resultsOn: "2027-12-20" })).toBe(
+      "Los resultados se avisan después del cierre.",
+    );
+  });
+
+  it("refuses a confirmation deadline before the results", () => {
+    expect(messageFor({ confirmBy: "2028-01-07" })).toBe(
+      "La fecha límite para confirmar no puede ser anterior a los resultados.",
+    );
+  });
+
+  it("refuses a date that does not exist, and an empty title", () => {
+    expect(messageFor({ opensOn: "2027-02-30" })).toBe(
+      "Indicá el día en que abren las postulaciones.",
+    );
+    expect(messageFor({ title: "   " })).toBe(
+      "Escribí el título de la convocatoria.",
+    );
+  });
+});
+
+describe("the round's instants", () => {
+  it("stores the days as the first round was stored", () => {
+    // scripts/create-mentorship-call.ts: La Paz is UTC−4 all year.
+    expect(mentorshipOpeningInstant("2026-12-05").toISOString()).toBe(
+      "2026-12-05T04:00:00.000Z",
+    );
+    expect(mentorshipClosingInstant("2026-12-20").toISOString()).toBe(
+      "2026-12-21T03:59:59.999Z",
+    );
+  });
+
+  it("reads an instant back as its La Paz day", () => {
+    expect(mentorshipLaPazDay(new Date("2026-12-21T03:59:59.999Z"))).toBe(
+      "2026-12-20",
+    );
+    expect(mentorshipLaPazDay(new Date("2026-12-05T04:00:00.000Z"))).toBe(
+      "2026-12-05",
+    );
+  });
+
+  it("keeps the stored instant of a date the edit did not change", () => {
+    const current = {
+      applicationsOpenAt: new Date("2026-12-05T13:30:00.000Z"),
+      applicationsCloseAt: new Date("2026-12-20T22:00:00.000Z"),
+    };
+    expect(
+      mentorshipCallInstants(
+        { opensOn: "2026-12-05", closesOn: "2026-12-22" },
+        current,
+      ),
+    ).toEqual({
+      applicationsOpenAt: current.applicationsOpenAt,
+      applicationsCloseAt: new Date("2026-12-23T03:59:59.999Z"),
+    });
+  });
+});
+
+describe("mentorshipCallEditWarnings", () => {
+  const current = {
+    places: 1,
+    applicationsOpenAt: new Date("2026-12-05T04:00:00.000Z"),
+    applicationsCloseAt: new Date("2026-12-21T03:59:59.999Z"),
+    resultsOn: "2027-01-08",
+  };
+  const quiet = {
+    current,
+    next: current,
+    applications: 12,
+    outsideNewDates: 0,
+    accepted: 1,
+    resultEmailsSent: 0,
+    now: new Date("2026-12-10T12:00:00.000Z"),
+  };
+
+  it("says nothing when the dates and the places stay", () => {
+    expect(mentorshipCallEditWarnings(quiet)).toEqual([]);
+  });
+
+  it("says nothing about dates while nobody has applied", () => {
+    expect(
+      mentorshipCallEditWarnings({
+        ...quiet,
+        applications: 0,
+        accepted: 0,
+        next: {
+          ...current,
+          applicationsCloseAt: new Date("2026-12-26T03:59:59.999Z"),
+          resultsOn: "2027-01-15",
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  it("warns that applicants were told the old closing and results dates", () => {
+    const warnings = mentorshipCallEditWarnings({
+      ...quiet,
+      next: {
+        ...current,
+        applicationsCloseAt: new Date("2026-12-26T03:59:59.999Z"),
+        resultsOn: "2027-01-15",
+      },
+    });
+    expect(warnings).toEqual([
+      "Ya hay 12 postulaciones, y a cada persona le dijimos por correo que la convocatoria cerraba el 20 de diciembre de 2026. Nadie recibe un aviso del cambio.",
+      "Ya hay 12 postulaciones, y a cada persona le dijimos por correo que el resultado llegaba el 8 de enero de 2027. Nadie recibe un aviso del cambio.",
+    ]);
+  });
+
+  it("counts the applications the new dates leave outside", () => {
+    const warnings = mentorshipCallEditWarnings({
+      ...quiet,
+      outsideNewDates: 1,
+      next: {
+        ...current,
+        applicationsOpenAt: new Date("2026-12-08T04:00:00.000Z"),
+      },
+    });
+    expect(warnings).toEqual([
+      "1 postulación ya recibida queda fuera de las nuevas fechas. Se conserva y se puede revisar igual.",
+    ]);
+  });
+
+  it("warns when a closed round would receive applications again", () => {
+    const warnings = mentorshipCallEditWarnings({
+      ...quiet,
+      applications: 0,
+      now: new Date("2026-12-22T12:00:00.000Z"),
+      next: {
+        ...current,
+        applicationsCloseAt: new Date("2026-12-31T03:59:59.999Z"),
+      },
+    });
+    expect(warnings).toEqual([
+      "La convocatoria ya había cerrado. Con este cambio vuelve a recibir postulaciones hasta el 30 de diciembre de 2026.",
+    ]);
+  });
+
+  it("warns when fewer places are left than applications accepted", () => {
+    expect(
+      mentorshipCallEditWarnings({
+        ...quiet,
+        current: { ...current, places: 3 },
+        next: { ...current, places: 1 },
+        accepted: 2,
+      }),
+    ).toEqual([
+      "Hay 2 postulaciones aceptadas y la convocatoria quedaría con 1 cupo.",
+    ]);
+  });
+
+  it("warns that result emails already named the places", () => {
+    expect(
+      mentorshipCallEditWarnings({
+        ...quiet,
+        next: { ...current, places: 2 },
+        resultEmailsSent: 9,
+      }),
+    ).toEqual([
+      "Ya salieron correos de resultado que dicen que la convocatoria tenía 1 cupo.",
+    ]);
+  });
+});
+
+describe("the other inputs", () => {
+  it("requires a note, trimmed, within its length", () => {
+    const parse = (body: string) =>
+      mentorshipNoteInputSchema.safeParse({
+        callId: 1,
+        applicationId: 2,
+        body,
+      });
+    expect(parse("  Buen portafolio.  ").data?.body).toBe("Buen portafolio.");
+    expect(parse("   ").error?.issues[0]?.message).toBe(
+      MENTORSHIP_REVIEW_COPY.noteRequired,
+    );
+    expect(
+      parse("a".repeat(MENTORSHIP_NOTE_MAX_LENGTH + 1)).error?.issues[0]
+        ?.message,
+    ).toBe(MENTORSHIP_REVIEW_COPY.noteTooLong);
+  });
+
+  it("sends a bounded batch of reviewed recipients", () => {
+    const recipients = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        applicationId: index + 1,
+        kind: "rejected" as const,
+      }));
+    const parse = (count: number) =>
+      mentorshipResultSendInputSchema.safeParse({
+        callId: 1,
+        recipients: recipients(count),
+      }).success;
+    expect(parse(0)).toBe(false);
+    expect(parse(MENTORSHIP_RESULT_SEND_BATCH)).toBe(true);
+    expect(parse(MENTORSHIP_RESULT_SEND_BATCH + 1)).toBe(false);
+  });
+
+  it("refuses a result email kind that does not exist", () => {
+    expect(
+      mentorshipResultSendInputSchema.safeParse({
+        callId: 1,
+        recipients: [{ applicationId: 1, kind: "pending" }],
+      }).success,
+    ).toBe(false);
+  });
+});

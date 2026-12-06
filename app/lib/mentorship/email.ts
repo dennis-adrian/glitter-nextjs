@@ -2,6 +2,9 @@ import "server-only";
 
 import MentorshipApplicationReceivedEmailTemplate from "@/app/emails/mentorship-application-received";
 import MentorshipApplicationRepeatedEmailTemplate from "@/app/emails/mentorship-application-repeated";
+import MentorshipResultNotSelectedEmailTemplate from "@/app/emails/mentorship-result-not-selected";
+import MentorshipResultSelectedEmailTemplate from "@/app/emails/mentorship-result-selected";
+import MentorshipResultWaitlistEmailTemplate from "@/app/emails/mentorship-result-waitlist";
 import {
   MENTORSHIP_EMAIL,
   MENTORSHIP_MERCH_BUDGET_OPTIONS,
@@ -16,11 +19,13 @@ import {
   mentorshipCallView,
   mentorshipToday,
 } from "@/app/lib/mentorship/format";
+import { MENTORSHIP_RESULT_SUBJECTS } from "@/app/lib/mentorship/result-email-content";
+import type { MentorshipResultEmailKind } from "@/app/lib/mentorship/review";
 import type { MentorshipApplicationValues } from "@/app/lib/mentorship/schema";
 import { sendEmail } from "@/app/vendors/resend";
 import { assertSent, sendFailureType } from "@/app/vendors/resend-result";
 
-/** Replies reach the team's inbox, which both emails invite. */
+/** Replies reach the team's inbox, which these emails invite. */
 const MENTORSHIP_FROM = `Productora Glitter <${MENTORSHIP_EMAIL}>`;
 
 export const MENTORSHIP_RECEIVED_SUBJECT =
@@ -173,4 +178,65 @@ export async function sendMentorshipApplicationRepeatedEmail(input: {
       errorType: sendFailureType(error),
     });
   }
+}
+
+/** Thrown before anything is sent: the round cannot word this email yet. */
+export class MentorshipResultEmailNotReadyError extends Error {
+  constructor() {
+    super("The round has no confirmation deadline");
+    this.name = "MentorshipResultEmailNotReadyError";
+  }
+}
+
+/**
+ * One result email: selected, waiting list or not selected. Unlike the two
+ * receipts above, a failure THROWS: the caller records what went out, and
+ * may only record what Resend accepted.
+ *
+ * The idempotency key is the application and the kind, so a retry inside
+ * Resend's 24 hours can never deliver the same result twice, whatever
+ * happened to the first attempt's record.
+ */
+export async function sendMentorshipResultEmail(input: {
+  applicationId: number;
+  kind: MentorshipResultEmailKind;
+  fullName: string;
+  email: string;
+  /** How many places the round had. */
+  places: number;
+  /** yyyy-MM-dd; required for the "selected" email, which states it. */
+  confirmBy: string | null;
+}) {
+  const firstName = firstNameOf(input.fullName);
+  let react: React.ReactElement;
+  if (input.kind === "accepted") {
+    if (!input.confirmBy) throw new MentorshipResultEmailNotReadyError();
+    react = MentorshipResultSelectedEmailTemplate({
+      firstName,
+      confirmBy: formatMentorshipIsoDate(input.confirmBy),
+    }) as React.ReactElement;
+  } else if (input.kind === "waitlist") {
+    react = MentorshipResultWaitlistEmailTemplate({
+      firstName,
+      places: input.places,
+    }) as React.ReactElement;
+  } else {
+    react = MentorshipResultNotSelectedEmailTemplate({
+      firstName,
+      places: input.places,
+    }) as React.ReactElement;
+  }
+
+  const result = await sendEmail(
+    {
+      from: MENTORSHIP_FROM,
+      to: [input.email],
+      subject: MENTORSHIP_RESULT_SUBJECTS[input.kind],
+      react,
+    },
+    {
+      idempotencyKey: `mentorship-result:${input.applicationId}:${input.kind}`,
+    },
+  );
+  assertSent(result);
 }

@@ -22,7 +22,14 @@ import {
   type MentorshipStatusTotals,
 } from "@/app/lib/mentorship/admin-definitions";
 import type { MentorshipListFilters } from "@/app/lib/mentorship/admin-list-filters";
+import {
+  type MentorshipApplicationReview,
+  planMentorshipResultEmail,
+  type MentorshipResultEmailRecord,
+  type MentorshipResultEmailRow,
+} from "@/app/lib/mentorship/review";
 import { escapeLikePattern } from "@/app/lib/programs/search";
+import { getUserName } from "@/app/lib/users/utils";
 import {
   SEARCH_FOLD_FROM,
   SEARCH_FOLD_TO,
@@ -31,13 +38,17 @@ import {
 import { db } from "@/db";
 import {
   festivals,
+  mentorshipApplicationNotes,
   mentorshipApplications,
   mentorshipCalls,
+  mentorshipResultEmails,
+  users,
 } from "@/db/schema";
 
 /**
  * Admin reads for the Programa de Apadrinamiento: the rounds, one round's
- * applications and one application. Read-only.
+ * applications, one application with its review, and who is owed which
+ * result email. The writes are in admin-actions.ts.
  *
  * Unlike most admin reads, each of these checks who is asking before it
  * touches the database (`assertMentorshipAdmin`): applications hold birth
@@ -52,6 +63,8 @@ const callColumns = {
   applicationsOpenAt: mentorshipCalls.applicationsOpenAt,
   applicationsCloseAt: mentorshipCalls.applicationsCloseAt,
   resultsOn: mentorshipCalls.resultsOn,
+  confirmBy: mentorshipCalls.confirmBy,
+  targetFestivalId: mentorshipCalls.targetFestivalId,
   festivalName: festivals.name,
 };
 
@@ -261,4 +274,165 @@ export async function fetchMentorshipApplicationDetail(
     )
     .limit(1);
   return application ?? null;
+}
+
+const authorColumns = {
+  id: users.id,
+  displayName: users.displayName,
+  firstName: users.firstName,
+  lastName: users.lastName,
+  email: users.email,
+};
+
+/** An admin as the review names them; null once their account is gone. */
+function adminName(
+  author: {
+    displayName: string | null;
+    firstName: string | null;
+    lastName: string | null;
+    email: string;
+  } | null,
+): string | null {
+  return author ? getUserName(author) || author.email : null;
+}
+
+/**
+ * What the application's page shows besides its answers: who last changed
+ * the status, the internal notes (oldest first) and the result emails that
+ * went out. Null when the application is not in that round.
+ */
+export async function fetchMentorshipApplicationReview(
+  callId: number,
+  applicationId: number,
+): Promise<MentorshipApplicationReview | null> {
+  await assertMentorshipAdmin();
+
+  const [application] = await db
+    .select({ id: mentorshipApplications.id, reviewer: authorColumns })
+    .from(mentorshipApplications)
+    .leftJoin(users, eq(users.id, mentorshipApplications.reviewedByUserId))
+    .where(
+      and(
+        eq(mentorshipApplications.id, applicationId),
+        eq(mentorshipApplications.callId, callId),
+      ),
+    )
+    .limit(1);
+  if (!application) return null;
+
+  const [notes, resultEmails] = await Promise.all([
+    db
+      .select({
+        id: mentorshipApplicationNotes.id,
+        body: mentorshipApplicationNotes.body,
+        createdAt: mentorshipApplicationNotes.createdAt,
+        author: authorColumns,
+      })
+      .from(mentorshipApplicationNotes)
+      .leftJoin(users, eq(users.id, mentorshipApplicationNotes.authorUserId))
+      .where(eq(mentorshipApplicationNotes.applicationId, applicationId))
+      .orderBy(
+        asc(mentorshipApplicationNotes.createdAt),
+        asc(mentorshipApplicationNotes.id),
+      ),
+    db
+      .select({
+        kind: mentorshipResultEmails.kind,
+        sentAt: mentorshipResultEmails.sentAt,
+        sender: authorColumns,
+      })
+      .from(mentorshipResultEmails)
+      .leftJoin(users, eq(users.id, mentorshipResultEmails.sentByUserId))
+      .where(eq(mentorshipResultEmails.applicationId, applicationId))
+      .orderBy(asc(mentorshipResultEmails.sentAt)),
+  ]);
+
+  return {
+    reviewerName: adminName(application.reviewer),
+    notes: notes.map(({ author, ...note }) => ({
+      ...note,
+      authorName: adminName(author),
+    })),
+    // A claim that was never stamped did not go out, as far as anyone knows.
+    resultEmails: resultEmails.flatMap(({ sender, kind, sentAt }) =>
+      sentAt ? [{ kind, sentAt, sentByName: adminName(sender) }] : [],
+    ),
+  };
+}
+
+/**
+ * Every application of the round with the result email it is owed, already
+ * has, or cannot be sent (review.ts, `planMentorshipResultEmail`), by name.
+ * Not paged: "Enviar resultados" has to show everyone it will write to.
+ */
+export async function fetchMentorshipResultEmailRows(
+  callId: number,
+  now: Date = new Date(),
+): Promise<MentorshipResultEmailRow[]> {
+  await assertMentorshipAdmin();
+
+  const [applications, records] = await Promise.all([
+    db
+      .select({
+        applicationId: mentorshipApplications.id,
+        fullName: mentorshipApplications.fullName,
+        email: mentorshipApplications.email,
+        status: mentorshipApplications.status,
+      })
+      .from(mentorshipApplications)
+      .where(eq(mentorshipApplications.callId, callId))
+      .orderBy(
+        asc(mentorshipApplications.fullName),
+        asc(mentorshipApplications.id),
+      ),
+    db
+      .select({
+        applicationId: mentorshipResultEmails.applicationId,
+        kind: mentorshipResultEmails.kind,
+        claimedAt: mentorshipResultEmails.claimedAt,
+        sentAt: mentorshipResultEmails.sentAt,
+        sender: authorColumns,
+      })
+      .from(mentorshipResultEmails)
+      .innerJoin(
+        mentorshipApplications,
+        eq(mentorshipApplications.id, mentorshipResultEmails.applicationId),
+      )
+      .leftJoin(users, eq(users.id, mentorshipResultEmails.sentByUserId))
+      .where(eq(mentorshipApplications.callId, callId)),
+  ]);
+
+  return applications.map((application) => {
+    const own = records.filter(
+      (record) => record.applicationId === application.applicationId,
+    );
+    const plan = planMentorshipResultEmail(
+      application.status,
+      own satisfies MentorshipResultEmailRecord[],
+      now,
+    );
+    const sent =
+      plan.group === "sent"
+        ? own.find((record) => record.kind === plan.kind && record.sentAt)
+        : undefined;
+    return {
+      ...application,
+      plan,
+      sentByName: adminName(sent?.sender ?? null),
+    };
+  });
+}
+
+/** A festival the setup form can name as the round's target. */
+export type MentorshipFestivalOption = { id: number; name: string };
+
+/** Every festival, newest first, for the round's "Festival" select. */
+export async function fetchMentorshipFestivalOptions(): Promise<
+  MentorshipFestivalOption[]
+> {
+  await assertMentorshipAdmin();
+  return db
+    .select({ id: festivals.id, name: festivals.name })
+    .from(festivals)
+    .orderBy(desc(festivals.id));
 }

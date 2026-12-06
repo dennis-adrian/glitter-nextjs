@@ -1,0 +1,570 @@
+import { DateTime } from "luxon";
+import { z } from "zod";
+
+import { STORE_TIMEZONE } from "@/app/lib/formatters";
+import {
+  MENTORSHIP_APPLICATION_STATUSES,
+  MENTORSHIP_STATUS_LABELS,
+  type MentorshipApplicationStatus,
+} from "@/app/lib/mentorship/admin-definitions";
+import { POSTGRES_INT_MAX } from "@/app/lib/mentorship/admin-list-filters";
+import {
+  formatMentorshipDate,
+  formatMentorshipIsoDate,
+  formatMentorshipSeats,
+} from "@/app/lib/mentorship/format";
+
+/**
+ * Phase 3 of the Programa de Apadrinamiento (docs/PRD-mentorship-program.md
+ * §7): the rules of the review. What a status change needs before it is
+ * saved, which result email each application is owed, and what a round's
+ * setup form accepts. Pure and client-safe: the writes are in
+ * admin-actions.ts, which decides nothing these functions do not.
+ */
+
+/* ------------------------------------------------------------------ */
+/* Results                                                             */
+/* ------------------------------------------------------------------ */
+
+/** Mirrors the `mentorship_result_email_kind` enum, in the order shown. */
+export const MENTORSHIP_RESULT_EMAIL_KINDS = [
+  "accepted",
+  "waitlist",
+  "rejected",
+] as const;
+export type MentorshipResultEmailKind =
+  (typeof MENTORSHIP_RESULT_EMAIL_KINDS)[number];
+
+/** How the admin names each result email. */
+export const MENTORSHIP_RESULT_EMAIL_LABELS: Record<
+  MentorshipResultEmailKind,
+  string
+> = {
+  accepted: "Quedaste en el programa",
+  waitlist: "Lista de espera",
+  rejected: "Esta vez no quedaste",
+};
+
+/**
+ * The result email a status earns: one per decision. `pending` and
+ * `shortlisted` are not decisions, so they earn none.
+ */
+export function resultEmailKindFor(
+  status: MentorshipApplicationStatus,
+): MentorshipResultEmailKind | null {
+  return status === "accepted" || status === "waitlist" || status === "rejected"
+    ? status
+    : null;
+}
+
+/**
+ * How long a send may stay claimed without being stamped as sent before a
+ * retry may take it over: longer than any send lasts, so two admins sending
+ * at once never both send, and short enough that a server that died mid-send
+ * does not leave anyone without their result.
+ */
+export const MENTORSHIP_RESULT_CLAIM_STALE_MS = 10 * 60 * 1000;
+
+/** A row of `mentorship_result_emails`. */
+export type MentorshipResultEmailRecord = {
+  kind: MentorshipResultEmailKind;
+  claimedAt: Date;
+  /** Null while the send is in flight. */
+  sentAt: Date | null;
+};
+
+/**
+ * What "Enviar resultados" does with one application:
+ * - `send`: it is owed the email of its status. `after` is the earlier
+ *   result it was already sent, when it has one (waiting list, then a place).
+ * - `sent`: it already has the email of its status.
+ * - `sending`: that email is being sent right now, by another request.
+ * - `undecided`: still pending or shortlisted. Never emailed.
+ * - `changed`: it was sent one result and now stands in another state. Never
+ *   emailed by the bulk send: only a person can word that message.
+ */
+export type MentorshipResultEmailPlan =
+  | {
+      group: "send";
+      kind: MentorshipResultEmailKind;
+      after: MentorshipResultEmailKind | null;
+    }
+  | { group: "sent"; kind: MentorshipResultEmailKind; sentAt: Date }
+  | { group: "sending"; kind: MentorshipResultEmailKind }
+  | { group: "undecided" }
+  | { group: "changed"; told: MentorshipResultEmailKind; toldAt: Date };
+
+/**
+ * The one follow-up the bulk send makes on its own: someone on the waiting
+ * list who is then given a place gets the "selected" email, as the waiting
+ * list email promised. Every other change after a result went out is left to
+ * a person.
+ */
+function isFollowUp(
+  told: MentorshipResultEmailKind,
+  owed: MentorshipResultEmailKind,
+) {
+  return told === "waitlist" && owed === "accepted";
+}
+
+export function planMentorshipResultEmail(
+  status: MentorshipApplicationStatus,
+  records: readonly MentorshipResultEmailRecord[],
+  now: Date = new Date(),
+): MentorshipResultEmailPlan {
+  const owed = resultEmailKindFor(status);
+  const sent = records
+    .filter(
+      (record): record is MentorshipResultEmailRecord & { sentAt: Date } =>
+        record.sentAt !== null,
+    )
+    .sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime());
+  const latest = sent[0];
+
+  if (owed === null) {
+    return latest
+      ? { group: "changed", told: latest.kind, toldAt: latest.sentAt }
+      : { group: "undecided" };
+  }
+
+  const same = sent.find((record) => record.kind === owed);
+  if (same) return { group: "sent", kind: owed, sentAt: same.sentAt };
+
+  const other = sent.find((record) => !isFollowUp(record.kind, owed));
+  if (other) {
+    return { group: "changed", told: other.kind, toldAt: other.sentAt };
+  }
+
+  const claim = records.find(
+    (record) => record.kind === owed && record.sentAt === null,
+  );
+  if (
+    claim &&
+    now.getTime() - claim.claimedAt.getTime() < MENTORSHIP_RESULT_CLAIM_STALE_MS
+  ) {
+    return { group: "sending", kind: owed };
+  }
+
+  return { group: "send", kind: owed, after: latest?.kind ?? null };
+}
+
+/* ------------------------------------------------------------------ */
+/* Status changes                                                      */
+/* ------------------------------------------------------------------ */
+
+/** The buttons of "Revisión", named as what each one does. */
+export const MENTORSHIP_STATUS_ACTION_LABELS: Record<
+  MentorshipApplicationStatus,
+  string
+> = {
+  pending: "Volver a pendiente",
+  shortlisted: "Preseleccionar",
+  accepted: "Aceptar",
+  waitlist: "Pasar a lista de espera",
+  rejected: "No aceptar",
+};
+
+export const MENTORSHIP_REVIEW_COPY = {
+  sameStatus: "La postulación ya está en ese estado.",
+  staleStatus:
+    "Otra persona cambió el estado de esta postulación. Actualizá la página para ver cómo quedó.",
+  noEmailOnChange:
+    "Cambiar el estado no envía ningún correo. Los resultados se envían aparte, desde «Correos de resultado».",
+  noteRequired: "Escribí la nota.",
+  noteTooLong: "La nota es demasiado larga.",
+  noteSaved: "Nota guardada.",
+  callNotFound: "No encontramos esa convocatoria. Actualizá la página.",
+  genericError: "No pudimos guardar el cambio. Volvé a intentar.",
+  confirmByMissing:
+    "Falta la fecha límite para confirmar. El correo a las personas seleccionadas la menciona: definila en la configuración de la convocatoria.",
+} as const;
+
+export type MentorshipStatusChangeDecision =
+  | { outcome: "apply" }
+  | { outcome: "refuse"; message: string }
+  /** Saved only once the admin has read these and said yes. */
+  | { outcome: "confirm"; warnings: string[] };
+
+/** "1 postulación aceptada", "3 postulaciones aceptadas". */
+function acceptedCount(count: number) {
+  return count === 1
+    ? "1 postulación aceptada"
+    : `${count} postulaciones aceptadas`;
+}
+
+/**
+ * Whether a status change is saved. Every status may follow every other:
+ * reviewers go back and forth many times before the results go out. What
+ * stops for a confirmation:
+ * - accepting more applications than the round has places, and
+ * - moving an application that was already sent its result, since nothing
+ *   tells the person about the change.
+ *
+ * `acceptedOthers` counts the round's accepted applications without this
+ * one; `told` are the result emails this one was sent, or is being sent.
+ */
+export function decideMentorshipStatusChange(input: {
+  from: MentorshipApplicationStatus;
+  to: MentorshipApplicationStatus;
+  /** The status the admin's screen showed when they pressed the button. */
+  expectedFrom: MentorshipApplicationStatus;
+  acceptedOthers: number;
+  places: number;
+  told: readonly MentorshipResultEmailKind[];
+  confirmed: boolean;
+}): MentorshipStatusChangeDecision {
+  if (input.from !== input.expectedFrom) {
+    return { outcome: "refuse", message: MENTORSHIP_REVIEW_COPY.staleStatus };
+  }
+  if (input.from === input.to) {
+    return { outcome: "refuse", message: MENTORSHIP_REVIEW_COPY.sameStatus };
+  }
+
+  const warnings: string[] = [];
+
+  if (input.to === "accepted" && input.acceptedOthers >= input.places) {
+    warnings.push(
+      `La convocatoria tiene ${formatMentorshipSeats(input.places)} y ya hay ${acceptedCount(input.acceptedOthers)}. Con esta serían ${input.acceptedOthers + 1}.`,
+    );
+  }
+
+  const owed = resultEmailKindFor(input.to);
+  const toldOther = input.told.filter((kind) => kind !== owed);
+  if (toldOther.length > 0) {
+    const names = toldOther
+      .map((kind) => `«${MENTORSHIP_RESULT_EMAIL_LABELS[kind]}»`)
+      .join(" y ");
+    warnings.push(
+      owed !== null && toldOther.every((kind) => isFollowUp(kind, owed))
+        ? `Esta persona ya recibió el correo ${names}. El cambio no le avisa nada: el correo «${MENTORSHIP_RESULT_EMAIL_LABELS[owed]}» sale cuando lo envíes desde «Correos de resultado».`
+        : `Esta persona ya recibió el correo ${names}. El cambio a «${MENTORSHIP_STATUS_LABELS[input.to]}» no le avisa nada y no se le envía otro correo de resultado: si corresponde, escribile vos.`,
+    );
+  }
+
+  if (warnings.length > 0 && !input.confirmed) {
+    return { outcome: "confirm", warnings };
+  }
+  return { outcome: "apply" };
+}
+
+/* ------------------------------------------------------------------ */
+/* Action inputs                                                       */
+/* ------------------------------------------------------------------ */
+
+const id = z.coerce.number().int().positive().max(POSTGRES_INT_MAX);
+const status = z.enum(MENTORSHIP_APPLICATION_STATUSES, {
+  error: "Elegí un estado.",
+});
+
+export const mentorshipStatusInputSchema = z.object({
+  callId: id,
+  applicationId: id,
+  status,
+  /** The status the screen showed: a stale screen never overwrites a change. */
+  expectedStatus: status,
+  /** Set once the admin accepted the warnings a first attempt returned. */
+  confirmed: z.boolean().optional().default(false),
+});
+export type MentorshipStatusInput = z.input<typeof mentorshipStatusInputSchema>;
+
+export const MENTORSHIP_NOTE_MAX_LENGTH = 2000;
+
+export const mentorshipNoteInputSchema = z.object({
+  callId: id,
+  applicationId: id,
+  body: z
+    .string()
+    .trim()
+    .min(1, MENTORSHIP_REVIEW_COPY.noteRequired)
+    .max(MENTORSHIP_NOTE_MAX_LENGTH, MENTORSHIP_REVIEW_COPY.noteTooLong),
+});
+export type MentorshipNoteInput = z.input<typeof mentorshipNoteInputSchema>;
+
+/** How many result emails one request sends; the screen sends in turns. */
+export const MENTORSHIP_RESULT_SEND_BATCH = 10;
+
+export const mentorshipResultSendInputSchema = z.object({
+  callId: id,
+  /**
+   * Exactly who the admin reviewed, each with the email they saw next to the
+   * name. Anyone whose state changed since is skipped, not re-decided.
+   */
+  recipients: z
+    .array(
+      z.object({
+        applicationId: id,
+        kind: z.enum(MENTORSHIP_RESULT_EMAIL_KINDS),
+      }),
+    )
+    .min(1, "No hay correos para enviar.")
+    .max(MENTORSHIP_RESULT_SEND_BATCH),
+});
+export type MentorshipResultSendInput = z.input<
+  typeof mentorshipResultSendInputSchema
+>;
+
+/* ------------------------------------------------------------------ */
+/* Round setup                                                         */
+/* ------------------------------------------------------------------ */
+
+export const MENTORSHIP_CALL_TITLE_MAX_LENGTH = 120;
+export const MENTORSHIP_CALL_MAX_PLACES = 100;
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const isIsoDate = (value: string) =>
+  ISO_DATE.test(value) && DateTime.fromISO(value).isValid;
+
+const day = (message: string) =>
+  z.string({ error: message }).trim().refine(isIsoDate, { error: message });
+
+/**
+ * A round as the setup form sends it. Dates are La Paz calendar days: the
+ * round opens with the first instant of `opensOn` and closes with the last
+ * one of `closesOn`, as the first round was stored.
+ */
+export const mentorshipCallInputSchema = z
+  .object({
+    /** Absent to create a round. */
+    callId: id.optional(),
+    title: z
+      .string()
+      .trim()
+      .min(1, "Escribí el título de la convocatoria.")
+      .max(MENTORSHIP_CALL_TITLE_MAX_LENGTH, "El título es demasiado largo."),
+    places: z.coerce
+      .number({ error: "Indicá cuántos cupos tiene." })
+      .int("Indicá un número entero.")
+      .min(1, "Tiene que haber al menos 1 cupo.")
+      .max(MENTORSHIP_CALL_MAX_PLACES, "Son demasiados cupos."),
+    opensOn: day("Indicá el día en que abren las postulaciones."),
+    closesOn: day("Indicá el último día para postular."),
+    resultsOn: day("Indicá el día en que se avisan los resultados."),
+    /** Empty until the team decides it. */
+    confirmBy: z
+      .string()
+      .trim()
+      .refine((value) => value === "" || isIsoDate(value), {
+        error: "La fecha no es válida.",
+      })
+      .transform((value) => (value ? value : null)),
+    /** Empty while the festival does not exist yet. */
+    targetFestivalId: z
+      .union([z.literal(""), z.null(), id])
+      .transform((value) => (value === "" ? null : value)),
+    /** Set once the admin accepted the warnings a first attempt returned. */
+    confirmed: z.boolean().optional().default(false),
+  })
+  .superRefine((values, issues) => {
+    if (values.closesOn < values.opensOn) {
+      issues.addIssue({
+        code: "custom",
+        path: ["closesOn"],
+        message: "El cierre no puede ser anterior a la apertura.",
+      });
+    }
+    if (values.resultsOn <= values.closesOn) {
+      issues.addIssue({
+        code: "custom",
+        path: ["resultsOn"],
+        message: "Los resultados se avisan después del cierre.",
+      });
+    }
+    if (values.confirmBy && values.confirmBy < values.resultsOn) {
+      issues.addIssue({
+        code: "custom",
+        path: ["confirmBy"],
+        message:
+          "La fecha límite para confirmar no puede ser anterior a los resultados.",
+      });
+    }
+  });
+export type MentorshipCallInput = z.input<typeof mentorshipCallInputSchema>;
+export type MentorshipCallValues = z.output<typeof mentorshipCallInputSchema>;
+
+/** The first instant of a La Paz day: when a round opens. */
+export function mentorshipOpeningInstant(isoDate: string): Date {
+  return DateTime.fromISO(isoDate, { zone: STORE_TIMEZONE })
+    .startOf("day")
+    .toJSDate();
+}
+
+/** The last millisecond of a La Paz day: when a round closes. */
+export function mentorshipClosingInstant(isoDate: string): Date {
+  return DateTime.fromISO(isoDate, { zone: STORE_TIMEZONE })
+    .endOf("day")
+    .toJSDate();
+}
+
+/** The La Paz day an instant falls on, as yyyy-MM-dd: the form's value. */
+export function mentorshipLaPazDay(date: Date): string {
+  return DateTime.fromJSDate(date, { zone: STORE_TIMEZONE }).toISODate()!;
+}
+
+/**
+ * The instants a saved form stands for. A date left as it was keeps the
+ * instant the round already had, so saving a new title never moves an
+ * opening or a close that was not stored on a day's edge.
+ */
+export function mentorshipCallInstants(
+  values: Pick<MentorshipCallValues, "opensOn" | "closesOn">,
+  current?: { applicationsOpenAt: Date; applicationsCloseAt: Date } | null,
+) {
+  return {
+    applicationsOpenAt:
+      current &&
+      mentorshipLaPazDay(current.applicationsOpenAt) === values.opensOn
+        ? current.applicationsOpenAt
+        : mentorshipOpeningInstant(values.opensOn),
+    applicationsCloseAt:
+      current &&
+      mentorshipLaPazDay(current.applicationsCloseAt) === values.closesOn
+        ? current.applicationsCloseAt
+        : mentorshipClosingInstant(values.closesOn),
+  };
+}
+
+/** A round as stored, for comparing an edit against it. */
+export type MentorshipCallSnapshot = {
+  places: number;
+  applicationsOpenAt: Date;
+  applicationsCloseAt: Date;
+  /** yyyy-MM-dd */
+  resultsOn: string;
+};
+
+/** "1 postulación", "12 postulaciones". */
+function applicationCount(count: number) {
+  return count === 1 ? "1 postulación" : `${count} postulaciones`;
+}
+
+/**
+ * What an edit does to a round people already applied to, for the admin to
+ * read before it is saved. Nothing here refuses the edit: a deadline can be
+ * extended and a place added. Applications are never deleted or changed by
+ * it, and nobody is emailed about it, which is what each line says.
+ */
+export function mentorshipCallEditWarnings(input: {
+  current: MentorshipCallSnapshot;
+  next: MentorshipCallSnapshot;
+  /** Applications the round holds. */
+  applications: number;
+  /** Of those, how many arrived outside the new dates. */
+  outsideNewDates: number;
+  accepted: number;
+  /** Result emails already sent for this round. */
+  resultEmailsSent: number;
+  now?: Date;
+}): string[] {
+  const { current, next } = input;
+  const now = input.now ?? new Date();
+  const warnings: string[] = [];
+  const closeChanged =
+    current.applicationsCloseAt.getTime() !==
+    next.applicationsCloseAt.getTime();
+
+  if (
+    closeChanged &&
+    current.applicationsCloseAt.getTime() < now.getTime() &&
+    next.applicationsCloseAt.getTime() >= now.getTime()
+  ) {
+    warnings.push(
+      `La convocatoria ya había cerrado. Con este cambio vuelve a recibir postulaciones hasta el ${formatMentorshipDate(next.applicationsCloseAt)}.`,
+    );
+  }
+
+  if (input.applications > 0) {
+    const told = `Ya hay ${applicationCount(input.applications)}, y a cada persona le dijimos por correo`;
+    if (closeChanged) {
+      warnings.push(
+        `${told} que la convocatoria cerraba el ${formatMentorshipDate(current.applicationsCloseAt)}. Nadie recibe un aviso del cambio.`,
+      );
+    }
+    if (current.resultsOn !== next.resultsOn) {
+      warnings.push(
+        `${told} que el resultado llegaba el ${formatMentorshipIsoDate(current.resultsOn)}. Nadie recibe un aviso del cambio.`,
+      );
+    }
+    if (input.outsideNewDates > 0) {
+      warnings.push(
+        `${applicationCount(input.outsideNewDates)} ya ${input.outsideNewDates === 1 ? "recibida queda" : "recibidas quedan"} fuera de las nuevas fechas. Se ${input.outsideNewDates === 1 ? "conserva y se puede" : "conservan y se pueden"} revisar igual.`,
+      );
+    }
+  }
+
+  if (next.places < current.places && input.accepted > next.places) {
+    warnings.push(
+      `Hay ${acceptedCount(input.accepted)} y la convocatoria quedaría con ${formatMentorshipSeats(next.places)}.`,
+    );
+  }
+  if (current.places !== next.places && input.resultEmailsSent > 0) {
+    warnings.push(
+      `Ya salieron correos de resultado que dicen que la convocatoria tenía ${formatMentorshipSeats(current.places)}.`,
+    );
+  }
+
+  return warnings;
+}
+
+/* ------------------------------------------------------------------ */
+/* What the screens read and the actions answer                        */
+/* ------------------------------------------------------------------ */
+
+/** An internal note, as the application's page lists it. */
+export type MentorshipNote = {
+  id: number;
+  body: string;
+  /** Null for a note whose author was deleted. */
+  authorName: string | null;
+  createdAt: Date;
+};
+
+/** A result email that went out, as the application's page lists it. */
+export type MentorshipSentResultEmail = {
+  kind: MentorshipResultEmailKind;
+  sentAt: Date;
+  /** Null when the admin who sent it was deleted. */
+  sentByName: string | null;
+};
+
+/** What "Revisión" and "Notas internas" show besides the application. */
+export type MentorshipApplicationReview = {
+  /** Who last changed the status; null while nobody has, or once deleted. */
+  reviewerName: string | null;
+  notes: MentorshipNote[];
+  resultEmails: MentorshipSentResultEmail[];
+};
+
+/** One application on "Correos de resultado". */
+export type MentorshipResultEmailRow = {
+  applicationId: number;
+  fullName: string;
+  email: string;
+  status: MentorshipApplicationStatus;
+  plan: MentorshipResultEmailPlan;
+  /** Who sent the email the plan calls `sent`. */
+  sentByName: string | null;
+};
+
+/** What the actions answer. */
+export type MentorshipAdminResult =
+  | { success: true; message: string; callId?: number }
+  | {
+      success: false;
+      message: string;
+      /** Present when the same request, confirmed, would be saved. */
+      warnings?: string[];
+    };
+
+/** What became of one recipient of a send. */
+export type MentorshipResultSendOutcome = {
+  applicationId: number;
+  /**
+   * `skipped`: the application no longer is as the admin reviewed it, or
+   * already has this email. Nothing was sent.
+   */
+  outcome: "sent" | "skipped" | "failed";
+};
+
+export type MentorshipResultSendResult =
+  | { success: true; outcomes: MentorshipResultSendOutcome[] }
+  | { success: false; message: string };
