@@ -87,9 +87,12 @@ const dash = <span className="text-muted-foreground">—</span>;
 /** Opens in a new tab; a stored value that is not a link is not offered. */
 function PortfolioLink({
   item,
+  label = MENTORSHIP_ADMIN_COPY.openPortfolio,
   className,
 }: {
   item: MentorshipApplicationListItem;
+  /** The visible text; the accessible name always says whose it is. */
+  label?: string;
   className?: string;
 }) {
   if (!isMentorshipLink(item.portfolioUrl)) return dash;
@@ -104,7 +107,7 @@ function PortfolioLink({
         className,
       )}
     >
-      {MENTORSHIP_ADMIN_COPY.openPortfolio}
+      {label}
       <ExternalLinkIcon aria-hidden="true" className="size-4 shrink-0" />
     </a>
   );
@@ -137,7 +140,7 @@ function columns(
       enableSorting: false,
       enableHiding: false,
       cell: ({ row: { original: item } }) => (
-        <div className="max-w-72 min-w-48">
+        <div className="max-w-60 min-w-44">
           <Link
             href={applicationHref(context, item)}
             className={cn("break-words", nameLinkClass)}
@@ -164,14 +167,16 @@ function columns(
       header: columnTitles.place,
       enableSorting: false,
       cell: ({ row: { original: item } }) => (
-        <div className="max-w-48 min-w-28 break-words">{placeLabel(item)}</div>
+        <div className="max-w-36 min-w-24 break-words">{placeLabel(item)}</div>
       ),
     },
     {
       id: "portfolio",
       header: columnTitles.portfolio,
       enableSorting: false,
-      cell: ({ row: { original: item } }) => <PortfolioLink item={item} />,
+      cell: ({ row: { original: item } }) => (
+        <PortfolioLink item={item} label="Abrir" />
+      ),
     },
     {
       id: "weeklyHours",
@@ -188,7 +193,7 @@ function columns(
       header: columnTitles.merchBudget,
       enableSorting: false,
       cell: ({ row: { original: item } }) => (
-        <div className="max-w-40 min-w-24 break-words">
+        <div className="max-w-28 min-w-20 break-words">
           {MENTORSHIP_MERCH_BUDGET_ADMIN_LABELS[item.merchBudget]}
         </div>
       ),
@@ -202,6 +207,9 @@ function columns(
     },
     {
       id: MENTORSHIP_LIST_SORT_COLUMN,
+      // TanStack only lets a column with an accessor sort; the server does
+      // the sorting, so the value itself is never compared.
+      accessorFn: (item) => item.createdAt.getTime(),
       header: ({ column }) => (
         <DataTableColumnHeader
           column={column}
@@ -306,6 +314,8 @@ export default function MentorshipApplicationsList({
       data={items}
       columnTitles={columnTitles}
       getRowId={(item) => String(item.id)}
+      // Nine columns: the tighter rows keep most of them on a laptop screen.
+      density="compact"
       server={{
         rowCount: total,
         defaultPageSize: DEFAULT_MENTORSHIP_PAGE_SIZE,
