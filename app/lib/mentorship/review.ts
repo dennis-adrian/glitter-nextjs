@@ -10,7 +10,6 @@ import {
 import { POSTGRES_INT_MAX } from "@/app/lib/mentorship/admin-list-filters";
 import {
   formatMentorshipDate,
-  formatMentorshipIsoDate,
   formatMentorshipSeats,
   mentorshipToday,
 } from "@/app/lib/mentorship/format";
@@ -98,7 +97,9 @@ export type MentorshipResultEmailRound = {
 /**
  * Whether an email first attempted with these words would say something
  * else today. The selected email states the deadline; the other two, the
- * places. A row without a snapshot has nothing to differ from.
+ * places. A stored row that kept no words (one written before they were
+ * kept) cannot be shown to say the same, so it counts as saying something
+ * else; only a record built without the fields at all is left uncompared.
  */
 function saysSomethingElse(
   record: MentorshipResultEmailRecord,
@@ -109,11 +110,12 @@ function saysSomethingElse(
       record.confirmBy !== undefined && record.confirmBy !== round.confirmBy
     );
   }
-  return (
-    record.places !== undefined &&
-    record.places !== null &&
-    record.places !== round.places
-  );
+  return record.places !== undefined && record.places !== round.places;
+}
+
+/** Whether a day (yyyy-MM-dd) is behind today, on La Paz's calendar. */
+function isPastDay(day: string, now: Date) {
+  return day < mentorshipToday(now);
 }
 
 /**
@@ -195,7 +197,12 @@ export function planMentorshipResultEmail(
     (record) =>
       record.kind !== owed ||
       sinceFirst(record) >= MENTORSHIP_RESULT_RETRY_WINDOW_MS ||
-      (round !== undefined && saysSomethingElse(record, round)),
+      (round !== undefined && saysSomethingElse(record, round)) ||
+      // A selected email whose deadline is gone is never sent again: it
+      // could only be settled by hand.
+      (record.kind === "accepted" &&
+        Boolean(round?.confirmBy) &&
+        isPastDay(round!.confirmBy!, now)),
   );
   if (unconfirmed) {
     return {
@@ -299,7 +306,8 @@ function acceptedCount(count: number) {
  *   tells the person about the change.
  *
  * `acceptedOthers` counts the round's accepted applications without this
- * one; `told` are the result emails this one was sent, or is being sent.
+ * one; `told` are the result emails this one was sent, and `unconfirmed`
+ * those whose send was started and never confirmed.
  */
 export function decideMentorshipStatusChange(input: {
   from: MentorshipApplicationStatus;
@@ -309,6 +317,7 @@ export function decideMentorshipStatusChange(input: {
   acceptedOthers: number;
   places: number;
   told: readonly MentorshipResultEmailKind[];
+  unconfirmed?: readonly MentorshipResultEmailKind[];
   /**
    * The warnings the admin read and accepted, exactly; null on a first
    * attempt. Accepting one set does not accept another: if they changed in
@@ -332,18 +341,31 @@ export function decideMentorshipStatusChange(input: {
   }
 
   const owed = resultEmailKindFor(input.to);
+  const quoted = (kinds: readonly MentorshipResultEmailKind[]) =>
+    kinds
+      .map((kind) => `«${MENTORSHIP_RESULT_EMAIL_LABELS[kind]}»`)
+      .join(" y ");
+  const unconfirmed = input.unconfirmed ?? [];
   const toldOther = input.told.filter((kind) => kind !== owed);
   // Already holding the email of the status it moves to, the person knows
   // where they stand: nothing is promised and nothing is missing.
   const alreadyTold = owed !== null && input.told.includes(owed);
   if (toldOther.length > 0 && !alreadyTold) {
-    const names = toldOther
-      .map((kind) => `«${MENTORSHIP_RESULT_EMAIL_LABELS[kind]}»`)
-      .join(" y ");
+    // The follow-up is promised only when nothing stands in its way.
+    const followsUp =
+      owed !== null &&
+      unconfirmed.length === 0 &&
+      toldOther.every((kind) => isFollowUp(kind, owed));
     warnings.push(
-      owed !== null && toldOther.every((kind) => isFollowUp(kind, owed))
-        ? `Esta persona ya recibió el correo ${names}. El cambio no le avisa nada: el correo «${MENTORSHIP_RESULT_EMAIL_LABELS[owed]}» sale cuando lo envíes desde «Correos de resultado».`
-        : `Esta persona ya recibió el correo ${names}. El cambio a «${MENTORSHIP_STATUS_LABELS[input.to]}» no le avisa nada y no se le envía otro correo de resultado: si corresponde, escribile vos.`,
+      followsUp
+        ? `Esta persona ya recibió el correo ${quoted(toldOther)}. El cambio no le avisa nada: el correo «${MENTORSHIP_RESULT_EMAIL_LABELS[owed]}» sale cuando lo envíes desde «Correos de resultado».`
+        : `Esta persona ya recibió el correo ${quoted(toldOther)}. El cambio a «${MENTORSHIP_STATUS_LABELS[input.to]}» no le avisa nada y no se le envía otro correo de resultado: si corresponde, escribile vos.`,
+    );
+  }
+  // A send nobody confirmed is not a sent email, and it is said as such.
+  if (unconfirmed.length > 0) {
+    warnings.push(
+      `El envío del correo ${quoted(unconfirmed)} a esta persona quedó sin confirmar: puede haberle llegado. Hasta que se resuelva en «Correos de resultado», no se le envía ningún otro.`,
     );
   }
 
@@ -428,7 +450,7 @@ export function isMentorshipConfirmByPast(
   confirmBy: string,
   now: Date = new Date(),
 ): boolean {
-  return confirmBy < mentorshipToday(now);
+  return isPastDay(confirmBy, now);
 }
 export type MentorshipResultSendInput = z.input<
   typeof mentorshipResultSendInputSchema
@@ -594,6 +616,11 @@ export function mentorshipCallEditWarnings(input: {
   /** Sends that were started and not confirmed: they may have arrived. */
   resultEmailsUnconfirmed?: number;
   selectedEmailsUnconfirmed?: number;
+  /**
+   * The deadline each selected email stated, sent or unconfirmed; null for
+   * one that kept none. Left out, the round's current deadline stands in.
+   */
+  selectedEmailDeadlines?: readonly (string | null)[];
   now?: Date;
 }): string[] {
   const { current, next } = input;
@@ -605,9 +632,11 @@ export function mentorshipCallEditWarnings(input: {
   const openChanged =
     current.applicationsOpenAt.getTime() !== next.applicationsOpenAt.getTime();
 
+  // Reopened: it had closed, and today falls inside the new dates.
   if (
     closeChanged &&
     current.applicationsCloseAt.getTime() < now.getTime() &&
+    next.applicationsOpenAt.getTime() <= now.getTime() &&
     next.applicationsCloseAt.getTime() >= now.getTime()
   ) {
     warnings.push(
@@ -615,16 +644,19 @@ export function mentorshipCallEditWarnings(input: {
     );
   }
 
+  // What a receipt said is whatever the round said when that person
+  // applied, which an earlier edit may have changed since: no date and no
+  // number is quoted as "what they were told".
   if (input.applications > 0) {
-    const told = `Ya hay ${applicationCount(input.applications)}, y a cada persona le dijimos por correo`;
+    const receipts = `Ya hay ${applicationCount(input.applications)}. El correo de confirmación de cada persona dice`;
     if (closeChanged) {
       warnings.push(
-        `${told} que la convocatoria cerraba el ${formatMentorshipDate(current.applicationsCloseAt)}. Nadie recibe un aviso del cambio.`,
+        `${receipts} la fecha de cierre que tenía la convocatoria cuando postuló. Nadie recibe un aviso del cambio.`,
       );
     }
     if (current.resultsOn !== next.resultsOn) {
       warnings.push(
-        `${told} que el resultado llegaba el ${formatMentorshipIsoDate(current.resultsOn)}. Nadie recibe un aviso del cambio.`,
+        `${receipts} la fecha de resultados que tenía la convocatoria cuando postuló. Nadie recibe un aviso del cambio.`,
       );
     }
     // Only an edit of the dates leaves anything outside them.
@@ -640,26 +672,39 @@ export function mentorshipCallEditWarnings(input: {
       `Hay ${acceptedCount(input.accepted)} y la convocatoria quedaría con ${formatMentorshipSeats(next.places)}.`,
     );
   }
-  // What an email said is whatever the round said when it left, which an
-  // earlier edit may have changed since: no value is quoted here.
+
+  const selectedSent = input.selectedEmailsSent;
+  const selectedUnconfirmed = input.selectedEmailsUnconfirmed ?? 0;
+  // The waiting-list and not-selected emails state the places; the selected
+  // one states the deadline instead.
+  const placesSent = input.resultEmailsSent - selectedSent;
+  const placesUnconfirmed =
+    (input.resultEmailsUnconfirmed ?? 0) - selectedUnconfirmed;
   if (current.places !== next.places) {
-    if (input.resultEmailsSent > 0) {
+    if (placesSent > 0) {
       warnings.push(
         "Ya salieron correos de resultado, y dicen los cupos que la convocatoria tenía cuando se enviaron. Nadie recibe un aviso del cambio.",
       );
-    } else if ((input.resultEmailsUnconfirmed ?? 0) > 0) {
+    } else if (placesUnconfirmed > 0) {
       warnings.push(
         "Hay correos de resultado que pueden haber salido, con los cupos que la convocatoria tenía entonces. Nadie recibe un aviso del cambio.",
       );
     }
   }
 
-  if (current.confirmBy !== null && current.confirmBy !== next.confirmBy) {
-    if (input.selectedEmailsSent > 0) {
+  // Against the deadlines the emails stated, not the last one saved: one
+  // cleared and set again still differs from what a person was told, and one
+  // put back to what they were told does not.
+  const stated = input.selectedEmailDeadlines ?? [current.confirmBy];
+  if (
+    current.confirmBy !== next.confirmBy &&
+    stated.some((deadline) => deadline === null || deadline !== next.confirmBy)
+  ) {
+    if (selectedSent > 0) {
       warnings.push(
-        `Ya salió el correo a ${input.selectedEmailsSent === 1 ? "1 persona seleccionada" : `${input.selectedEmailsSent} personas seleccionadas`}, con la fecha límite para confirmar que tenía la convocatoria cuando se envió. Nadie recibe un aviso del cambio.`,
+        `Ya salió el correo a ${selectedSent === 1 ? "1 persona seleccionada" : `${selectedSent} personas seleccionadas`}, con la fecha límite para confirmar que tenía la convocatoria cuando se envió. Nadie recibe un aviso del cambio.`,
       );
-    } else if ((input.selectedEmailsUnconfirmed ?? 0) > 0) {
+    } else if (selectedUnconfirmed > 0) {
       warnings.push(
         "El correo a una persona seleccionada puede haber salido, con la fecha límite para confirmar que tenía la convocatoria entonces. Nadie recibe un aviso del cambio.",
       );

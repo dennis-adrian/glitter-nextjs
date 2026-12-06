@@ -213,6 +213,38 @@ describe("decideMentorshipStatusChange", () => {
     ).toEqual({ outcome: "apply" });
   });
 
+  it("says an unconfirmed send as that, and promises no follow-up over it", () => {
+    const decision = decideMentorshipStatusChange({
+      ...base,
+      from: "waitlist",
+      expectedFrom: "waitlist",
+      to: "accepted",
+      places: 2,
+      told: [],
+      unconfirmed: ["waitlist"],
+    });
+    expect(decision).toEqual({
+      outcome: "confirm",
+      warnings: [
+        "El envío del correo «Lista de espera» a esta persona quedó sin confirmar: puede haberle llegado. Hasta que se resuelva en «Correos de resultado», no se le envía ningún otro.",
+      ],
+    });
+
+    // Waiting list confirmed, but a selected send hangs: no promise either.
+    const blocked = decideMentorshipStatusChange({
+      ...base,
+      from: "waitlist",
+      expectedFrom: "waitlist",
+      to: "accepted",
+      places: 2,
+      told: ["waitlist"],
+      unconfirmed: ["accepted"],
+    });
+    expect(
+      blocked.outcome === "confirm" ? blocked.warnings.join(" ") : "",
+    ).not.toContain("sale cuando lo envíes");
+  });
+
   it("does not ask when the status goes back to the result already sent", () => {
     expect(
       decideMentorshipStatusChange({
@@ -432,6 +464,47 @@ describe("planMentorshipResultEmail", () => {
     });
   });
 
+  it("leaves a selected email whose deadline has passed to a person", () => {
+    const claim = {
+      ...claimed("accepted", 30),
+      places: 1,
+      confirmBy: "2027-01-05",
+    };
+    expect(
+      planMentorshipResultEmail("accepted", [claim], NOW, {
+        places: 1,
+        confirmBy: "2027-01-05",
+      }),
+    ).toMatchObject({ group: "unresolved", kind: "accepted" });
+    // On the deadline day itself it is still retried.
+    expect(
+      planMentorshipResultEmail(
+        "accepted",
+        [{ ...claim, confirmBy: "2027-01-08" }],
+        NOW,
+        {
+          places: 1,
+          confirmBy: "2027-01-08",
+        },
+      ),
+    ).toMatchObject({ group: "send", kind: "accepted" });
+  });
+
+  it("does not retry a stored attempt that kept no words to compare", () => {
+    // A row written before the words were kept.
+    const legacy = {
+      ...claimed("rejected", 30),
+      places: null,
+      confirmBy: null,
+    };
+    expect(
+      planMentorshipResultEmail("rejected", [legacy], NOW, {
+        places: 1,
+        confirmBy: null,
+      }),
+    ).toMatchObject({ group: "unresolved", kind: "rejected" });
+  });
+
   it("still follows a sent waiting-list email with the selected one", () => {
     expect(
       planMentorshipResultEmail(
@@ -617,9 +690,11 @@ describe("mentorshipCallEditWarnings", () => {
       },
     });
     expect(warnings).toEqual([
-      "Ya hay 12 postulaciones, y a cada persona le dijimos por correo que la convocatoria cerraba el 20 de diciembre de 2026. Nadie recibe un aviso del cambio.",
-      "Ya hay 12 postulaciones, y a cada persona le dijimos por correo que el resultado llegaba el 8 de enero de 2027. Nadie recibe un aviso del cambio.",
+      "Ya hay 12 postulaciones. El correo de confirmación de cada persona dice la fecha de cierre que tenía la convocatoria cuando postuló. Nadie recibe un aviso del cambio.",
+      "Ya hay 12 postulaciones. El correo de confirmación de cada persona dice la fecha de resultados que tenía la convocatoria cuando postuló. Nadie recibe un aviso del cambio.",
     ]);
+    // An earlier edit may have changed them since: no date is quoted.
+    expect(warnings.join(" ")).not.toMatch(/\d{4}/);
   });
 
   it("counts the applications the new dates leave outside", () => {
@@ -658,6 +733,21 @@ describe("mentorshipCallEditWarnings", () => {
     ]);
   });
 
+  it("does not call it reopened when the new dates are still ahead", () => {
+    expect(
+      mentorshipCallEditWarnings({
+        ...quiet,
+        applications: 0,
+        now: new Date("2026-12-22T12:00:00.000Z"),
+        next: {
+          ...current,
+          applicationsOpenAt: new Date("2027-02-01T04:00:00.000Z"),
+          applicationsCloseAt: new Date("2027-02-16T03:59:59.999Z"),
+        },
+      }),
+    ).toEqual([]);
+  });
+
   it("warns when fewer places are left than applications accepted", () => {
     expect(
       mentorshipCallEditWarnings({
@@ -682,6 +772,18 @@ describe("mentorshipCallEditWarnings", () => {
     ]);
     // An earlier edit may have changed them since: no number is quoted.
     expect(warnings[0]).not.toMatch(/\d/);
+
+    // The selected email states the deadline, not the places.
+    expect(
+      mentorshipCallEditWarnings({
+        ...quiet,
+        next: { ...current, places: 2 },
+        resultEmailsSent: 1,
+        selectedEmailsSent: 1,
+        resultEmailsUnconfirmed: 1,
+        selectedEmailsUnconfirmed: 1,
+      }),
+    ).toEqual([]);
 
     expect(
       mentorshipCallEditWarnings({
@@ -740,7 +842,7 @@ describe("the deadline to confirm", () => {
         ...quietRound,
         current: { ...quietRound.current, confirmBy: null },
         next: { ...quietRound.current, confirmBy: "2027-01-22" },
-        selectedEmailsSent: 1,
+        selectedEmailDeadlines: [],
       }),
     ).toEqual([]);
     expect(
@@ -748,6 +850,32 @@ describe("the deadline to confirm", () => {
         ...quietRound,
         next: { ...quietRound.current, confirmBy: "2027-01-22" },
         resultEmailsSent: 4,
+        selectedEmailDeadlines: [],
+      }),
+    ).toEqual([]);
+  });
+
+  it("compares against what the emails stated, not the last deadline saved", () => {
+    const told = {
+      ...quietRound,
+      resultEmailsSent: 1,
+      selectedEmailsSent: 1,
+      selectedEmailDeadlines: ["2027-01-15"],
+    };
+    // Cleared after the email went out, and now set to another day.
+    expect(
+      mentorshipCallEditWarnings({
+        ...told,
+        current: { ...quietRound.current, confirmBy: null },
+        next: { ...quietRound.current, confirmBy: "2027-01-22" },
+      }),
+    ).toHaveLength(1);
+    // Put back to the day the email stated: nothing differs for that person.
+    expect(
+      mentorshipCallEditWarnings({
+        ...told,
+        current: { ...quietRound.current, confirmBy: "2027-01-22" },
+        next: { ...quietRound.current, confirmBy: "2027-01-15" },
       }),
     ).toEqual([]);
   });

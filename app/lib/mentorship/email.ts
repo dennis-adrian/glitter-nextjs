@@ -245,9 +245,12 @@ export async function previewMentorshipResultEmail(input: {
  * receipts above, a failure THROWS: the caller records what went out, and
  * may only record what Resend accepted.
  *
- * The idempotency key is the application and the kind, so a retry inside
- * Resend's 24 hours can never deliver the same result twice, whatever
- * happened to the first attempt's record.
+ * The idempotency key is the application, the kind and the moment this
+ * email was first attempted. A retry of an unfinished send carries the same
+ * moment, so inside Resend's 24 hours it can never deliver twice. A send
+ * that starts over (the earlier one was refused, or an admin said it never
+ * arrived) carries a new one: under the old key Resend would answer with the
+ * earlier request instead of sending.
  */
 export async function sendMentorshipResultEmail(input: {
   applicationId: number;
@@ -258,6 +261,8 @@ export async function sendMentorshipResultEmail(input: {
   places: number;
   /** yyyy-MM-dd; required for the "selected" email, which states it. */
   confirmBy: string | null;
+  /** When this email was first attempted: the same across its retries. */
+  firstAttemptAt: Date;
 }) {
   const result = await sendEmail(
     {
@@ -275,7 +280,7 @@ export async function sendMentorshipResultEmail(input: {
       }),
     },
     {
-      idempotencyKey: `mentorship-result:${input.applicationId}:${input.kind}`,
+      idempotencyKey: `mentorship-result:${input.applicationId}:${input.kind}:${input.firstAttemptAt.getTime()}`,
     },
   );
   assertSent(result);

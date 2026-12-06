@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, gte, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -282,6 +282,12 @@ describeDatabase("mentorship admin actions", () => {
       );
     }
 
+    // Rounds a run that was cut short left behind. Only this suite saves
+    // rounds this far ahead, and the action refuses dates that overlap one.
+    await integrationDb!
+      .delete(mentorshipCalls)
+      .where(gte(mentorshipCalls.applicationsOpenAt, new Date("2200-01-01")));
+
     ADMIN_ID = await createAdmin("Andrea Admin");
     OTHER_ADMIN_ID = await createAdmin("Adrián Admin");
   }, 60_000);
@@ -296,18 +302,24 @@ describeDatabase("mentorship admin actions", () => {
   });
 
   afterEach(async () => {
-    const callIds = createdCalls.splice(0);
-    if (callIds.length > 0) {
-      // Applications, notes and result emails go with their round (cascade).
-      await integrationDb!
-        .delete(mentorshipCalls)
-        .where(inArray(mentorshipCalls.id, callIds));
-    }
-    const festivalIds = createdFestivals.splice(0);
-    if (festivalIds.length > 0) {
-      await integrationDb!
-        .delete(festivals)
-        .where(inArray(festivals.id, festivalIds));
+    try {
+      const callIds = createdCalls.splice(0);
+      if (callIds.length > 0) {
+        // Applications, notes and result emails go with their round (cascade).
+        await integrationDb!
+          .delete(mentorshipCalls)
+          .where(inArray(mentorshipCalls.id, callIds));
+      }
+      const festivalIds = createdFestivals.splice(0);
+      if (festivalIds.length > 0) {
+        await integrationDb!
+          .delete(festivals)
+          .where(inArray(festivals.id, festivalIds));
+      }
+    } finally {
+      // A test that failed before its own mockRestore, or a cleanup that
+      // threw, must not leave console.error silenced for the next test.
+      vi.restoreAllMocks();
     }
   });
 
@@ -943,7 +955,9 @@ describeDatabase("mentorship admin actions", () => {
         message: "Confirmá el cambio para guardarlo.",
       });
       expect((first as { warnings: string[] }).warnings).toEqual([
-        expect.stringContaining("que el resultado llegaba el 8 de enero"),
+        expect.stringContaining(
+          "la fecha de resultados que tenía la convocatoria",
+        ),
         "1 postulación ya recibida queda fuera de las nuevas fechas. Se conserva y se puede revisar igual.",
       ]);
       const unchanged = await queries.fetchMentorshipAdminCall(callId);
@@ -1077,8 +1091,11 @@ describeDatabase("mentorship admin actions", () => {
         const [payload, options] = sent[kind]!;
         expect(payload.subject).toBe(MENTORSHIP_RESULT_SUBJECTS[kind]);
         expect(payload.to).toHaveLength(1);
+        // The application, the kind and when it was first attempted.
         expect(options).toEqual({
-          idempotencyKey: `mentorship-result:${ids[kind]}:${kind}`,
+          idempotencyKey: expect.stringMatching(
+            new RegExp(`^mentorship-result:${ids[kind]}:${kind}:\\d+$`),
+          ),
         });
       }
 
@@ -1205,10 +1222,11 @@ describeDatabase("mentorship admin actions", () => {
         payload.to[0] === waitlistEmail
           ? {
               data: null,
+              // A refusal: Resend took nothing.
               error: {
-                name: "internal_server_error",
+                name: "validation_error",
                 message: "boom",
-                statusCode: 500,
+                statusCode: 422,
               },
             }
           : { data: { id: "email" }, error: null },
@@ -1291,10 +1309,10 @@ describeDatabase("mentorship admin actions", () => {
       expect(sendEmail).toHaveBeenCalledTimes(1);
 
       // Later, inside Resend's window, the same email goes under the same key.
-      const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+      // Only the claim ages: the first attempt's time is what the key holds.
       await integrationDb!
         .update(mentorshipResultEmails)
-        .set({ claimedAt: hourAgo, firstAttemptAt: hourAgo })
+        .set({ claimedAt: new Date(Date.now() - 60 * 60 * 1000) })
         .where(eq(mentorshipResultEmails.id, claim!.id));
       await expect(send()).resolves.toMatchObject({
         outcomes: [{ outcome: "sent" }],
@@ -1302,12 +1320,13 @@ describeDatabase("mentorship admin actions", () => {
       // The same row: the first attempt's time is kept, never restarted.
       const [finished] = await resultEmailRows(ids.rejected);
       expect(finished!.id).toBe(claim!.id);
-      expect(finished!.firstAttemptAt).toEqual(hourAgo);
+      expect(finished!.firstAttemptAt).toEqual(claim!.firstAttemptAt);
       expect(finished!.sentAt).not.toBeNull();
-      expect(sendEmail.mock.calls.map(([, options]) => options)).toEqual([
-        { idempotencyKey: `mentorship-result:${ids.rejected}:rejected` },
-        { idempotencyKey: `mentorship-result:${ids.rejected}:rejected` },
-      ]);
+      const keys = sendEmail.mock.calls.map(
+        ([, options]) => options.idempotencyKey as string,
+      );
+      expect(keys).toHaveLength(2);
+      expect(keys[1]).toBe(keys[0]);
     });
 
     it("does not retry an unconfirmed send past Resend's window until an admin settles it", async () => {
@@ -1379,6 +1398,91 @@ describeDatabase("mentorship admin actions", () => {
       expect(await planOf()).toMatchObject({ group: "send", kind: "rejected" });
       await expect(send()).resolves.toMatchObject({
         outcomes: [{ outcome: "sent" }],
+      });
+      // A send that starts over does not reuse the abandoned attempt's key:
+      // under it Resend would answer with that request instead of sending.
+      expect(sendEmail.mock.calls[0]![1].idempotencyKey).not.toBe(
+        `mentorship-result:${ids.rejected}:rejected:${old.getTime()}`,
+      );
+    });
+
+    it("keeps the claim when Resend answers with a server error: it may have taken the email", async () => {
+      const { callId, ids } = await reviewedRound();
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+      sendEmail.mockResolvedValueOnce({
+        data: null,
+        error: {
+          name: "internal_server_error",
+          message: "boom",
+          statusCode: 500,
+        },
+      });
+
+      await expect(
+        sendResults({
+          callId,
+          recipients: [{ applicationId: ids.rejected, kind: "rejected" }],
+        }),
+      ).resolves.toMatchObject({ outcomes: [{ outcome: "unconfirmed" }] });
+      consoleError.mockRestore();
+      expect(await resultEmailRows(ids.rejected)).toHaveLength(1);
+    });
+
+    it("leaves an unfinished selected send to a person once its deadline has passed", async () => {
+      const passed = dayFromNow(-2);
+      const callId = await createCall({ confirmBy: passed });
+      const applicationId = await createApplication(callId, {
+        status: "accepted",
+      });
+      const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+      await integrationDb!.insert(mentorshipResultEmails).values({
+        applicationId,
+        kind: "accepted",
+        claimedAt: hourAgo,
+        firstAttemptAt: hourAgo,
+        places: 1,
+        confirmBy: passed,
+      });
+
+      const [row] = await queries.fetchMentorshipResultEmailRows(callId);
+      expect(row?.plan).toMatchObject({
+        group: "unresolved",
+        kind: "accepted",
+        confirmBy: passed,
+      });
+      await expect(
+        actions.resolveMentorshipResultEmail({
+          callId,
+          applicationId,
+          kind: "accepted",
+          claimedAt: hourAgo.toISOString(),
+          delivered: true,
+        }),
+      ).resolves.toMatchObject({ success: true });
+    });
+
+    it("does not refuse a batch over a recipient that is no longer selected", async () => {
+      // No deadline, and the page listed someone as selected who is not now.
+      const callId = await createCall({ confirmBy: null });
+      const moved = await createApplication(callId, { status: "rejected" });
+      const rejected = await createApplication(callId, { status: "rejected" });
+
+      await expect(
+        sendResults({
+          callId,
+          recipients: [
+            { applicationId: moved, kind: "accepted" },
+            { applicationId: rejected, kind: "rejected" },
+          ],
+        }),
+      ).resolves.toEqual({
+        success: true,
+        outcomes: [
+          { applicationId: moved, outcome: "skipped" },
+          { applicationId: rejected, outcome: "sent" },
+        ],
       });
     });
 
@@ -1799,7 +1903,7 @@ describeDatabase("mentorship admin actions", () => {
       const { callId, ids } = await reviewedRound();
       const [claim] = await integrationDb!
         .insert(mentorshipResultEmails)
-        .values({ applicationId: ids.rejected, kind: "rejected" })
+        .values({ applicationId: ids.rejected, kind: "rejected", places: 1 })
         .returning({ id: mentorshipResultEmails.id });
       const send = () =>
         sendResults({

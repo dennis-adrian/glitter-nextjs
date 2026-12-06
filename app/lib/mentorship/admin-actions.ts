@@ -4,6 +4,7 @@ import {
   and,
   eq,
   gt,
+  inArray,
   isNotNull,
   isNull,
   lt,
@@ -177,6 +178,8 @@ async function lockRoundForEmails(
 /**
  * Why the round cannot send what the admin reviewed, or null when it can:
  * it was edited since, or the selected email has no deadline to state.
+ * `sendsSelected` is whether a selected email is really about to leave: a
+ * recipient that will be skipped anyway refuses nothing.
  */
 function roundRefusal(
   round: MentorshipResultEmailRound,
@@ -189,7 +192,11 @@ function roundRefusal(
   ) {
     return MENTORSHIP_REVIEW_COPY.callChanged;
   }
-  if (!sendsSelected) return null;
+  return sendsSelected ? deadlineRefusal(round) : null;
+}
+
+/** Why the selected email cannot state its deadline now, or null. */
+function deadlineRefusal(round: MentorshipResultEmailRound): string | null {
   if (!round.confirmBy) return MENTORSHIP_REVIEW_COPY.confirmByMissing;
   // The email would ask to confirm by a day that is gone. The deadline day
   // itself is still fine.
@@ -257,8 +264,13 @@ export async function updateMentorshipApplicationStatus(
         expectedFrom: expectedStatus,
         acceptedOthers: accepted?.total ?? 0,
         places: call.places,
-        // A send in flight counts: the email is on its way.
-        told: emails.map((email) => email.kind),
+        told: emails
+          .filter((email) => email.sentAt !== null)
+          .map((email) => email.kind),
+        // Started and never confirmed: said as that, not as received.
+        unconfirmed: emails
+          .filter((email) => email.sentAt === null)
+          .map((email) => email.kind),
         confirmedWarnings,
       });
       if (decision.outcome === "refuse") throw new Refusal(decision.message);
@@ -479,6 +491,7 @@ export async function saveMentorshipCall(
           [selected],
           [unconfirmed],
           [selectedUnconfirmed],
+          selectedDeadlines,
         ] = await Promise.all([
           tx
             .select({ total: count })
@@ -511,6 +524,18 @@ export async function saveMentorshipCall(
           // A send that was started and never confirmed may have arrived.
           sentEmails().where(and(inCall, isUnconfirmed)),
           sentEmails().where(and(inCall, isUnconfirmed, isSelected)),
+          // The deadline each selected email stated, sent or not confirmed.
+          tx
+            .select({ confirmBy: mentorshipResultEmails.confirmBy })
+            .from(mentorshipResultEmails)
+            .innerJoin(
+              mentorshipApplications,
+              eq(
+                mentorshipApplications.id,
+                mentorshipResultEmails.applicationId,
+              ),
+            )
+            .where(and(inCall, isSelected)),
         ]);
 
         const warnings = mentorshipCallEditWarnings({
@@ -528,6 +553,7 @@ export async function saveMentorshipCall(
           selectedEmailsSent: selected?.total ?? 0,
           resultEmailsUnconfirmed: unconfirmed?.total ?? 0,
           selectedEmailsUnconfirmed: selectedUnconfirmed?.total ?? 0,
+          selectedEmailDeadlines: selectedDeadlines.map((row) => row.confirmBy),
         });
         // Recomputed under the lock: accepting one set of warnings does not
         // accept another, e.g. once more applications have arrived.
@@ -597,11 +623,12 @@ async function claimResultEmail(
     return await db.transaction(async (tx) => {
       const round = await lockRoundForEmails(tx, callId);
       if (!round) throw new RoundRefusal(MENTORSHIP_REVIEW_COPY.callNotFound);
-      const refusal = roundRefusal(round, reviewed, kind === "accepted");
+      const refusal = roundRefusal(round, reviewed, false);
       if (refusal) throw new RoundRefusal(refusal);
 
       const application = await lockApplication(tx, callId, applicationId);
       const emails = await resultEmailsOf(tx, applicationId);
+      // Read after the locks: a wait for them may have crossed midnight.
       const now = new Date();
       const plan = planMentorshipResultEmail(
         application.status,
@@ -610,6 +637,9 @@ async function claimResultEmail(
         round,
       );
       if (plan.group !== "send" || plan.kind !== kind) return null;
+      // Only now is a selected email really about to leave.
+      const noDeadline = kind === "accepted" ? deadlineRefusal(round) : null;
+      if (noDeadline) throw new RoundRefusal(noDeadline);
 
       // Stamped by this server's clock, the one its age is later read by.
       const unfinished = emails.find(
@@ -639,6 +669,10 @@ async function claimResultEmail(
       }
       return {
         claimId,
+        // This attempt's own mark on the row: its later writes name it, so
+        // they touch nothing once another request has taken the send over.
+        claimedAt: now,
+        firstAttemptAt: unfinished?.firstAttemptAt ?? now,
         // A retry is not a first attempt: its claim stays if it fails too.
         isRetry: Boolean(unfinished),
         fullName: application.fullName,
@@ -662,16 +696,21 @@ async function claimResultEmail(
 }
 
 /**
- * Whether a failed send certainly left nothing behind. Resend refusing it
- * does, except when it says an earlier request under the same key is still
- * running. A timeout or a dropped connection does not.
+ * Whether a failed send certainly left nothing behind. Resend refusing the
+ * request (a 4xx: validation, quota, rate limit) does, except when it says
+ * an earlier request under the same key is still running. A server error
+ * (5xx) may come after the email was taken, and a timeout or a dropped
+ * connection says nothing either way.
  */
 function nothingWentOut(error: unknown) {
   if (error instanceof MentorshipResultEmailNotReadyError) return true;
   if (isImpersonationReadOnlyError(error)) return true;
   return (
     error instanceof EmailSendError &&
-    error.code !== "concurrent_idempotent_requests"
+    error.code !== "concurrent_idempotent_requests" &&
+    error.statusCode !== null &&
+    error.statusCode >= 400 &&
+    error.statusCode < 500
   );
 }
 
@@ -716,12 +755,28 @@ export async function sendMentorshipResultEmails(
       .where(eq(mentorshipCalls.id, callId))
       .limit(1);
     if (!call) return refused(MENTORSHIP_REVIEW_COPY.callNotFound);
-    // Before anything is claimed, for the whole request at once.
-    const refusal = roundRefusal(
-      call,
-      reviewed,
-      recipients.some((recipient) => recipient.kind === "accepted"),
-    );
+    // Before anything is claimed, for the whole request at once. The
+    // deadline matters only if a selected email is really owed: a recipient
+    // listed as accepted that no longer is will be skipped, and refuses
+    // nothing. Each claim checks again, under its locks.
+    const selectedIds = recipients
+      .filter((recipient) => recipient.kind === "accepted")
+      .map((recipient) => recipient.applicationId);
+    const stillSelected =
+      selectedIds.length === 0
+        ? []
+        : await db
+            .select({ id: mentorshipApplications.id })
+            .from(mentorshipApplications)
+            .where(
+              and(
+                eq(mentorshipApplications.callId, callId),
+                eq(mentorshipApplications.status, "accepted"),
+                inArray(mentorshipApplications.id, selectedIds),
+              ),
+            )
+            .limit(1);
+    const refusal = roundRefusal(call, reviewed, stillSelected.length > 0);
     if (refusal) return refused(refusal);
 
     // One at a time: Resend's rate limit is per second, and each claim
@@ -755,6 +810,7 @@ export async function sendMentorshipResultEmails(
           email: claim.email,
           places: claim.round.places,
           confirmBy: claim.round.confirmBy,
+          firstAttemptAt: claim.firstAttemptAt,
         });
       } catch (error) {
         // Resend said no, or nothing was handed to it: a first attempt's
@@ -767,6 +823,7 @@ export async function sendMentorshipResultEmails(
             .where(
               and(
                 eq(mentorshipResultEmails.id, claim.claimId),
+                eq(mentorshipResultEmails.claimedAt, claim.claimedAt),
                 isNull(mentorshipResultEmails.sentAt),
               ),
             );
@@ -790,10 +847,33 @@ export async function sendMentorshipResultEmails(
         continue;
       }
 
-      await db
-        .update(mentorshipResultEmails)
-        .set({ sentAt: new Date() })
-        .where(eq(mentorshipResultEmails.id, claim.claimId));
+      try {
+        await db
+          .update(mentorshipResultEmails)
+          .set({ sentAt: new Date() })
+          .where(
+            and(
+              eq(mentorshipResultEmails.id, claim.claimId),
+              eq(mentorshipResultEmails.claimedAt, claim.claimedAt),
+            ),
+          );
+      } catch (error) {
+        // Resend took the email and it could not be recorded. The claim
+        // stays, so nothing is sent on top of it; the request stops here
+        // rather than send more it may not be able to record either.
+        console.error("Mentorship result email sent but not recorded", {
+          applicationId,
+          kind,
+          ...loggableError(error),
+        });
+        outcomes.push({ applicationId, outcome: "unconfirmed" });
+        revalidateAdmin();
+        return {
+          success: false,
+          message: MENTORSHIP_REVIEW_COPY.sendInterrupted,
+          outcomes,
+        };
+      }
       outcomes.push({ applicationId, outcome: "sent" });
     }
   } catch (error) {
