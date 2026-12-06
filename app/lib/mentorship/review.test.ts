@@ -197,6 +197,14 @@ describe("decideMentorshipStatusChange", () => {
       outcome: "confirm",
       warnings: [expect.stringContaining("sale cuando lo envíes")],
     });
+    // Sending it has a condition of its own, said here too.
+    expect(decision).toMatchObject({
+      warnings: [
+        expect.stringContaining(
+          "necesita una fecha límite para confirmar que no haya pasado",
+        ),
+      ],
+    });
   });
 
   it("promises no selected email to someone who already has it", () => {
@@ -937,6 +945,47 @@ describe("the deadline to confirm", () => {
         next: { ...quietRound.current, confirmBy: "2027-01-22" },
         resultEmailsSent: 4,
         selectedEmailDeadlines: [],
+      }),
+    ).toEqual([]);
+  });
+
+  it("names the send whose deadline differs, sent or unconfirmed", () => {
+    // One selected email went out and another hangs. The round is put back
+    // to the day the sent one stated: only the hanging one differs.
+    const round = {
+      ...quietRound,
+      current: { ...quietRound.current, confirmBy: "2027-01-22" },
+      next: { ...quietRound.current, confirmBy: "2027-01-15" },
+      resultEmailsSent: 1,
+      selectedEmailsSent: 1,
+      resultEmailsUnconfirmed: 1,
+      selectedEmailsUnconfirmed: 1,
+    };
+    expect(
+      mentorshipCallEditWarnings({
+        ...round,
+        selectedEmailDeadlines: ["2027-01-15"],
+        selectedUnconfirmedEmailDeadlines: ["2027-01-22"],
+      }),
+    ).toEqual([
+      "El correo a una persona seleccionada puede haber salido, con la fecha límite para confirmar que tenía la convocatoria entonces. Nadie recibe un aviso del cambio.",
+    ]);
+    // The other way round, it is the sent one that says another day.
+    expect(
+      mentorshipCallEditWarnings({
+        ...round,
+        selectedEmailDeadlines: ["2027-01-22"],
+        selectedUnconfirmedEmailDeadlines: ["2027-01-15"],
+      }),
+    ).toEqual([
+      "Ya salió el correo a 1 persona seleccionada, con la fecha límite para confirmar que tenía la convocatoria cuando se envió. Nadie recibe un aviso del cambio.",
+    ]);
+    // Every stored deadline is the restored day: nothing to say.
+    expect(
+      mentorshipCallEditWarnings({
+        ...round,
+        selectedEmailDeadlines: ["2027-01-15"],
+        selectedUnconfirmedEmailDeadlines: ["2027-01-15"],
       }),
     ).toEqual([]);
   });

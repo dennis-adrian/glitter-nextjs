@@ -215,41 +215,47 @@ export async function fetchMentorshipApplicationsPage(
       : [...conditions, eq(mentorshipApplications.status, filters.status)];
   const order = filters.direction === "asc" ? asc : desc;
 
-  const [items, countRows] = await Promise.all([
-    db
-      .select({
-        id: mentorshipApplications.id,
-        fullName: mentorshipApplications.fullName,
-        artistName: mentorshipApplications.artistName,
-        email: mentorshipApplications.email,
-        birthdate: mentorshipApplications.birthdate,
-        department: mentorshipApplications.department,
-        city: mentorshipApplications.city,
-        portfolioUrl: mentorshipApplications.portfolioUrl,
-        weeklyHours: mentorshipApplications.weeklyHours,
-        merchBudget: mentorshipApplications.merchBudget,
-        hasSalesExperience:
-          sql<boolean>`coalesce(btrim(${mentorshipApplications.salesExperience}), '') <> ''`.mapWith(
-            Boolean,
-          ),
-        status: mentorshipApplications.status,
-        createdAt: mentorshipApplications.createdAt,
-      })
-      .from(mentorshipApplications)
-      .where(and(...listConditions))
-      // The id breaks ties, so paging never repeats or skips a row.
-      .orderBy(
-        order(mentorshipApplications.createdAt),
-        order(mentorshipApplications.id),
-      )
-      .limit(filters.limit)
-      .offset(filters.offset),
-    db
-      .select({ status: mentorshipApplications.status, total: countSql })
-      .from(mentorshipApplications)
-      .where(and(...conditions))
-      .groupBy(mentorshipApplications.status),
-  ]);
+  // One snapshot for the page and its counts: an application that arrives
+  // between the two reads would otherwise be counted and not listed.
+  const [items, countRows] = await db.transaction(
+    async (tx) => {
+      const items = await tx
+        .select({
+          id: mentorshipApplications.id,
+          fullName: mentorshipApplications.fullName,
+          artistName: mentorshipApplications.artistName,
+          email: mentorshipApplications.email,
+          birthdate: mentorshipApplications.birthdate,
+          department: mentorshipApplications.department,
+          city: mentorshipApplications.city,
+          portfolioUrl: mentorshipApplications.portfolioUrl,
+          weeklyHours: mentorshipApplications.weeklyHours,
+          merchBudget: mentorshipApplications.merchBudget,
+          hasSalesExperience:
+            sql<boolean>`coalesce(btrim(${mentorshipApplications.salesExperience}), '') <> ''`.mapWith(
+              Boolean,
+            ),
+          status: mentorshipApplications.status,
+          createdAt: mentorshipApplications.createdAt,
+        })
+        .from(mentorshipApplications)
+        .where(and(...listConditions))
+        // The id breaks ties, so paging never repeats or skips a row.
+        .orderBy(
+          order(mentorshipApplications.createdAt),
+          order(mentorshipApplications.id),
+        )
+        .limit(filters.limit)
+        .offset(filters.offset);
+      const countRows = await tx
+        .select({ status: mentorshipApplications.status, total: countSql })
+        .from(mentorshipApplications)
+        .where(and(...conditions))
+        .groupBy(mentorshipApplications.status);
+      return [items, countRows] as const;
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
 
   const counts = tallyStatuses(countRows);
   return { items, total: counts[filters.status], counts };

@@ -139,21 +139,25 @@ describeDatabase("mentorship admin access, on the real helpers", () => {
   });
 
   afterAll(async () => {
-    if (integrationDb) {
-      // The marks go with their users (cascade).
-      if (createdUsers.length > 0) {
-        await integrationDb
-          .delete(users)
-          .where(inArray(users.id, createdUsers));
+    try {
+      if (!integrationDb) return;
+      {
+        // The marks go with their users (cascade).
+        if (createdUsers.length > 0) {
+          await integrationDb
+            .delete(users)
+            .where(inArray(users.id, createdUsers));
+        }
+        if (visibilityBefore) await setVisibility(visibilityBefore);
+        else if (flagId) {
+          await integrationDb
+            .delete(featureFlags)
+            .where(eq(featureFlags.id, flagId));
+        }
       }
-      if (visibilityBefore) await setVisibility(visibilityBefore);
-      else if (flagId) {
-        await integrationDb
-          .delete(featureFlags)
-          .where(eq(featureFlags.id, flagId));
-      }
+    } finally {
+      await pool?.end();
     }
-    await pool?.end();
   });
 
   /** What the gate, a read and a write answer to whoever is signed in. */

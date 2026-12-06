@@ -10,13 +10,22 @@ import {
   mentorshipWaitlistOfferLine,
 } from "@/app/lib/mentorship/result-email-content";
 
-/** The email's text, without markup or the preview's padding. */
+/**
+ * The text a person reads in the email's body, without markup. The inbox
+ * preview line and the title are left out: it repeats a sentence of the body, and would
+ * pass for it.
+ */
 function textOf(element: React.ReactElement) {
-  return renderToStaticMarkup(element)
-    .replace(/<!--.*?-->/g, "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&#x27;/g, "'")
-    .replace(/\s+/g, " ");
+  return (
+    renderToStaticMarkup(element)
+      .replace(/<!--.*?-->/g, "")
+      // The head's title is the preview line as well.
+      .replace(/<head[\s\S]*?<\/head>/, "")
+      .replace(/<div[^>]*data-skip-in-text="true"[^>]*>[\s\S]*?<\/div>/g, "")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&#x27;/g, "'")
+      .replace(/\s+/g, " ")
+  );
 }
 
 describe("the result emails' places", () => {
@@ -72,7 +81,12 @@ describe("the result email templates", () => {
       }),
     );
     expect(text).toContain("Esta vez no quedaste");
-    expect(text).toContain("Gracias por postular y por mostrarnos tu trabajo.");
+    expect(text).toContain(
+      "Hola, Camila. Gracias por postular y por mostrarnos tu trabajo.",
+    );
+    expect(
+      text.match(/Gracias por postular y por mostrarnos tu trabajo\./g),
+    ).toHaveLength(1);
     expect(text).toContain("teníamos 1 cupo");
     expect(text).not.toContain("cupos");
     expect(text).toContain(

@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { and, eq, gte, inArray } from "drizzle-orm";
+import { and, eq, gte, inArray, like } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -224,7 +224,7 @@ function recipients() {
 function farFutureCall(overrides: Partial<MentorshipCallInput> = {}) {
   const year = 2200 + Math.floor(Math.random() * 6000);
   return {
-    title: `Apadrinamiento ${suffix()}`,
+    title: `${SUITE_TITLE_MARK} ${suffix()}`,
     places: "2",
     opensOn: `${year}-12-05`,
     closesOn: `${year}-12-20`,
@@ -234,6 +234,9 @@ function farFutureCall(overrides: Partial<MentorshipCallInput> = {}) {
     ...overrides,
   } satisfies MentorshipCallInput;
 }
+
+/** In the title of the rounds this suite saves: what its cleanup may delete. */
+const SUITE_TITLE_MARK = "[it-mentorship-admin-actions]";
 
 type SendInput = Parameters<Actions["sendMentorshipResultEmails"]>[0];
 
@@ -283,11 +286,17 @@ describeDatabase("mentorship admin actions", () => {
       );
     }
 
-    // Rounds a run that was cut short left behind. Only this suite saves
-    // rounds this far ahead, and the action refuses dates that overlap one.
+    // Rounds a run of this suite that was cut short left behind: the action
+    // refuses dates that overlap one. Only rounds carrying this suite's own
+    // mark, whatever else the database holds.
     await integrationDb!
       .delete(mentorshipCalls)
-      .where(gte(mentorshipCalls.applicationsOpenAt, new Date("2200-01-01")));
+      .where(
+        and(
+          like(mentorshipCalls.title, `${SUITE_TITLE_MARK}%`),
+          gte(mentorshipCalls.applicationsOpenAt, new Date("2200-01-01")),
+        ),
+      );
 
     ADMIN_ID = await createAdmin("Andrea Admin");
     OTHER_ADMIN_ID = await createAdmin("Adrián Admin");
@@ -325,10 +334,16 @@ describeDatabase("mentorship admin actions", () => {
   });
 
   afterAll(async () => {
-    if (createdUsers.length > 0) {
-      await integrationDb!.delete(users).where(inArray(users.id, createdUsers));
+    try {
+      if (createdUsers.length > 0) {
+        await integrationDb!
+          .delete(users)
+          .where(inArray(users.id, createdUsers));
+      }
+    } finally {
+      // Also when the cleanup fails, whose error still surfaces.
+      await pool?.end();
     }
-    await pool?.end();
   });
 
   describe("access", () => {
@@ -1646,6 +1661,19 @@ describeDatabase("mentorship admin actions", () => {
           callId,
           recipients: [{ applicationId: ids.rejected, kind: "rejected" }],
         });
+      // The same refusal both times: Resend took nothing of THIS request.
+      const refusal = {
+        data: null,
+        error: { name: "validation_error", message: "boom", statusCode: 422 },
+      };
+
+      // On a first attempt that is certain: the claim goes back.
+      sendEmail.mockResolvedValueOnce(refusal);
+      await expect(send()).resolves.toMatchObject({
+        outcomes: [{ outcome: "failed" }],
+      });
+      expect(await resultEmailRows(ids.rejected)).toEqual([]);
+
       sendEmail.mockRejectedValueOnce(new Error("Resend request timed out"));
       await send();
       const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
@@ -1654,14 +1682,8 @@ describeDatabase("mentorship admin actions", () => {
         .set({ claimedAt: hourAgo, firstAttemptAt: hourAgo })
         .where(eq(mentorshipResultEmails.applicationId, ids.rejected));
 
-      sendEmail.mockResolvedValueOnce({
-        data: null,
-        error: {
-          name: "internal_server_error",
-          message: "boom",
-          statusCode: 500,
-        },
-      });
+      // On a retry it says nothing of the attempt that timed out.
+      sendEmail.mockResolvedValueOnce(refusal);
       await expect(send()).resolves.toMatchObject({
         outcomes: [{ outcome: "unconfirmed" }],
       });
@@ -2242,6 +2264,144 @@ describeDatabase("mentorship admin actions", () => {
         success: false,
         warnings: [expect.stringContaining("Ya salió el correo")],
       });
+    });
+
+    it("does not hand a retry to Resend once its key's window ran out while it waited", async () => {
+      const { callId, ids } = await reviewedRound();
+      // An unfinished send whose retry window has a second and a half left.
+      const marginMs = 1_500;
+      const firstAttemptAt = new Date(
+        Date.now() - MENTORSHIP_RESULT_RETRY_WINDOW_MS + marginMs,
+      );
+      const [stuck] = await integrationDb!
+        .insert(mentorshipResultEmails)
+        .values({
+          applicationId: ids.rejected,
+          kind: "rejected",
+          claimedAt: firstAttemptAt,
+          firstAttemptAt,
+          places: 1,
+        })
+        .returning({ id: mentorshipResultEmails.id });
+
+      // The claim finds it retryable, then waits on its row past the window.
+      const blocker = await pool!.connect();
+      let sending: ReturnType<typeof sendResults>;
+      try {
+        await blocker.query("begin");
+        await blocker.query(
+          "select id from mentorship_result_emails where id = $1 for update",
+          [stuck!.id],
+        );
+        sending = sendResults({
+          callId,
+          recipients: [{ applicationId: ids.rejected, kind: "rejected" }],
+        });
+        await new Promise((resolve) => setTimeout(resolve, marginMs + 1_000));
+        await blocker.query("commit");
+      } finally {
+        blocker.release();
+      }
+
+      await expect(sending).resolves.toMatchObject({
+        success: true,
+        outcomes: [{ outcome: "unconfirmed" }],
+      });
+      expect(sendEmail).not.toHaveBeenCalled();
+      // Still claimed and never stamped: an admin settles it.
+      const [row] = await resultEmailRows(ids.rejected);
+      expect(row).toMatchObject({ sentAt: null, firstAttemptAt });
+    });
+
+    it("reports a send as sent only once its row says so", async () => {
+      const { callId, ids } = await reviewedRound();
+      // An admin settles the claim as not delivered while Resend answers.
+      sendEmail.mockImplementationOnce(async () => {
+        await integrationDb!
+          .delete(mentorshipResultEmails)
+          .where(eq(mentorshipResultEmails.applicationId, ids.rejected));
+        return { data: { id: "email" }, error: null };
+      });
+      // Another request records the send first.
+      const recordedAt = new Date(Date.now() - 1_000);
+      sendEmail.mockImplementationOnce(async () => {
+        await integrationDb!
+          .update(mentorshipResultEmails)
+          .set({ sentAt: recordedAt, claimedAt: recordedAt })
+          .where(eq(mentorshipResultEmails.applicationId, ids.waitlist));
+        return { data: { id: "email" }, error: null };
+      });
+
+      await expect(
+        sendResults({
+          callId,
+          recipients: [
+            { applicationId: ids.rejected, kind: "rejected" },
+            { applicationId: ids.waitlist, kind: "waitlist" },
+          ],
+        }),
+      ).resolves.toEqual({
+        success: true,
+        outcomes: [
+          { applicationId: ids.rejected, outcome: "unconfirmed" },
+          { applicationId: ids.waitlist, outcome: "sent" },
+        ],
+      });
+      expect((await resultEmailRows(ids.waitlist))[0]!.sentAt).toEqual(
+        recordedAt,
+      );
+    });
+
+    it("settles nothing when the attempt was recorded while the admin's answer waited", async () => {
+      const { callId, ids } = await reviewedRound();
+      const old = new Date(
+        Date.now() - MENTORSHIP_RESULT_RETRY_WINDOW_MS - 60 * 60 * 1000,
+      );
+      const [stuck] = await integrationDb!
+        .insert(mentorshipResultEmails)
+        .values({
+          applicationId: ids.rejected,
+          kind: "rejected",
+          claimedAt: old,
+          firstAttemptAt: old,
+          places: 1,
+        })
+        .returning({ id: mentorshipResultEmails.id });
+
+      // The answer waits on the application's lock; meanwhile the request
+      // that made the attempt, which takes no lock, records it as sent.
+      const blocker = await pool!.connect();
+      const recordedAt = new Date();
+      let resolving: ReturnType<Actions["resolveMentorshipResultEmail"]>;
+      try {
+        await blocker.query("begin");
+        await blocker.query(
+          "select id from mentorship_result_emails where id = $1 for update",
+          [stuck!.id],
+        );
+        resolving = actions.resolveMentorshipResultEmail({
+          callId,
+          applicationId: ids.rejected,
+          kind: "rejected",
+          claimedAt: old.toISOString(),
+          delivered: false,
+        });
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        await blocker.query(
+          "update mentorship_result_emails set sent_at = $2 where id = $1",
+          [stuck!.id, recordedAt],
+        );
+        await blocker.query("commit");
+      } finally {
+        blocker.release();
+      }
+
+      await expect(resolving).resolves.toEqual({
+        success: false,
+        message: "Ese envío ya no está sin confirmar. Actualizá la página.",
+      });
+      // The email that went out is still on record.
+      expect(await resultEmailRows(ids.rejected)).toHaveLength(1);
     });
 
     it("waits for a send in flight, and retakes one that never finished", async () => {

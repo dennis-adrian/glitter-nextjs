@@ -74,6 +74,22 @@ export const MENTORSHIP_RESULT_CLAIM_STALE_MS = 10 * 60 * 1000;
 export const MENTORSHIP_RESULT_RETRY_WINDOW_MS = 23 * 60 * 60 * 1000;
 
 /**
+ * Whether an email first attempted then can no longer be sent again under
+ * its idempotency key. The planner asks before a retry is claimed, and the
+ * send asks again right before the handoff: a claim that waited on a lock
+ * may have outlived the window in between.
+ */
+export function isMentorshipResultRetryExpired(
+  firstAttemptAt: Date,
+  now: Date = new Date(),
+): boolean {
+  return (
+    now.getTime() - firstAttemptAt.getTime() >=
+    MENTORSHIP_RESULT_RETRY_WINDOW_MS
+  );
+}
+
+/**
  * Whether a claim that was never stamped as sent is still within the time a
  * send may take: its email may be leaving right now.
  */
@@ -204,12 +220,13 @@ export function planMentorshipResultEmail(
   // One that outlived its request may have landed. It is retried only as the
   // same email, saying the same, and only while Resend still remembers its
   // key: that runs from the FIRST attempt, however many retries followed.
-  const sinceFirst = (record: MentorshipResultEmailRecord) =>
-    now.getTime() - (record.firstAttemptAt ?? record.claimedAt).getTime();
   const unconfirmed = claims.find(
     (record) =>
       record.kind !== owed ||
-      sinceFirst(record) >= MENTORSHIP_RESULT_RETRY_WINDOW_MS ||
+      isMentorshipResultRetryExpired(
+        record.firstAttemptAt ?? record.claimedAt,
+        now,
+      ) ||
       (round !== undefined && saysSomethingElse(record, round)) ||
       // A selected email whose deadline is gone is never sent again: it
       // could only be settled by hand.
@@ -405,7 +422,7 @@ export function decideMentorshipStatusChange(input: {
       toldOther.every((kind) => isFollowUp(kind, owed));
     warnings.push(
       followsUp
-        ? `Esta persona ya recibió el correo ${quoted(toldOther)}. El cambio no le avisa nada: el correo «${MENTORSHIP_RESULT_EMAIL_LABELS[owed]}» sale cuando lo envíes desde «Correos de resultado».`
+        ? `Esta persona ya recibió el correo ${quoted(toldOther)}. El cambio no le avisa nada: el correo «${MENTORSHIP_RESULT_EMAIL_LABELS[owed]}» sale cuando lo envíes desde «Correos de resultado», y para enviarlo la convocatoria necesita una fecha límite para confirmar que no haya pasado.`
         : `Esta persona ya recibió el correo ${quoted(toldOther)}. El cambio a «${MENTORSHIP_STATUS_LABELS[input.to]}» no le avisa nada y no se le envía otro correo de resultado: si corresponde, escribile vos.`,
     );
   }
@@ -672,10 +689,12 @@ export function mentorshipCallEditWarnings(input: {
   resultEmailsUnconfirmed?: number;
   selectedEmailsUnconfirmed?: number;
   /**
-   * The deadline each selected email stated, sent or unconfirmed; null for
-   * one that kept none. Left out, the round's current deadline stands in.
+   * The deadline each selected email that was sent stated; null for one
+   * that kept none. Left out, the round's current deadline stands in.
    */
   selectedEmailDeadlines?: readonly (string | null)[];
+  /** The same, for the selected sends that were never confirmed. */
+  selectedUnconfirmedEmailDeadlines?: readonly (string | null)[];
   now?: Date;
 }): string[] {
   const { current, next } = input;
@@ -750,16 +769,28 @@ export function mentorshipCallEditWarnings(input: {
   // Against the deadlines the emails stated, not the last one saved: one
   // cleared and set again still differs from what a person was told, and one
   // put back to what they were told does not.
-  const stated = input.selectedEmailDeadlines ?? [current.confirmBy];
-  if (
-    current.confirmBy !== next.confirmBy &&
-    stated.some((deadline) => deadline === null || deadline !== next.confirmBy)
-  ) {
-    if (selectedSent > 0) {
+  // Sent and unconfirmed are compared apart, so the line names the send
+  // whose deadline really differs.
+  const differing = (
+    stated: readonly (string | null)[] | undefined,
+    total: number,
+  ) =>
+    stated
+      ? stated.filter(
+          (deadline) => deadline === null || deadline !== next.confirmBy,
+        ).length
+      : total;
+  if (current.confirmBy !== next.confirmBy) {
+    const sentDiffering = differing(input.selectedEmailDeadlines, selectedSent);
+    if (selectedSent > 0 && sentDiffering > 0) {
       warnings.push(
-        `Ya salió el correo a ${selectedSent === 1 ? "1 persona seleccionada" : `${selectedSent} personas seleccionadas`}, con la fecha límite para confirmar que tenía la convocatoria cuando se envió. Nadie recibe un aviso del cambio.`,
+        `Ya salió el correo a ${sentDiffering === 1 ? "1 persona seleccionada" : `${sentDiffering} personas seleccionadas`}, con la fecha límite para confirmar que tenía la convocatoria cuando se envió. Nadie recibe un aviso del cambio.`,
       );
-    } else if (selectedUnconfirmed > 0) {
+    } else if (
+      selectedUnconfirmed > 0 &&
+      differing(input.selectedUnconfirmedEmailDeadlines, selectedUnconfirmed) >
+        0
+    ) {
       warnings.push(
         "El correo a una persona seleccionada puede haber salido, con la fecha límite para confirmar que tenía la convocatoria entonces. Nadie recibe un aviso del cambio.",
       );

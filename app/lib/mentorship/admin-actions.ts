@@ -32,6 +32,7 @@ import {
   decideMentorshipStatusChange,
   isMentorshipConfirmByPast,
   isMentorshipResultClaimInFlight,
+  isMentorshipResultRetryExpired,
   MENTORSHIP_RESULT_CLAIM_STALE_MS,
   MENTORSHIP_REVIEW_COPY,
   type MentorshipAdminResult,
@@ -212,6 +213,9 @@ function deadlineRefusal(round: MentorshipResultEmailRound): string | null {
   }
   return null;
 }
+
+const NO_LONGER_UNCONFIRMED =
+  "Ese envío ya no está sin confirmar. Actualizá la página.";
 
 /** The round stopped being what the admin reviewed; ends the batch. */
 class RoundRefusal extends Error {}
@@ -581,7 +585,10 @@ export async function saveMentorshipCall(
           sentEmails().where(and(inCall, isUnconfirmed, isSelected)),
           // The deadline each selected email stated, sent or not confirmed.
           tx
-            .select({ confirmBy: mentorshipResultEmails.confirmBy })
+            .select({
+              confirmBy: mentorshipResultEmails.confirmBy,
+              sentAt: mentorshipResultEmails.sentAt,
+            })
             .from(mentorshipResultEmails)
             .innerJoin(
               mentorshipApplications,
@@ -608,7 +615,12 @@ export async function saveMentorshipCall(
           selectedEmailsSent: selected?.total ?? 0,
           resultEmailsUnconfirmed: unconfirmed?.total ?? 0,
           selectedEmailsUnconfirmed: selectedUnconfirmed?.total ?? 0,
-          selectedEmailDeadlines: selectedDeadlines.map((row) => row.confirmBy),
+          selectedEmailDeadlines: selectedDeadlines
+            .filter((row) => row.sentAt !== null)
+            .map((row) => row.confirmBy),
+          selectedUnconfirmedEmailDeadlines: selectedDeadlines
+            .filter((row) => row.sentAt === null)
+            .map((row) => row.confirmBy),
         });
         // Recomputed under the lock: accepting one set of warnings does not
         // accept another, e.g. once more applications have arrived.
@@ -884,6 +896,18 @@ export async function sendMentorshipResultEmails(
         continue;
       }
 
+      // A retry reuses its first attempt's idempotency key, which Resend
+      // forgets after a day. The claim checked the window before waiting on
+      // its locks: checked again here, with only the request ahead, a retry
+      // that outlived it is left for a person instead of sent as new.
+      if (
+        claim.isRetry &&
+        isMentorshipResultRetryExpired(claim.firstAttemptAt)
+      ) {
+        outcomes.push({ applicationId, outcome: "unconfirmed" });
+        continue;
+      }
+
       try {
         await sendMentorshipResultEmail({
           applicationId,
@@ -929,8 +953,9 @@ export async function sendMentorshipResultEmails(
         continue;
       }
 
+      let recorded: boolean;
       try {
-        await db
+        const stamped = await db
           .update(mentorshipResultEmails)
           .set({ sentAt: new Date() })
           .where(
@@ -938,7 +963,20 @@ export async function sendMentorshipResultEmails(
               eq(mentorshipResultEmails.id, claim.claimId),
               eq(mentorshipResultEmails.claimedAt, claim.claimedAt),
             ),
-          );
+          )
+          .returning({ id: mentorshipResultEmails.id });
+        recorded = stamped.length > 0;
+        if (!recorded) {
+          // The claim is no longer this attempt's: another request took the
+          // send over, or an admin settled it. It counts as sent only if
+          // the row says so.
+          const [row] = await db
+            .select({ sentAt: mentorshipResultEmails.sentAt })
+            .from(mentorshipResultEmails)
+            .where(eq(mentorshipResultEmails.id, claim.claimId))
+            .limit(1);
+          recorded = Boolean(row?.sentAt);
+        }
       } catch (error) {
         // Resend took the email and it could not be recorded. The claim
         // stays, so nothing is sent on top of it; the request stops here
@@ -956,7 +994,10 @@ export async function sendMentorshipResultEmails(
           outcomes,
         };
       }
-      outcomes.push({ applicationId, outcome: "sent" });
+      outcomes.push({
+        applicationId,
+        outcome: recorded ? "sent" : "unconfirmed",
+      });
     }
   } catch (error) {
     if (isImpersonationReadOnlyError(error))
@@ -1016,20 +1057,27 @@ export async function resolveMentorshipResultEmail(
         !claim ||
         claim.claimedAt.getTime() !== new Date(claimedAt).getTime()
       ) {
-        throw new Refusal(
-          "Ese envío ya no está sin confirmar. Actualizá la página.",
-        );
+        throw new Refusal(NO_LONGER_UNCONFIRMED);
       }
-      if (delivered) {
-        await tx
-          .update(mentorshipResultEmails)
-          .set({ sentAt: claim.firstAttemptAt })
-          .where(eq(mentorshipResultEmails.id, claim.id));
-      } else {
-        await tx
-          .delete(mentorshipResultEmails)
-          .where(eq(mentorshipResultEmails.id, claim.id));
-      }
+      // The request that made the attempt holds none of these locks when
+      // it records or gives back its claim: the write names the attempt as
+      // it was read, and settles nothing if it is no longer that.
+      const stillThatAttempt = and(
+        eq(mentorshipResultEmails.id, claim.id),
+        eq(mentorshipResultEmails.claimedAt, claim.claimedAt),
+        isNull(mentorshipResultEmails.sentAt),
+      );
+      const settled = delivered
+        ? await tx
+            .update(mentorshipResultEmails)
+            .set({ sentAt: claim.firstAttemptAt })
+            .where(stillThatAttempt)
+            .returning({ id: mentorshipResultEmails.id })
+        : await tx
+            .delete(mentorshipResultEmails)
+            .where(stillThatAttempt)
+            .returning({ id: mentorshipResultEmails.id });
+      if (settled.length === 0) throw new Refusal(NO_LONGER_UNCONFIRMED);
     });
   } catch (error) {
     return failure(error, "Error resolving a mentorship result email", {
