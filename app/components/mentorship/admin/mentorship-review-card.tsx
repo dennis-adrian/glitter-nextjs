@@ -61,18 +61,28 @@ export default function MentorshipReviewCard({
   const [isSaving, startSaving] = useTransition();
   const [pending, setPending] = useState<{
     status: MentorshipApplicationStatus;
+    /** The status the warnings were worked out from. */
+    from: MentorshipApplicationStatus;
     warnings: string[];
   } | null>(null);
 
-  const change = (next: MentorshipApplicationStatus, confirmed = false) =>
+  // A warning is about leaving one status for another. If the status moved
+  // under the open dialog, it is no longer the question being asked.
+  const asking = pending && pending.from === status ? pending : null;
+
+  const change = (
+    next: MentorshipApplicationStatus,
+    from: MentorshipApplicationStatus = status,
+    confirmedWarnings: string[] | null = null,
+  ) =>
     startSaving(async () => {
       try {
         const result = await updateMentorshipApplicationStatus({
           callId,
           applicationId,
           status: next,
-          expectedStatus: status,
-          confirmed,
+          expectedStatus: from,
+          confirmedWarnings,
         });
         if (result.success) {
           toast.success(result.message);
@@ -80,7 +90,7 @@ export default function MentorshipReviewCard({
           return;
         }
         if (result.warnings) {
-          setPending({ status: next, warnings: result.warnings });
+          setPending({ status: next, from, warnings: result.warnings });
           return;
         }
         toast.error(result.message);
@@ -154,24 +164,22 @@ export default function MentorshipReviewCard({
       </p>
 
       <MentorshipConfirmDialog
-        open={pending !== null}
+        open={asking !== null}
         onOpenChange={(open) => {
           if (!open) setPending(null);
         }}
         title={
-          pending
-            ? `¿Pasar a «${MENTORSHIP_STATUS_LABELS[pending.status]}»?`
-            : ""
+          asking ? `¿Pasar a «${MENTORSHIP_STATUS_LABELS[asking.status]}»?` : ""
         }
-        warnings={pending?.warnings ?? []}
+        warnings={asking?.warnings ?? []}
         confirmLabel={
-          pending ? MENTORSHIP_STATUS_ACTION_LABELS[pending.status] : ""
+          asking ? MENTORSHIP_STATUS_ACTION_LABELS[asking.status] : ""
         }
         onConfirm={() => {
-          if (!pending) return;
-          const next = pending.status;
+          if (!asking) return;
           setPending(null);
-          change(next, true);
+          // Exactly what was read: the server saves only if it still holds.
+          change(asking.status, asking.from, asking.warnings);
         }}
       />
     </SectionCard>

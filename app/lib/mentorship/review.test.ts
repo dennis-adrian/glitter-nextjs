@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { MENTORSHIP_APPLICATION_STATUSES } from "@/app/lib/mentorship/admin-definitions";
 import {
   decideMentorshipStatusChange,
+  isMentorshipConfirmByPast,
   MENTORSHIP_RESULT_CLAIM_STALE_MS,
+  MENTORSHIP_RESULT_RETRY_WINDOW_MS,
   MENTORSHIP_REVIEW_COPY,
   mentorshipCallEditWarnings,
   mentorshipCallInputSchema,
@@ -30,7 +32,7 @@ describe("decideMentorshipStatusChange", () => {
     acceptedOthers: 0,
     places: 1,
     told: [],
-    confirmed: false,
+    confirmedWarnings: null,
   } as const;
 
   it("lets every status follow every other", () => {
@@ -64,7 +66,7 @@ describe("decideMentorshipStatusChange", () => {
         from: "rejected",
         expectedFrom: "pending",
         to: "accepted",
-        confirmed: true,
+        confirmedWarnings: [],
       }),
     ).toEqual({
       outcome: "refuse",
@@ -112,15 +114,48 @@ describe("decideMentorshipStatusChange", () => {
     });
   });
 
-  it("saves over the places once confirmed", () => {
+  const OVER_ONE =
+    "La convocatoria tiene 1 cupo y ya hay 1 postulación aceptada. Con esta serían 2.";
+
+  it("saves over the places once that warning is confirmed", () => {
     expect(
       decideMentorshipStatusChange({
         ...base,
         to: "accepted",
         acceptedOthers: 1,
-        confirmed: true,
+        confirmedWarnings: [OVER_ONE],
       }),
     ).toEqual({ outcome: "apply" });
+  });
+
+  it("asks again when the warnings are no longer the ones confirmed", () => {
+    // Another application was accepted while the dialog was open.
+    const decision = decideMentorshipStatusChange({
+      ...base,
+      to: "accepted",
+      acceptedOthers: 2,
+      confirmedWarnings: [OVER_ONE],
+    });
+    expect(decision).toEqual({
+      outcome: "confirm",
+      warnings: [
+        "La convocatoria tiene 1 cupo y ya hay 2 postulaciones aceptadas. Con esta serían 3.",
+      ],
+    });
+  });
+
+  it("does not take one confirmed warning for two", () => {
+    expect(
+      decideMentorshipStatusChange({
+        ...base,
+        from: "rejected",
+        expectedFrom: "rejected",
+        to: "accepted",
+        acceptedOthers: 1,
+        told: ["rejected"],
+        confirmedWarnings: [OVER_ONE],
+      }).outcome,
+    ).toBe("confirm");
   });
 
   it("does not count the places for any other status", () => {
@@ -280,10 +315,57 @@ describe("planMentorshipResultEmail", () => {
     ).toEqual({ group: "send", kind: "accepted", after: null });
   });
 
-  it("ignores a claim for another kind that was never sent", () => {
+  it("retries an unfinished send as the same email while Resend remembers it", () => {
+    const hours = MENTORSHIP_RESULT_RETRY_WINDOW_MS / 3_600_000;
+    expect(
+      planMentorshipResultEmail(
+        "accepted",
+        [claimed("accepted", (hours - 1) * 60)],
+        NOW,
+      ),
+    ).toEqual({ group: "send", kind: "accepted", after: null });
+  });
+
+  it("leaves an unfinished send to a person once it cannot be retried safely", () => {
+    const hours = MENTORSHIP_RESULT_RETRY_WINDOW_MS / 3_600_000;
+    const claim = claimed("accepted", (hours + 1) * 60);
+    expect(planMentorshipResultEmail("accepted", [claim], NOW)).toEqual({
+      group: "unresolved",
+      kind: "accepted",
+      claimedAt: claim.claimedAt,
+    });
+  });
+
+  it("sends nothing else while another result is in flight", () => {
+    // The status moved while the first email was leaving.
     expect(
       planMentorshipResultEmail("rejected", [claimed("accepted", 1)], NOW),
-    ).toEqual({ group: "send", kind: "rejected", after: null });
+    ).toEqual({ group: "sending", kind: "accepted" });
+    expect(
+      planMentorshipResultEmail("accepted", [claimed("waitlist", 1)], NOW),
+    ).toEqual({ group: "sending", kind: "waitlist" });
+    expect(
+      planMentorshipResultEmail("pending", [claimed("rejected", 1)], NOW),
+    ).toEqual({ group: "sending", kind: "rejected" });
+  });
+
+  it("never retries an unfinished send of another result: a person settles it", () => {
+    const claim = claimed("accepted", 30);
+    expect(planMentorshipResultEmail("rejected", [claim], NOW)).toEqual({
+      group: "unresolved",
+      kind: "accepted",
+      claimedAt: claim.claimedAt,
+    });
+  });
+
+  it("still follows a sent waiting-list email with the selected one", () => {
+    expect(
+      planMentorshipResultEmail(
+        "accepted",
+        [sent("waitlist"), claimed("accepted", 30)],
+        NOW,
+      ),
+    ).toEqual({ group: "send", kind: "accepted", after: "waitlist" });
   });
 });
 
@@ -307,7 +389,7 @@ describe("mentorshipCallInputSchema", () => {
       resultsOn: "2028-01-08",
       confirmBy: null,
       targetFestivalId: null,
-      confirmed: false,
+      confirmedWarnings: null,
     });
   });
 
@@ -419,6 +501,7 @@ describe("mentorshipCallEditWarnings", () => {
     applicationsOpenAt: new Date("2026-12-05T04:00:00.000Z"),
     applicationsCloseAt: new Date("2026-12-21T03:59:59.999Z"),
     resultsOn: "2027-01-08",
+    confirmBy: "2027-01-15",
   };
   const quiet = {
     current,
@@ -427,6 +510,7 @@ describe("mentorshipCallEditWarnings", () => {
     outsideNewDates: 0,
     accepted: 1,
     resultEmailsSent: 0,
+    selectedEmailsSent: 0,
     now: new Date("2026-12-10T12:00:00.000Z"),
   };
 
@@ -519,6 +603,65 @@ describe("mentorshipCallEditWarnings", () => {
   });
 });
 
+const quietRound = {
+  current: {
+    places: 1,
+    applicationsOpenAt: new Date("2026-12-05T04:00:00.000Z"),
+    applicationsCloseAt: new Date("2026-12-21T03:59:59.999Z"),
+    resultsOn: "2027-01-08",
+    confirmBy: "2027-01-15" as string | null,
+  },
+  applications: 12,
+  outsideNewDates: 0,
+  accepted: 1,
+  resultEmailsSent: 0,
+  selectedEmailsSent: 0,
+  now: new Date("2026-12-10T12:00:00.000Z"),
+};
+
+describe("the deadline to confirm", () => {
+  it("warns when it changes after the selected email stated it", () => {
+    expect(
+      mentorshipCallEditWarnings({
+        ...quietRound,
+        next: { ...quietRound.current, confirmBy: "2027-01-22" },
+        resultEmailsSent: 5,
+        selectedEmailsSent: 1,
+      }),
+    ).toEqual([
+      "Ya salió el correo a 1 persona seleccionada, y dice que pueden confirmar hasta el 15 de enero de 2027. Nadie recibe un aviso del cambio.",
+    ]);
+  });
+
+  it("says nothing when it is set for the first time, or nobody was told it", () => {
+    expect(
+      mentorshipCallEditWarnings({
+        ...quietRound,
+        current: { ...quietRound.current, confirmBy: null },
+        next: { ...quietRound.current, confirmBy: "2027-01-22" },
+        selectedEmailsSent: 1,
+      }),
+    ).toEqual([]);
+    expect(
+      mentorshipCallEditWarnings({
+        ...quietRound,
+        next: { ...quietRound.current, confirmBy: "2027-01-22" },
+        resultEmailsSent: 4,
+      }),
+    ).toEqual([]);
+  });
+
+  it("is past only from the day after, on La Paz's calendar", () => {
+    // 03:00 UTC on the 16th is still the 15th in La Paz.
+    expect(
+      isMentorshipConfirmByPast("2027-01-15", new Date("2027-01-16T03:00:00Z")),
+    ).toBe(false);
+    expect(
+      isMentorshipConfirmByPast("2027-01-15", new Date("2027-01-16T05:00:00Z")),
+    ).toBe(true);
+  });
+});
+
 describe("the other inputs", () => {
   it("requires a note, trimmed, within its length", () => {
     const parse = (body: string) =>
@@ -547,10 +690,20 @@ describe("the other inputs", () => {
       mentorshipResultSendInputSchema.safeParse({
         callId: 1,
         recipients: recipients(count),
+        reviewed: { places: 1, confirmBy: null },
       }).success;
     expect(parse(0)).toBe(false);
     expect(parse(MENTORSHIP_RESULT_SEND_BATCH)).toBe(true);
     expect(parse(MENTORSHIP_RESULT_SEND_BATCH + 1)).toBe(false);
+  });
+
+  it("requires what the admin reviewed of the round", () => {
+    expect(
+      mentorshipResultSendInputSchema.safeParse({
+        callId: 1,
+        recipients: [{ applicationId: 1, kind: "rejected" }],
+      }).success,
+    ).toBe(false);
   });
 
   it("refuses a result email kind that does not exist", () => {
@@ -558,6 +711,7 @@ describe("the other inputs", () => {
       mentorshipResultSendInputSchema.safeParse({
         callId: 1,
         recipients: [{ applicationId: 1, kind: "pending" }],
+        reviewed: { places: 1, confirmBy: null },
       }).success,
     ).toBe(false);
   });

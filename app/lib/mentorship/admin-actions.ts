@@ -29,6 +29,7 @@ import {
 } from "@/app/lib/mentorship/email";
 import {
   decideMentorshipStatusChange,
+  isMentorshipConfirmByPast,
   MENTORSHIP_REVIEW_COPY,
   type MentorshipAdminResult,
   mentorshipCallEditWarnings,
@@ -38,6 +39,8 @@ import {
   type MentorshipNoteInput,
   mentorshipNoteInputSchema,
   type MentorshipResultEmailKind,
+  type MentorshipResultResolveInput,
+  mentorshipResultResolveInputSchema,
   type MentorshipResultSendInput,
   mentorshipResultSendInputSchema,
   type MentorshipResultSendOutcome,
@@ -45,8 +48,9 @@ import {
   type MentorshipStatusInput,
   mentorshipStatusInputSchema,
   planMentorshipResultEmail,
+  warningsConfirmed,
 } from "@/app/lib/mentorship/review";
-import { sendFailureType } from "@/app/vendors/resend-result";
+import { EmailSendError, sendFailureType } from "@/app/vendors/resend-result";
 import { db } from "@/db";
 import {
   festivals,
@@ -161,8 +165,8 @@ function resultEmailsOf(tx: Tx, applicationId: number) {
  * The round's row is locked first, so two admins accepting at once are
  * counted one after the other and neither slips past the places. When the
  * change needs a confirmation (review.ts, `decideMentorshipStatusChange`)
- * nothing is saved and the warnings come back; the same call with
- * `confirmed` saves it.
+ * nothing is saved and the warnings come back; the same call with those
+ * warnings as `confirmedWarnings` saves it, unless they changed meanwhile.
  */
 export async function updateMentorshipApplicationStatus(
   input: MentorshipStatusInput,
@@ -171,7 +175,7 @@ export async function updateMentorshipApplicationStatus(
   if (!admin) return UNAUTHORIZED;
   const parsed = mentorshipStatusInputSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
-  const { callId, applicationId, status, expectedStatus, confirmed } =
+  const { callId, applicationId, status, expectedStatus, confirmedWarnings } =
     parsed.data;
 
   let warnings: string[] | null = null;
@@ -207,7 +211,7 @@ export async function updateMentorshipApplicationStatus(
         places: call.places,
         // A send in flight counts: the email is on its way.
         told: emails.map((email) => email.kind),
-        confirmed,
+        confirmedWarnings,
       });
       if (decision.outcome === "refuse") throw new Refusal(decision.message);
       if (decision.outcome === "confirm") return decision.warnings;
@@ -239,7 +243,7 @@ export async function updateMentorshipApplicationStatus(
   if (warnings) {
     return {
       success: false,
-      message: "Confirmá el cambio para guardarlo.",
+      message: MENTORSHIP_REVIEW_COPY.confirmChange,
       warnings,
     };
   }
@@ -302,8 +306,10 @@ const count = sql<number>`count(*)::int`.mapWith(Number);
  * Refused: dates that overlap another round's, because the public page and
  * the form serve one round at a time. Not refused, but returned as warnings
  * to confirm: what the edit changes for a round people already applied to
- * (review.ts, `mentorshipCallEditWarnings`). No edit touches an application
- * or sends anything.
+ * (review.ts, `mentorshipCallEditWarnings`). The round's row is locked, which
+ * the public form's insert waits on, so an application and an edit of the
+ * dates are counted one after the other. No edit touches an application or
+ * sends anything.
  */
 export async function saveMentorshipCall(
   input: MentorshipCallInput,
@@ -327,6 +333,7 @@ export async function saveMentorshipCall(
           applicationsOpenAt: Date;
           applicationsCloseAt: Date;
           resultsOn: string;
+          confirmBy: string | null;
         } | null = null;
         if (values.callId !== undefined) {
           const [row] = await tx
@@ -335,6 +342,7 @@ export async function saveMentorshipCall(
               applicationsOpenAt: mentorshipCalls.applicationsOpenAt,
               applicationsCloseAt: mentorshipCalls.applicationsCloseAt,
               resultsOn: mentorshipCalls.resultsOn,
+              confirmBy: mentorshipCalls.confirmBy,
             })
             .from(mentorshipCalls)
             .where(eq(mentorshipCalls.id, values.callId))
@@ -401,7 +409,18 @@ export async function saveMentorshipCall(
         }
 
         const inCall = eq(mentorshipApplications.callId, values.callId);
-        const [[applications], [outside], [accepted], [sent]] =
+        const sentEmails = () =>
+          tx
+            .select({ total: count })
+            .from(mentorshipResultEmails)
+            .innerJoin(
+              mentorshipApplications,
+              eq(
+                mentorshipApplications.id,
+                mentorshipResultEmails.applicationId,
+              ),
+            );
+        const [[applications], [outside], [accepted], [sent], [selected]] =
           await Promise.all([
             tx
               .select({ total: count })
@@ -431,17 +450,16 @@ export async function saveMentorshipCall(
               .where(
                 and(inCall, eq(mentorshipApplications.status, "accepted")),
               ),
-            tx
-              .select({ total: count })
-              .from(mentorshipResultEmails)
-              .innerJoin(
-                mentorshipApplications,
-                eq(
-                  mentorshipApplications.id,
-                  mentorshipResultEmails.applicationId,
-                ),
-              )
-              .where(and(inCall, isNotNull(mentorshipResultEmails.sentAt))),
+            sentEmails().where(
+              and(inCall, isNotNull(mentorshipResultEmails.sentAt)),
+            ),
+            sentEmails().where(
+              and(
+                inCall,
+                isNotNull(mentorshipResultEmails.sentAt),
+                eq(mentorshipResultEmails.kind, "accepted"),
+              ),
+            ),
           ]);
 
         const warnings = mentorshipCallEditWarnings({
@@ -450,13 +468,19 @@ export async function saveMentorshipCall(
             ...instants,
             places: values.places,
             resultsOn: values.resultsOn,
+            confirmBy: values.confirmBy,
           },
           applications: applications?.total ?? 0,
           outsideNewDates: outside?.total ?? 0,
           accepted: accepted?.total ?? 0,
           resultEmailsSent: sent?.total ?? 0,
+          selectedEmailsSent: selected?.total ?? 0,
         });
-        if (warnings.length > 0 && !values.confirmed) return { warnings };
+        // Recomputed under the lock: accepting one set of warnings does not
+        // accept another, e.g. once more applications have arrived.
+        if (!warningsConfirmed(warnings, values.confirmedWarnings)) {
+          return { warnings };
+        }
 
         await tx
           .update(mentorshipCalls)
@@ -476,7 +500,7 @@ export async function saveMentorshipCall(
   if ("warnings" in outcome) {
     return {
       success: false,
-      message: "Confirmá el cambio para guardarlo.",
+      message: MENTORSHIP_REVIEW_COPY.confirmChange,
       warnings: outcome.warnings,
     };
   }
@@ -514,7 +538,8 @@ async function claimResultEmail(
       const plan = planMentorshipResultEmail(application.status, emails);
       if (plan.group !== "send" || plan.kind !== kind) return null;
 
-      // A claim that outlived its send (the server died mid-way) is retaken.
+      // A claim that outlived its request is retaken: the plan allows it only
+      // while Resend still remembers its key, so it cannot deliver twice.
       await tx
         .delete(mentorshipResultEmails)
         .where(
@@ -561,9 +586,15 @@ async function claimResultEmail(
  *
  * Idempotent. Each email is claimed in `mentorship_result_emails` before it
  * leaves and stamped once Resend accepts it; the unique (application, kind)
- * keeps anyone from getting the same result twice, a failed send gives its
- * claim back so a retry sends only what is missing, and Resend's own
- * idempotency key covers a retry whose first attempt did land.
+ * keeps anyone from getting the same result twice. A send Resend refused
+ * gives its claim back, so a retry sends only what is missing. A send whose
+ * outcome is unknown (a timeout, a server that died) keeps its claim: it is
+ * retried under the same idempotency key while Resend remembers it, and
+ * after that only once an admin says whether it arrived
+ * (`resolveMentorshipResultEmail`).
+ *
+ * The request carries what the admin's page showed of the round (places,
+ * deadline to confirm): if the round was edited since, nothing is sent.
  *
  * Applications still pending or shortlisted are never emailed, nor is anyone
  * whose status changed after the admin's screen loaded: those come back as
@@ -576,7 +607,7 @@ export async function sendMentorshipResultEmails(
   if (!admin) return UNAUTHORIZED;
   const parsed = mentorshipResultSendInputSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
-  const { callId, recipients } = parsed.data;
+  const { callId, recipients, reviewed } = parsed.data;
 
   const outcomes: MentorshipResultSendOutcome[] = [];
   try {
@@ -590,10 +621,20 @@ export async function sendMentorshipResultEmails(
       .limit(1);
     if (!call) return refused(MENTORSHIP_REVIEW_COPY.callNotFound);
     if (
-      !call.confirmBy &&
-      recipients.some((recipient) => recipient.kind === "accepted")
+      call.places !== reviewed.places ||
+      call.confirmBy !== reviewed.confirmBy
     ) {
-      return refused(MENTORSHIP_REVIEW_COPY.confirmByMissing);
+      return refused(MENTORSHIP_REVIEW_COPY.callChanged);
+    }
+    if (recipients.some((recipient) => recipient.kind === "accepted")) {
+      if (!call.confirmBy) {
+        return refused(MENTORSHIP_REVIEW_COPY.confirmByMissing);
+      }
+      // The email would ask to confirm by a day that is gone. The deadline
+      // day itself is still fine.
+      if (isMentorshipConfirmByPast(call.confirmBy)) {
+        return refused(MENTORSHIP_REVIEW_COPY.confirmByPast);
+      }
     }
 
     // One at a time: Resend's rate limit is per second, and each claim
@@ -620,16 +661,23 @@ export async function sendMentorshipResultEmails(
           confirmBy: call.confirmBy,
         });
       } catch (error) {
-        // Nothing went out as far as Resend said: give the claim back, so
-        // the next attempt sends this one.
-        await db
-          .delete(mentorshipResultEmails)
-          .where(
-            and(
-              eq(mentorshipResultEmails.id, claim.claimId),
-              isNull(mentorshipResultEmails.sentAt),
-            ),
-          );
+        // Resend said no, or nothing was handed to it: the claim goes back
+        // and the next attempt sends this one. Anything else (a timeout, a
+        // dropped connection) may have landed, so the claim stays.
+        const nothingLeft =
+          error instanceof EmailSendError ||
+          error instanceof MentorshipResultEmailNotReadyError ||
+          isImpersonationReadOnlyError(error);
+        if (nothingLeft) {
+          await db
+            .delete(mentorshipResultEmails)
+            .where(
+              and(
+                eq(mentorshipResultEmails.id, claim.claimId),
+                isNull(mentorshipResultEmails.sentAt),
+              ),
+            );
+        }
         if (isImpersonationReadOnlyError(error)) {
           return IMPERSONATION_READ_ONLY_RESULT;
         }
@@ -659,11 +707,71 @@ export async function sendMentorshipResultEmails(
       callId,
       ...loggableError(error),
     });
-    // What was sent before the failure stays recorded; the screen reloads.
-    if (outcomes.length === 0)
-      return refused(MENTORSHIP_REVIEW_COPY.genericError);
+    // What was sent before the failure stays recorded. The caller gets what
+    // was done and stops: the rest of this request was not attempted.
+    revalidateAdmin();
+    return {
+      success: false,
+      message: MENTORSHIP_REVIEW_COPY.sendInterrupted,
+      outcomes,
+    };
   }
 
   revalidateAdmin();
   return { success: true, outcomes };
+}
+
+/**
+ * Settles a send nobody could confirm (`unresolved` in review.ts): the admin
+ * checked whether that email reached the person. Delivered: it is recorded
+ * as sent, at the time it was attempted. Not delivered: the claim is dropped,
+ * and the application is owed whatever its status says now. Sends nothing.
+ */
+export async function resolveMentorshipResultEmail(
+  input: MentorshipResultResolveInput,
+): Promise<MentorshipAdminResult> {
+  const admin = await getMentorshipAdmin();
+  if (!admin) return UNAUTHORIZED;
+  const parsed = mentorshipResultResolveInputSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const { callId, applicationId, kind, delivered } = parsed.data;
+
+  try {
+    await db.transaction(async (tx) => {
+      const application = await lockApplication(tx, callId, applicationId);
+      const emails = await resultEmailsOf(tx, applicationId);
+      const plan = planMentorshipResultEmail(application.status, emails);
+      const claim = emails.find(
+        (email) => email.kind === kind && email.sentAt === null,
+      );
+      if (plan.group !== "unresolved" || plan.kind !== kind || !claim) {
+        throw new Refusal(
+          "Ese envío ya no está sin confirmar. Actualizá la página.",
+        );
+      }
+      if (delivered) {
+        await tx
+          .update(mentorshipResultEmails)
+          .set({ sentAt: claim.claimedAt })
+          .where(eq(mentorshipResultEmails.id, claim.id));
+      } else {
+        await tx
+          .delete(mentorshipResultEmails)
+          .where(eq(mentorshipResultEmails.id, claim.id));
+      }
+    });
+  } catch (error) {
+    return failure(error, "Error resolving a mentorship result email", {
+      callId,
+      applicationId,
+    });
+  }
+
+  revalidateAdmin();
+  return {
+    success: true,
+    message: delivered
+      ? "Quedó registrado como enviado."
+      : "Quedó registrado como no enviado.",
+  };
 }

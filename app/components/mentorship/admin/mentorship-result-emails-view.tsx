@@ -2,6 +2,7 @@ import { ArrowLeftIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import MentorshipResultEmailResolve from "@/app/components/mentorship/admin/mentorship-result-email-resolve";
 import MentorshipResultEmailsSend from "@/app/components/mentorship/admin/mentorship-result-emails-send";
 import MentorshipStatusBadge from "@/app/components/mentorship/admin/mentorship-status-badge";
 import { SectionCard } from "@/app/components/volunteers/admin/tasks/application-sections";
@@ -20,6 +21,7 @@ import {
 } from "@/app/lib/mentorship/format";
 import {
   formatMentorshipEmailCount,
+  isMentorshipConfirmByPast,
   MENTORSHIP_RESULT_EMAIL_KINDS,
   MENTORSHIP_RESULT_EMAIL_LABELS,
   MENTORSHIP_REVIEW_COPY,
@@ -71,9 +73,9 @@ function Person({
         {row.email}
       </span>
       {children && (
-        <span className="mt-1 text-sm break-words text-muted-foreground">
+        <div className="mt-1 text-sm break-words text-muted-foreground">
           {children}
-        </span>
+        </div>
       )}
     </li>
   );
@@ -123,6 +125,7 @@ export default function MentorshipResultEmailsView({
 }) {
   const toSend = rowsOf(rows, "send");
   const sending = rowsOf(rows, "sending");
+  const unresolved = rowsOf(rows, "unresolved");
   const undecided = rowsOf(rows, "undecided");
   const changed = rowsOf(rows, "changed");
   // Every email that went out, newest first: also those of people whose
@@ -138,8 +141,15 @@ export default function MentorshipResultEmailsView({
 
   const accepted = rows.filter((row) => row.status === "accepted").length;
   const isBeforeResults = mentorshipToday(now) < call.resultsOn;
-  const needsConfirmBy =
-    !call.confirmBy && toSend.some((row) => row.plan.kind === "accepted");
+  // The selected email states the deadline: it needs one, and one not past.
+  const sendsSelected = toSend.some((row) => row.plan.kind === "accepted");
+  const confirmByProblem = !sendsSelected
+    ? null
+    : !call.confirmBy
+      ? MENTORSHIP_REVIEW_COPY.confirmByMissing
+      : isMentorshipConfirmByPast(call.confirmBy, now)
+        ? MENTORSHIP_REVIEW_COPY.confirmByPast
+        : null;
 
   const warnings: string[] = [];
   if (isBeforeResults) {
@@ -198,9 +208,9 @@ export default function MentorshipResultEmailsView({
           {warning}
         </Notice>
       ))}
-      {needsConfirmBy && (
+      {confirmByProblem && (
         <Notice tone="red">
-          {MENTORSHIP_REVIEW_COPY.confirmByMissing}{" "}
+          {confirmByProblem}{" "}
           <Link
             href={mentorshipCallSettingsAdminPath(call.id)}
             className="font-semibold underline underline-offset-2"
@@ -273,11 +283,12 @@ export default function MentorshipResultEmailsView({
                 applicationId: row.applicationId,
                 kind: row.plan.kind,
               }))}
+              reviewed={{ places: call.places, confirmBy: call.confirmBy }}
               summary={summary}
               warnings={warnings}
               blockedReason={
-                needsConfirmBy
-                  ? "Falta la fecha límite para confirmar: no se puede enviar todavía."
+                confirmByProblem
+                  ? "Revisá la fecha límite para confirmar: no se puede enviar todavía."
                   : null
               }
             />
@@ -291,12 +302,41 @@ export default function MentorshipResultEmailsView({
           title={`Enviándose ahora (${sending.length})`}
         >
           <p className="break-words text-muted-foreground">
-            Otro envío está en curso. Actualizá la página en un momento.
+            Hay un envío en curso, o uno que se cortó hace instantes. Actualizá
+            la página en unos minutos: si no llegó a salir, vuelve a aparecer en
+            «Para enviar».
           </p>
           <ul className="flex flex-col">
             {sending.map((row) => (
               <Person key={row.applicationId} callId={call.id} row={row}>
                 «{MENTORSHIP_RESULT_EMAIL_LABELS[row.plan.kind]}»
+              </Person>
+            ))}
+          </ul>
+        </SectionCard>
+      )}
+
+      {unresolved.length > 0 && (
+        <SectionCard
+          id="mentorship-results-unresolved"
+          title={`Sin confirmar (${unresolved.length})`}
+        >
+          <p className="break-words text-muted-foreground">
+            Empezamos a enviarles un correo y no supimos si salió. Ya no se
+            puede reintentar sin riesgo de que lo reciban dos veces: fijate en
+            Resend o preguntale a la persona, y marcá qué pasó. Hasta entonces
+            no reciben ningún otro correo.
+          </p>
+          <ul className="flex flex-col">
+            {unresolved.map((row) => (
+              <Person key={row.applicationId} callId={call.id} row={row}>
+                «{MENTORSHIP_RESULT_EMAIL_LABELS[row.plan.kind]}» · intento del{" "}
+                {formatMentorshipDateTime(row.plan.claimedAt)}
+                <MentorshipResultEmailResolve
+                  callId={call.id}
+                  applicationId={row.applicationId}
+                  kind={row.plan.kind}
+                />
               </Person>
             ))}
           </ul>

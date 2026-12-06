@@ -264,6 +264,9 @@ export async function sendMentorshipResultEmail(input: {
       from: MENTORSHIP_FROM,
       to: [input.email],
       subject: MENTORSHIP_RESULT_SUBJECTS[input.kind],
+      // The selected email asks for a reply: it goes to the team's inbox
+      // whatever a mail client makes of the sender.
+      replyTo: MENTORSHIP_EMAIL,
       react: mentorshipResultEmailElement({
         kind: input.kind,
         firstName: firstNameOf(input.fullName),

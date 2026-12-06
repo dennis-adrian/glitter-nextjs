@@ -34,11 +34,14 @@ type Progress = MentorshipSendTally & { done: number };
 export default function MentorshipResultEmailsSend({
   callId,
   recipients,
+  reviewed,
   summary,
   warnings,
   blockedReason,
 }: {
   callId: number;
+  /** What the emails' text depends on, as this page showed it. */
+  reviewed: { places: number; confirmBy: string | null };
   /** Who the page listed under "Para enviar", with the email each gets. */
   recipients: MentorshipResultRecipient[];
   /** "3 correos: 1 «Quedaste en el programa»…" */
@@ -68,8 +71,11 @@ export default function MentorshipResultEmailsSend({
         const result = await sendMentorshipResultEmails({
           callId,
           recipients: batch,
+          reviewed,
         });
         if (!result.success) {
+          // A request that stopped half-way still says what it did.
+          for (const { outcome } of result.outcomes ?? []) tally[outcome] += 1;
           toast.error(
             tally.sent > 0
               ? `${result.message} ${mentorshipSendSummary(tally)}`

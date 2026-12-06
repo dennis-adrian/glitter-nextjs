@@ -67,12 +67,15 @@ export function mentorshipCallFormDefaults(
 }
 
 /** What the action receives: the select's "none" is no festival. */
-function toInput(values: FormValues, confirmed: boolean): MentorshipCallInput {
+function toInput(
+  values: FormValues,
+  confirmedWarnings: string[] | null,
+): MentorshipCallInput {
   return {
     ...values,
     targetFestivalId:
       values.targetFestivalId === NO_FESTIVAL ? "" : values.targetFestivalId,
-    confirmed,
+    confirmedWarnings,
   };
 }
 
@@ -85,7 +88,7 @@ const resolver: Resolver<FormValues, unknown, Output> = (
   options,
 ) =>
   actionResolver(
-    toInput(values, false),
+    toInput(values, null),
     context,
     options as never,
   ) as ReturnType<Resolver<FormValues, unknown, Output>>;
@@ -113,11 +116,11 @@ export default function MentorshipCallForm({
     defaultValues: mentorshipCallFormDefaults(call),
   });
 
-  const save = async (confirmed: boolean) => {
+  const save = async (confirmedWarnings: string[] | null) => {
     try {
       // The action parses the raw strings itself, on La Paz's calendar.
       const result = await saveMentorshipCall(
-        toInput(form.getValues(), confirmed),
+        toInput(form.getValues(), confirmedWarnings),
       );
       if (result.success) {
         toast.success(result.message);
@@ -143,7 +146,7 @@ export default function MentorshipCallForm({
       <Form {...form}>
         <form
           className="min-w-0"
-          onSubmit={form.handleSubmit(() => save(false))}
+          onSubmit={form.handleSubmit(() => save(null))}
           noValidate
         >
           <h2 id="mentorship-call-form-title" className="sr-only">
@@ -260,9 +263,11 @@ export default function MentorshipCallForm({
         warnings={warnings ?? []}
         confirmLabel="Guardar igual"
         onConfirm={async () => {
+          const accepted = warnings;
           setWarnings(null);
           setIsConfirming(true);
-          await save(true);
+          // Exactly what was read: if it changed, the new warnings come back.
+          await save(accepted);
           setIsConfirming(false);
         }}
       />
