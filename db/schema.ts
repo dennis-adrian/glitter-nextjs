@@ -9501,6 +9501,15 @@ export const mentorshipMerchBudgetEnum = pgEnum("mentorship_merch_budget", [
   "unknown_cost",
 ]);
 
+/**
+ * The three result emails. Named after the status that earns each one, so an
+ * application's status and the email it is owed compare directly.
+ */
+export const mentorshipResultEmailKindEnum = pgEnum(
+  "mentorship_result_email_kind",
+  ["accepted", "rejected", "waitlist"],
+);
+
 export const mentorshipReferralSourceEnum = pgEnum(
   "mentorship_referral_source",
   [
@@ -9526,6 +9535,12 @@ export const mentorshipCalls = pgTable(
     applicationsCloseAt: timestamp("applications_close_at").notNull(),
     /** The La Paz day every applicant is told the result, by email. */
     resultsOn: date("results_on").notNull(),
+    /**
+     * The last La Paz day a selected person may confirm their place, as the
+     * "selected" email says it. Null until the team sets it: that email is
+     * not sent without it.
+     */
+    confirmBy: date("confirm_by"),
     /** Null until the festival exists; the page then names it generically. */
     targetFestivalId: integer("target_festival_id").references(
       () => festivals.id,
@@ -9583,6 +9598,12 @@ export const mentorshipApplications = pgTable(
     status: mentorshipApplicationStatusEnum("status")
       .default("pending")
       .notNull(),
+    /** Who last changed the status, and when. Null while nobody has. */
+    reviewedByUserId: integer("reviewed_by_user_id").references(
+      () => users.id,
+      { onDelete: "set null" },
+    ),
+    reviewedAt: timestamp("reviewed_at"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
@@ -9612,6 +9633,67 @@ export const mentorshipApplications = pgTable(
     check(
       "mentorship_applications_sales_experience_length",
       sql`char_length(${t.salesExperience}) <= 300`,
+    ),
+  ],
+);
+
+/**
+ * Internal notes on an application, one row per note, signed by its author.
+ * For the team only: nothing here is ever shown or sent to the applicant.
+ */
+export const mentorshipApplicationNotes = pgTable(
+  "mentorship_application_notes",
+  {
+    id: serial("id").primaryKey(),
+    applicationId: integer("application_id")
+      .notNull()
+      .references(() => mentorshipApplications.id, { onDelete: "cascade" }),
+    authorUserId: integer("author_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("mentorship_application_notes_application_idx").on(
+      t.applicationId,
+      t.createdAt,
+    ),
+    check(
+      "mentorship_application_notes_body_length",
+      sql`char_length(${t.body}) between 1 and 2000`,
+    ),
+  ],
+);
+
+/**
+ * The result emails that went out, one row per application and kind: the
+ * unique index is what keeps anyone from getting the same result twice.
+ *
+ * A row is written before the email leaves (`sent_at` null: the send is
+ * claimed) and stamped once Resend accepts it. A send that fails gives its
+ * claim back, so a retry sends only what is missing.
+ */
+export const mentorshipResultEmails = pgTable(
+  "mentorship_result_emails",
+  {
+    id: serial("id").primaryKey(),
+    applicationId: integer("application_id")
+      .notNull()
+      .references(() => mentorshipApplications.id, { onDelete: "cascade" }),
+    kind: mentorshipResultEmailKindEnum("kind").notNull(),
+    /** When the send was claimed. */
+    claimedAt: timestamp("claimed_at").defaultNow().notNull(),
+    /** When Resend accepted it; null while the send is in flight. */
+    sentAt: timestamp("sent_at"),
+    sentByUserId: integer("sent_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+  },
+  (t) => [
+    uniqueIndex("mentorship_result_emails_application_kind_unique").on(
+      t.applicationId,
+      t.kind,
     ),
   ],
 );
