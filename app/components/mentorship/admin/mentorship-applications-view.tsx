@@ -4,11 +4,14 @@ import MentorshipApplicationsList from "@/app/components/mentorship/admin/mentor
 import { mentorshipCallSummary } from "@/app/components/mentorship/admin/mentorship-calls-list";
 import { MentorshipCallStateBadge } from "@/app/components/mentorship/admin/mentorship-status-badge";
 import StatTile from "@/app/components/molecules/stat-tile";
+import { buttonVariants } from "@/app/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/app/components/ui/card";
 import {
   MENTORSHIP_STATUS_FILTER_LABELS,
   MENTORSHIP_STATUS_FILTERS,
   mentorshipCallAdminPath,
+  mentorshipCallResultsAdminPath,
+  mentorshipCallSettingsAdminPath,
   type MentorshipAdminCall,
   type MentorshipApplicationsPage,
   type MentorshipStatusTotals,
@@ -118,7 +121,8 @@ function StatusChips({
 
 /**
  * /dashboard/apadrinamiento/[callId], from plain data: the round, the stat
- * tiles and the "Postulaciones" card with its chips and list. Read-only.
+ * tiles, the links to its result emails and its setup, and the
+ * "Postulaciones" card with its chips and list.
  */
 export default function MentorshipApplicationsView({
   call,
@@ -154,6 +158,32 @@ export default function MentorshipApplicationsView({
           className="shrink-0"
         />
       </div>
+
+      <nav
+        aria-label="Acciones de la convocatoria"
+        className="flex min-w-0 flex-wrap gap-2"
+      >
+        <Link
+          href={mentorshipCallResultsAdminPath(call.id)}
+          className={buttonVariants({
+            variant: "outline",
+            wrap: true,
+            className: "min-h-11 max-md:flex-1 max-md:basis-40 md:min-h-10",
+          })}
+        >
+          Correos de resultado
+        </Link>
+        <Link
+          href={mentorshipCallSettingsAdminPath(call.id)}
+          className={buttonVariants({
+            variant: "outline",
+            wrap: true,
+            className: "min-h-11 max-md:flex-1 max-md:basis-32 md:min-h-10",
+          })}
+        >
+          Configurar
+        </Link>
+      </nav>
 
       <StatusTiles totals={call.statusTotals} places={call.places} />
 

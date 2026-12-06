@@ -3,6 +3,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import BrandIcon from "@/app/components/brand-icon";
+import MentorshipNotesCard from "@/app/components/mentorship/admin/mentorship-notes-card";
+import MentorshipReviewCard from "@/app/components/mentorship/admin/mentorship-review-card";
 import MentorshipStatusBadge from "@/app/components/mentorship/admin/mentorship-status-badge";
 import { buttonVariants } from "@/app/components/ui/button";
 import { SectionCard } from "@/app/components/volunteers/admin/tasks/application-sections";
@@ -25,6 +27,7 @@ import {
   MENTORSHIP_BASES_PATH,
   MENTORSHIP_COMMITMENTS,
 } from "@/app/lib/mentorship/definitions";
+import type { MentorshipApplicationReview } from "@/app/lib/mentorship/review";
 import { isMentorshipLink } from "@/app/lib/mentorship/schema";
 import { whatsappHref } from "@/app/lib/volunteers/admin-definitions";
 import { formatYears } from "@/app/lib/volunteers/format";
@@ -108,14 +111,17 @@ function Version({ accepted, current }: { accepted: string; current: string }) {
 /**
  * /dashboard/apadrinamiento/[callId]/[applicationId], from plain data: every
  * answer the application stores, the age on the day it arrived, the links
- * and what was accepted. Read-only.
+ * and what was accepted, under the review: its status with the buttons that
+ * change it, and the team's internal notes.
  */
 export default function MentorshipApplicationDetail({
   application,
+  review,
   callTitle,
   backHref,
 }: {
   application: Application;
+  review: MentorshipApplicationReview;
   callTitle: string;
   /** The list this application was opened from, filters included. */
   backHref: string;
@@ -193,6 +199,20 @@ export default function MentorshipApplicationDetail({
           </dd>
         </div>
       </dl>
+
+      <MentorshipReviewCard
+        callId={application.callId}
+        applicationId={application.id}
+        status={application.status}
+        reviewedAt={application.reviewedAt}
+        reviewerName={review.reviewerName}
+        resultEmails={review.resultEmails}
+      />
+      <MentorshipNotesCard
+        callId={application.callId}
+        applicationId={application.id}
+        notes={review.notes}
+      />
 
       <SectionCard id="mentorship-portfolio" title="Portafolio y redes">
         {isMentorshipLink(application.portfolioUrl) && (

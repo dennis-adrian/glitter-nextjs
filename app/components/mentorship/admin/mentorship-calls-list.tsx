@@ -5,7 +5,9 @@ import { buttonVariants } from "@/app/components/ui/button";
 import { Card } from "@/app/components/ui/card";
 import {
   formatMentorshipApplicationCount,
+  MENTORSHIP_NEW_CALL_ADMIN_PATH,
   mentorshipCallAdminPath,
+  mentorshipCallSettingsAdminPath,
   type MentorshipAdminCall,
 } from "@/app/lib/mentorship/admin-definitions";
 import {
@@ -51,20 +53,35 @@ export default function MentorshipCallsList({
 }) {
   return (
     <div className="container flex min-w-0 max-w-4xl flex-col gap-4 p-3 pb-10 md:p-6">
-      <div className="min-w-0">
-        <h1 className="text-2xl font-bold md:text-3xl" data-installed-title="">
-          Programa de Apadrinamiento
-        </h1>
-        <p className="mt-1 break-words text-muted-foreground">
-          Las convocatorias y las postulaciones que recibió cada una.
-        </p>
+      <div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1
+            className="text-2xl font-bold md:text-3xl"
+            data-installed-title=""
+          >
+            Programa de Apadrinamiento
+          </h1>
+          <p className="mt-1 break-words text-muted-foreground">
+            Las convocatorias y las postulaciones que recibió cada una.
+          </p>
+        </div>
+        <Link
+          href={MENTORSHIP_NEW_CALL_ADMIN_PATH}
+          className={buttonVariants({
+            wrap: true,
+            className: "min-h-11 max-md:w-full md:min-h-10",
+          })}
+        >
+          Nueva convocatoria
+        </Link>
       </div>
 
       {calls.length === 0 ? (
         <div className="rounded-lg border border-dashed p-6">
           <h2 className="font-semibold">Todavía no hay convocatorias</h2>
           <p className="mt-1 text-sm break-words text-muted-foreground">
-            Cuando se cree la primera, vas a ver acá sus postulaciones.
+            Creá la primera con «Nueva convocatoria». Después vas a ver acá sus
+            postulaciones.
           </p>
         </div>
       ) : (
@@ -110,17 +127,32 @@ export default function MentorshipCallsList({
                         </p>
                       )}
                     </div>
-                    <Link
-                      href={mentorshipCallAdminPath(call.id)}
-                      aria-label={`Ver postulaciones de ${call.title}`}
-                      className={buttonVariants({
-                        variant: "outline",
-                        wrap: true,
-                        className: "min-h-11 max-md:w-full md:min-h-10",
-                      })}
-                    >
-                      Ver postulaciones
-                    </Link>
+                    <div className="flex min-w-0 flex-wrap gap-2 max-md:w-full">
+                      <Link
+                        href={mentorshipCallSettingsAdminPath(call.id)}
+                        aria-label={`Configurar ${call.title}`}
+                        className={buttonVariants({
+                          variant: "ghost",
+                          wrap: true,
+                          className:
+                            "min-h-11 max-md:flex-1 max-md:basis-32 md:min-h-10",
+                        })}
+                      >
+                        Configurar
+                      </Link>
+                      <Link
+                        href={mentorshipCallAdminPath(call.id)}
+                        aria-label={`Ver postulaciones de ${call.title}`}
+                        className={buttonVariants({
+                          variant: "outline",
+                          wrap: true,
+                          className:
+                            "min-h-11 max-md:flex-1 max-md:basis-40 md:min-h-10",
+                        })}
+                      >
+                        Ver postulaciones
+                      </Link>
+                    </div>
                   </div>
                 </Card>
               </li>

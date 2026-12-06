@@ -1,5 +1,7 @@
 import "server-only";
 
+import { render } from "react-email";
+
 import MentorshipApplicationReceivedEmailTemplate from "@/app/emails/mentorship-application-received";
 import MentorshipApplicationRepeatedEmailTemplate from "@/app/emails/mentorship-application-repeated";
 import MentorshipResultNotSelectedEmailTemplate from "@/app/emails/mentorship-result-not-selected";
@@ -189,6 +191,56 @@ export class MentorshipResultEmailNotReadyError extends Error {
 }
 
 /**
+ * The result email of a kind, as a React element. The "selected" one states
+ * the round's deadline to confirm, so it cannot be built without it.
+ */
+function mentorshipResultEmailElement(input: {
+  kind: MentorshipResultEmailKind;
+  firstName: string;
+  places: number;
+  confirmBy: string | null;
+}): React.ReactElement {
+  if (input.kind === "accepted") {
+    if (!input.confirmBy) throw new MentorshipResultEmailNotReadyError();
+    return MentorshipResultSelectedEmailTemplate({
+      firstName: input.firstName,
+      confirmBy: formatMentorshipIsoDate(input.confirmBy),
+    }) as React.ReactElement;
+  }
+  if (input.kind === "waitlist") {
+    return MentorshipResultWaitlistEmailTemplate({
+      firstName: input.firstName,
+      places: input.places,
+    }) as React.ReactElement;
+  }
+  return MentorshipResultNotSelectedEmailTemplate({
+    firstName: input.firstName,
+    places: input.places,
+  }) as React.ReactElement;
+}
+
+/** What the admin reads before sending: the subject and the email's text. */
+export type MentorshipResultEmailPreview = { subject: string; text: string };
+
+/**
+ * A result email as the round would send it today, in plain text, greeting
+ * "[Nombre]". Null for the "selected" email while the round has no deadline
+ * to confirm. Sends nothing.
+ */
+export async function previewMentorshipResultEmail(input: {
+  kind: MentorshipResultEmailKind;
+  places: number;
+  confirmBy: string | null;
+}): Promise<MentorshipResultEmailPreview | null> {
+  if (input.kind === "accepted" && !input.confirmBy) return null;
+  const text = await render(
+    mentorshipResultEmailElement({ ...input, firstName: "[Nombre]" }),
+    { plainText: true },
+  );
+  return { subject: MENTORSHIP_RESULT_SUBJECTS[input.kind], text: text.trim() };
+}
+
+/**
  * One result email: selected, waiting list or not selected. Unlike the two
  * receipts above, a failure THROWS: the caller records what went out, and
  * may only record what Resend accepted.
@@ -207,32 +259,17 @@ export async function sendMentorshipResultEmail(input: {
   /** yyyy-MM-dd; required for the "selected" email, which states it. */
   confirmBy: string | null;
 }) {
-  const firstName = firstNameOf(input.fullName);
-  let react: React.ReactElement;
-  if (input.kind === "accepted") {
-    if (!input.confirmBy) throw new MentorshipResultEmailNotReadyError();
-    react = MentorshipResultSelectedEmailTemplate({
-      firstName,
-      confirmBy: formatMentorshipIsoDate(input.confirmBy),
-    }) as React.ReactElement;
-  } else if (input.kind === "waitlist") {
-    react = MentorshipResultWaitlistEmailTemplate({
-      firstName,
-      places: input.places,
-    }) as React.ReactElement;
-  } else {
-    react = MentorshipResultNotSelectedEmailTemplate({
-      firstName,
-      places: input.places,
-    }) as React.ReactElement;
-  }
-
   const result = await sendEmail(
     {
       from: MENTORSHIP_FROM,
       to: [input.email],
       subject: MENTORSHIP_RESULT_SUBJECTS[input.kind],
-      react,
+      react: mentorshipResultEmailElement({
+        kind: input.kind,
+        firstName: firstNameOf(input.fullName),
+        places: input.places,
+        confirmBy: input.confirmBy,
+      }),
     },
     {
       idempotencyKey: `mentorship-result:${input.applicationId}:${input.kind}`,

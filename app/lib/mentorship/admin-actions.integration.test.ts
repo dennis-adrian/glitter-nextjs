@@ -1095,7 +1095,13 @@ describeDatabase("mentorship admin actions", () => {
       const rows = await queries.fetchMentorshipResultEmailRows(callId);
       const accepted = rows.find((row) => row.applicationId === ids.accepted);
       expect(accepted?.plan).toMatchObject({ group: "sent", kind: "accepted" });
-      expect(accepted?.sentByName).toBe("Andrea Admin");
+      expect(accepted?.sent).toEqual([
+        {
+          kind: "accepted",
+          sentAt: expect.any(Date),
+          sentByName: "Andrea Admin",
+        },
+      ]);
     });
 
     it("sends two requests at once only one email each", async () => {

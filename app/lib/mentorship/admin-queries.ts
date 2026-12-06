@@ -411,14 +411,13 @@ export async function fetchMentorshipResultEmailRows(
       own satisfies MentorshipResultEmailRecord[],
       now,
     );
-    const sent =
-      plan.group === "sent"
-        ? own.find((record) => record.kind === plan.kind && record.sentAt)
-        : undefined;
     return {
       ...application,
       plan,
-      sentByName: adminName(sent?.sender ?? null),
+      // A claim that was never stamped did not go out.
+      sent: own.flatMap(({ kind, sentAt, sender }) =>
+        sentAt ? [{ kind, sentAt, sentByName: adminName(sender) }] : [],
+      ),
     };
   });
 }

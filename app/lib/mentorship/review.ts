@@ -541,8 +541,8 @@ export type MentorshipResultEmailRow = {
   email: string;
   status: MentorshipApplicationStatus;
   plan: MentorshipResultEmailPlan;
-  /** Who sent the email the plan calls `sent`. */
-  sentByName: string | null;
+  /** Every result email it was sent, whatever its status is now. */
+  sent: MentorshipSentResultEmail[];
 };
 
 /** What the actions answer. */
@@ -568,3 +568,39 @@ export type MentorshipResultSendOutcome = {
 export type MentorshipResultSendResult =
   | { success: true; outcomes: MentorshipResultSendOutcome[] }
   | { success: false; message: string };
+
+/** How many result emails a send sent, could not send, and left alone. */
+export type MentorshipSendTally = {
+  sent: number;
+  failed: number;
+  skipped: number;
+};
+
+/** "1 correo", "12 correos". */
+export function formatMentorshipEmailCount(count: number) {
+  return count === 1 ? "1 correo" : `${count} correos`;
+}
+
+/** What a finished send says, in one line. */
+export function mentorshipSendSummary(tally: MentorshipSendTally): string {
+  const parts = [
+    tally.sent === 1
+      ? "Se envió 1 correo"
+      : `Se enviaron ${tally.sent} correos`,
+  ];
+  if (tally.failed > 0) {
+    parts.push(
+      tally.failed === 1
+        ? "1 no salió: volvé a enviar para reintentarlo"
+        : `${tally.failed} no salieron: volvé a enviar para reintentarlos`,
+    );
+  }
+  if (tally.skipped > 0) {
+    parts.push(
+      tally.skipped === 1
+        ? "1 se salteó porque cambió mientras revisabas"
+        : `${tally.skipped} se saltearon porque cambiaron mientras revisabas`,
+    );
+  }
+  return `${parts.join(". ")}.`;
+}
