@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   descriptionBlocksToPlainText,
+  normalizeDescriptionBlocks,
   plainTextToDescriptionBlocks,
 } from "@/app/lib/products/description";
 
@@ -70,5 +71,61 @@ describe("descriptionBlocksToPlainText", () => {
   it("returns an empty string for anything that is not a document", () => {
     expect(descriptionBlocksToPlainText(null)).toBe("");
     expect(descriptionBlocksToPlainText("texto")).toBe("");
+  });
+});
+
+describe("normalizeDescriptionBlocks", () => {
+  it("keeps bold and italic and drops what the store does not render", () => {
+    expect(
+      normalizeDescriptionBlocks([
+        {
+          type: "heading",
+          props: { level: 2, textColor: "red", isToggleable: true },
+          content: [
+            {
+              type: "text",
+              text: "Hola",
+              styles: { bold: true, underline: true, textColor: "blue" },
+            },
+            {
+              type: "link",
+              href: "https://example.com",
+              content: [
+                { type: "text", text: "sitio", styles: { strike: true } },
+              ],
+            },
+          ],
+          children: [
+            {
+              type: "paragraph",
+              props: { textAlignment: "center" },
+              content: [
+                { type: "text", text: "hijo", styles: { italic: true } },
+              ],
+            },
+          ],
+        },
+      ]),
+    ).toEqual([
+      {
+        type: "heading",
+        props: { level: 2 },
+        content: [
+          { type: "text", text: "Hola", styles: { bold: true } },
+          {
+            type: "link",
+            href: "https://example.com",
+            content: [{ type: "text", text: "sitio", styles: {} }],
+          },
+        ],
+        children: [
+          {
+            type: "paragraph",
+            props: {},
+            content: [{ type: "text", text: "hijo", styles: { italic: true } }],
+          },
+        ],
+      },
+    ]);
   });
 });

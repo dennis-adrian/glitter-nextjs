@@ -25,6 +25,7 @@ import {
 import {
   descriptionBlocksToPlainText,
   MAX_PRODUCT_DESCRIPTION_LENGTH,
+  normalizeDescriptionBlocks,
 } from "@/app/lib/products/description";
 import { isLowStockLevel } from "@/app/lib/products/low-stock";
 import { buildProductQuery } from "@/app/lib/products/queries";
@@ -135,7 +136,9 @@ async function resolveDescriptionFields(
 > {
   if (descriptionJson === undefined) return { ok: true, fields: {} };
 
-  const blocks = Array.isArray(descriptionJson) ? descriptionJson : [];
+  const blocks = normalizeDescriptionBlocks(
+    Array.isArray(descriptionJson) ? descriptionJson : [],
+  );
   const text = descriptionBlocksToPlainText(blocks);
   if (!text) {
     return {

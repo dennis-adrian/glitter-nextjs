@@ -88,3 +88,50 @@ export function descriptionBlocksToPlainText(blocks: unknown): string {
   walk(blocks, 0);
   return lines.join("\n");
 }
+
+const KEPT_STYLES = new Set(["bold", "italic"]);
+const DROPPED_BLOCK_PROPS = ["textColor", "backgroundColor", "textAlignment"];
+
+function normalizeInline(content: unknown): unknown {
+  if (!Array.isArray(content)) return content;
+  return content.map((node) => {
+    if (!node || typeof node !== "object") return node;
+    const inline = node as Record<string, unknown>;
+    if (inline.type === "link") {
+      return { ...inline, content: normalizeInline(inline.content) };
+    }
+    if (!inline.styles || typeof inline.styles !== "object") return inline;
+    return {
+      ...inline,
+      styles: Object.fromEntries(
+        Object.entries(inline.styles).filter(([style]) =>
+          KEPT_STYLES.has(style),
+        ),
+      ),
+    };
+  });
+}
+
+/**
+ * The document without what the store does not render: underline, strike,
+ * code, colours and alignment, which a paste can bring in even though the
+ * editor does not offer them. Stored this way, the editor shows on reopening
+ * exactly what the reader sees.
+ */
+export function normalizeDescriptionBlocks(blocks: unknown[]): unknown[] {
+  return blocks.map((node) => {
+    if (!node || typeof node !== "object") return node;
+    const block = { ...(node as Record<string, unknown>) };
+    if (block.props && typeof block.props === "object") {
+      const props = { ...(block.props as Record<string, unknown>) };
+      for (const prop of DROPPED_BLOCK_PROPS) delete props[prop];
+      if (block.type === "heading") delete props.isToggleable;
+      block.props = props;
+    }
+    block.content = normalizeInline(block.content);
+    if (Array.isArray(block.children)) {
+      block.children = normalizeDescriptionBlocks(block.children);
+    }
+    return block;
+  });
+}

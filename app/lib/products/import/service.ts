@@ -4,6 +4,7 @@ import {
   resetMovedProductPositions,
   snapshotPlacements,
 } from "@/app/lib/products/category-position";
+import { ensureProductCover } from "@/app/lib/products/cover";
 import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { UTFile } from "uploadthing/server";
 
@@ -321,8 +322,8 @@ export type AttachImagesResult = {
 
 /**
  * Hands uploaded images (pending rows the `productImage` upload route made)
- * to the products their file names point at. The first becomes the main
- * image when the product has none. Images are matched again here from their
+ * to the products their file names point at. They go after the product's
+ * photos, and a product with no cover gets its first photo as one. Images are matched again here from their
  * names: the client's own pairing is never used.
  */
 export async function attachImportImages(input: {
@@ -349,33 +350,16 @@ export async function attachImportImages(input: {
     const productIds = [
       ...new Set(matched.map((match) => productIdBySlug.get(match.slug)!)),
     ];
-    const withMain = new Set<number>();
-    if (productIds.length > 0) {
-      const mains = await tx
-        .select({ productId: productImages.productId })
-        .from(productImages)
-        .where(
-          and(
-            inArray(productImages.productId, productIds),
-            eq(productImages.isMain, true),
-          ),
-        );
-      for (const main of mains) {
-        if (main.productId !== null) withMain.add(main.productId);
-      }
-    }
-
     // `matched` is sorted by slug and position, so each product's lowest
     // numbered file comes first.
     for (const match of matched) {
       const productId = productIdBySlug.get(match.slug)!;
-      const isMain = !withMain.has(productId);
       const updated = await tx
         .update(productImages)
         .set({
           productId,
           uploadStatus: "active",
-          isMain,
+          isMain: false,
           sortOrder: nextImageSortOrder(productId),
           updatedAt: new Date(),
         })
@@ -396,7 +380,11 @@ export async function attachImportImages(input: {
         continue;
       }
       attached += 1;
-      if (isMain) withMain.add(productId);
+    }
+    // The cover is the first photo in the gallery, which is the new one only
+    // when the product had none.
+    for (const productId of productIds) {
+      await ensureProductCover(tx, productId);
     }
   });
 
@@ -486,23 +474,14 @@ export async function copyImageUrlToProduct(
 
   try {
     await db.transaction(async (tx) => {
-      const [main] = await tx
-        .select({ id: productImages.id })
-        .from(productImages)
-        .where(
-          and(
-            eq(productImages.productId, productId),
-            eq(productImages.isMain, true),
-          ),
-        )
-        .limit(1);
       await tx.insert(productImages).values({
         productId,
         imageUrl: storedUrl,
         uploadStatus: "active",
-        isMain: !main,
+        isMain: false,
         sortOrder: nextImageSortOrder(productId),
       });
+      await ensureProductCover(tx, productId);
     });
   } catch (error) {
     console.error("product import: image row not saved", error);

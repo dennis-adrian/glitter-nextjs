@@ -1099,6 +1099,7 @@ export default function ProductForm({
                 >
                   <RichTextEditor
                     variant="compact"
+                    formatting="basic"
                     initialContent={initialDescriptionDoc}
                     placeholder="Contá qué es, qué incluye y para quién es"
                     className="min-h-[160px]"

@@ -11,7 +11,6 @@ import {
 } from "@dnd-kit/core";
 import {
   arrayMove,
-  rectSortingStrategy,
   SortableContext,
   sortableKeyboardCoordinates,
   useSortable,
@@ -74,6 +73,8 @@ type ProductPhotosCardProps = {
   onFilesSelected: (event: React.ChangeEvent<HTMLInputElement>) => void;
 };
 
+const keepTilesStill = () => null;
+
 const tileControlClasses =
   "flex size-8 items-center justify-center rounded-md bg-background/95 text-foreground shadow-sm transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -101,6 +102,7 @@ function PhotoTile({
     transform,
     transition,
     isDragging,
+    isOver,
   } = useSortable({
     id: photo.id,
     disabled: deleting,
@@ -119,6 +121,9 @@ function PhotoTile({
         "relative aspect-square min-w-0 overflow-hidden rounded-lg border bg-muted",
         isCover && "col-span-2 row-span-2 border-2 border-primary",
         isDragging && "z-10 opacity-90 shadow-lg",
+        // Where the photo would land. The other tiles stay put during a drag
+        // (see the sorting strategy), so this is the only cue.
+        isOver && !isDragging && "ring-2 ring-primary ring-offset-2",
         deleting && "opacity-50",
       )}
     >
@@ -289,7 +294,10 @@ export default function ProductPhotosCard({
       >
         <SortableContext
           items={photos.map((photo) => photo.id)}
-          strategy={rectSortingStrategy}
+          // No tile moves aside during a drag. The stock strategies assume
+          // equal tiles and slide the small ones over the cover, which is
+          // four times their size.
+          strategy={keepTilesStill}
         >
           <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
             {photos.map((photo, index) => (
