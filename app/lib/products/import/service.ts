@@ -4,7 +4,7 @@ import {
   resetMovedProductPositions,
   snapshotPlacements,
 } from "@/app/lib/products/category-position";
-import { and, count, eq, inArray, isNull } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { UTFile } from "uploadthing/server";
 
 import { fetchPublicImage } from "@/app/lib/links/link-image";
@@ -262,7 +262,15 @@ export async function runProductImport(input: {
         if (Object.keys(plan.patch).length === 0) continue;
         await tx
           .update(products)
-          .set({ ...plan.patch, updatedAt: now })
+          .set({
+            ...plan.patch,
+            // A sheet carries plain text: the rich version written in the
+            // form would otherwise keep showing the old description.
+            ...(plan.patch.description !== undefined
+              ? { descriptionJson: null, descriptionHtml: null }
+              : {}),
+            updatedAt: now,
+          })
           .where(eq(products.id, plan.productId));
       }
       const bundleMessage = await bundleProblem();
@@ -368,6 +376,7 @@ export async function attachImportImages(input: {
           productId,
           uploadStatus: "active",
           isMain,
+          sortOrder: nextImageSortOrder(productId),
           updatedAt: new Date(),
         })
         .where(
@@ -392,6 +401,11 @@ export async function attachImportImages(input: {
   });
 
   return { attached, failed };
+}
+
+/** After the product's last photo, so an import never reorders a gallery. */
+function nextImageSortOrder(productId: number) {
+  return sql<number>`(select coalesce(max(pi.sort_order), -1) + 1 from product_images pi where pi.product_id = ${productId})`;
 }
 
 export type CopyImageUrlResult = {
@@ -487,6 +501,7 @@ export async function copyImageUrlToProduct(
         imageUrl: storedUrl,
         uploadStatus: "active",
         isMain: !main,
+        sortOrder: nextImageSortOrder(productId),
       });
     });
   } catch (error) {

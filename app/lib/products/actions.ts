@@ -22,9 +22,14 @@ import {
   parseDiscountWindowBound,
   type DiscountWindowInput,
 } from "@/app/lib/products/discount-window";
+import {
+  descriptionBlocksToPlainText,
+  MAX_PRODUCT_DESCRIPTION_LENGTH,
+} from "@/app/lib/products/description";
 import { isLowStockLevel } from "@/app/lib/products/low-stock";
 import { buildProductQuery } from "@/app/lib/products/queries";
 import { validateProductRentalSettings } from "@/app/lib/rentals/validation";
+import { blocksToSanitizedHtml } from "@/app/lib/rich-text/render";
 import type { StoreCategory } from "@/app/lib/store/category";
 import { getCurrentUserProfile } from "@/app/lib/users/helpers";
 import { db } from "@/db";
@@ -70,6 +75,12 @@ type NewProductData = {
   collectionIds?: number[];
   name: string;
   description?: string | null;
+  /**
+   * The description as the rich editor's document. When given, the plain
+   * text and the HTML are derived from it and `description` is ignored;
+   * left out, the stored description is not touched.
+   */
+  descriptionJson?: unknown;
   price: number;
   unitCost?: number | null;
   stock?: number | null;
@@ -92,10 +103,79 @@ type NewProductData = {
   rentalPrice?: number | null;
   rentalStockMode?: "shared" | "separate";
   rentalStock?: number | null;
-  imagePayloads?: { id: number; isMain: boolean }[];
+  /** In gallery order: the first one is the cover. */
+  imagePayloads?: ProductImagePayload[];
   variantOptions?: ProductOptionInput[];
   variants?: ProductVariantInput[];
 };
+
+type ProductImagePayload = {
+  id: number;
+  /** Alt text; left out, the stored one is kept. */
+  alt?: string | null;
+};
+
+const MAX_IMAGE_ALT_LENGTH = 200;
+
+type DescriptionFields = {
+  description: string | null;
+  descriptionJson: unknown[] | null;
+  descriptionHtml: string | null;
+};
+
+/**
+ * The three description columns from the editor's document, or none of them
+ * when the caller sent no document.
+ */
+async function resolveDescriptionFields(
+  descriptionJson: unknown,
+): Promise<
+  | { ok: true; fields: Partial<DescriptionFields> }
+  | { ok: false; message: string }
+> {
+  if (descriptionJson === undefined) return { ok: true, fields: {} };
+
+  const blocks = Array.isArray(descriptionJson) ? descriptionJson : [];
+  const text = descriptionBlocksToPlainText(blocks);
+  if (!text) {
+    return {
+      ok: true,
+      fields: {
+        description: null,
+        descriptionJson: null,
+        descriptionHtml: null,
+      },
+    };
+  }
+  if (text.length > MAX_PRODUCT_DESCRIPTION_LENGTH) {
+    return {
+      ok: false,
+      message: `La descripción no puede superar los ${MAX_PRODUCT_DESCRIPTION_LENGTH} caracteres.`,
+    };
+  }
+
+  try {
+    const html = await blocksToSanitizedHtml(
+      blocks,
+      "compact",
+      "la descripción",
+    );
+    return {
+      ok: true,
+      fields: {
+        description: text,
+        descriptionJson: blocks,
+        descriptionHtml: html,
+      },
+    };
+  } catch (error) {
+    console.error(error);
+    return {
+      ok: false,
+      message: "La descripción tiene contenido que no se puede guardar.",
+    };
+  }
+}
 
 export type LowStockEntry = {
   productId: number;
@@ -327,15 +407,23 @@ function validateProductLowStockData(
 async function syncProductImages(
   tx: ProductTx,
   productId: number,
-  imagePayloads: { id: number; isMain: boolean }[],
+  imagePayloads: ProductImagePayload[],
 ) {
-  for (const img of imagePayloads) {
+  for (const [index, img] of imagePayloads.entries()) {
     const updated = await tx
       .update(productImages)
       .set({
         productId,
         uploadStatus: "active",
-        isMain: img.isMain,
+        // The gallery order is the payload's, and its first photo the cover.
+        isMain: index === 0,
+        sortOrder: index,
+        ...(img.alt !== undefined
+          ? {
+              description:
+                img.alt?.trim().slice(0, MAX_IMAGE_ALT_LENGTH) || null,
+            }
+          : {}),
         updatedAt: new Date(),
       })
       .where(
@@ -597,8 +685,13 @@ export async function createProduct(data: NewProductData) {
     variantOptions,
     variants,
     collectionIds,
+    descriptionJson,
     ...productData
   } = data;
+  const descriptionFields = await resolveDescriptionFields(descriptionJson);
+  if (!descriptionFields.ok) {
+    return { success: false, message: descriptionFields.message };
+  }
   const normalizedVariants = normalizeVariantInputs(variantOptions, variants);
   const costValidationError = validateProductCostData(
     productData,
@@ -646,17 +739,19 @@ export async function createProduct(data: NewProductData) {
     await db.transaction(async (tx) => {
       const insertData = {
         ...productData,
+        ...descriptionFields.fields,
         availableDate:
           productData.availableDate != null
             ? normalizeAvailableDate(productData.availableDate)
             : productData.availableDate,
         discountStartsAt: discountWindow.startsAt,
         discountEndsAt: discountWindow.endsAt,
-      } as Omit<typeof productData, "discountStartsAt" | "discountEndsAt"> & {
-        availableDate?: Date | null;
-        discountStartsAt?: Date | null;
-        discountEndsAt?: Date | null;
-      };
+      } as Omit<typeof productData, "discountStartsAt" | "discountEndsAt"> &
+        Partial<DescriptionFields> & {
+          availableDate?: Date | null;
+          discountStartsAt?: Date | null;
+          discountEndsAt?: Date | null;
+        };
 
       if (productData.productCategoryId != null) {
         await assertProductCategoryInSection(
@@ -730,8 +825,13 @@ export async function updateProduct(id: number, data: NewProductData) {
     variantOptions,
     variants,
     collectionIds,
+    descriptionJson,
     ...productData
   } = data;
+  const descriptionFields = await resolveDescriptionFields(descriptionJson);
+  if (!descriptionFields.ok) {
+    return { success: false, message: descriptionFields.message };
+  }
   const normalizedVariants = normalizeVariantInputs(variantOptions, variants);
   const costValidationError = validateProductCostData(
     productData,
@@ -791,6 +891,7 @@ export async function updateProduct(id: number, data: NewProductData) {
 
       const updateData = {
         ...productData,
+        ...descriptionFields.fields,
         availableDate:
           productData.availableDate != null
             ? normalizeAvailableDate(productData.availableDate)
@@ -798,13 +899,14 @@ export async function updateProduct(id: number, data: NewProductData) {
         discountStartsAt: discountWindow.startsAt,
         discountEndsAt: discountWindow.endsAt,
         updatedAt: new Date(),
-      } as Omit<typeof productData, "discountStartsAt" | "discountEndsAt"> & {
-        availableDate?: Date | null;
-        discountStartsAt?: Date | null;
-        discountEndsAt?: Date | null;
-        updatedAt: Date;
-        slug?: string;
-      };
+      } as Omit<typeof productData, "discountStartsAt" | "discountEndsAt"> &
+        Partial<DescriptionFields> & {
+          availableDate?: Date | null;
+          discountStartsAt?: Date | null;
+          discountEndsAt?: Date | null;
+          updatedAt: Date;
+          slug?: string;
+        };
 
       // A side this update leaves alone is checked against the stored one.
       const nextStartsAt =

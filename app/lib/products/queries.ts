@@ -58,7 +58,14 @@ export function buildProductQuery({
   return {
     where: buildProductWhere({ visibleOnly, storeCategory }),
     with: {
-      images: true,
+      images: {
+        // The admin's gallery order; photos from before it tie at 0 and go
+        // by id, which is the order they were uploaded in.
+        orderBy: relationalOrderBy((images, { asc: orderAsc }) => [
+          orderAsc(images.sortOrder),
+          orderAsc(images.id),
+        ]),
+      },
       options: {
         with: {
           values: {
@@ -108,6 +115,7 @@ type AdminStockFields = {
 };
 
 type StorefrontProductInput = AdminStockFields & {
+  descriptionJson?: unknown;
   variants?: AdminStockFields[];
 };
 
@@ -121,6 +129,8 @@ function toStorefrontProduct<T extends StorefrontProductInput>(product: T): T {
     ...product,
     unitCost: null,
     lowStockThreshold: null,
+    // The editor's source: the storefront renders `descriptionHtml`.
+    descriptionJson: null,
     ...(product.variants
       ? {
           variants: product.variants.map((variant) => ({
@@ -140,7 +150,8 @@ function toStorefrontProduct<T extends StorefrontProductInput>(product: T): T {
  * Callers can rely on these defaults without try/catch.
  *
  * `visibleOnly` is the storefront switch: it drops hidden products, variants
- * and content sections, and clears unit cost and the low-stock threshold.
+ * and content sections, and clears unit cost, the low-stock threshold and
+ * the description's editor document.
  * Without it the full admin row comes back.
  */
 
