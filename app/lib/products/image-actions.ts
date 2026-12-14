@@ -1,5 +1,6 @@
 "use server";
 
+import { ensureProductCover } from "@/app/lib/products/cover";
 import { getCurrentUserProfile } from "@/app/lib/users/helpers";
 import { db } from "@/db";
 import { productImages } from "@/db/schema";
@@ -56,7 +57,14 @@ export async function deleteProductImage(
       };
     }
     try {
-      await db.delete(productImages).where(eq(productImages.id, imageId));
+      await db.transaction(async (tx) => {
+        await tx.delete(productImages).where(eq(productImages.id, imageId));
+        // Deleting the cover must not leave the store without one until the
+        // form is saved: the next photo takes over right away.
+        if (image.productId !== null) {
+          await ensureProductCover(tx, image.productId);
+        }
+      });
       return { success: true, message: "Imagen eliminada correctamente." };
     } catch (dbError) {
       const errorMessage =

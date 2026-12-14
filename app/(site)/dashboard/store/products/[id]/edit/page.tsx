@@ -34,10 +34,12 @@ export default async function EditProductPage({
         collectionOptions={options}
         initialCollectionIds={selectedIds}
         productCategories={productCategories}
-      />
-      <ProductContentSectionsEditor
-        productId={product.id}
-        sections={product.contentSections ?? []}
+        contentSections={
+          <ProductContentSectionsEditor
+            productId={product.id}
+            sections={product.contentSections ?? []}
+          />
+        }
       />
     </div>
   );

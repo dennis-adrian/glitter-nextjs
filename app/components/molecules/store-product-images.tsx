@@ -106,6 +106,17 @@ export default function StoreProductImages({
     return urls;
   }, [images, selectedImageUrl]);
   const imageUrlsKey = imageUrls.join("\u001f");
+  const altByUrl = useMemo(
+    () =>
+      new Map(
+        images.flatMap((img) =>
+          img.description?.trim()
+            ? [[img.imageUrl, img.description.trim()] as const]
+            : [],
+        ),
+      ),
+    [images],
+  );
 
   useEffect(() => {
     if (!api || !selectedImageUrl) return;
@@ -262,7 +273,9 @@ export default function StoreProductImages({
               <div key={idx} className="min-w-full h-full relative">
                 <Image
                   src={imgUrl}
-                  alt={`${productName} - Image ${idx + 1}`}
+                  alt={
+                    altByUrl.get(imgUrl) ?? `${productName} - Image ${idx + 1}`
+                  }
                   fill
                   sizes="500px"
                   className="object-cover select-none"
@@ -366,7 +379,10 @@ export default function StoreProductImages({
             >
               <img
                 src={imageUrls[currentImageIndex] ?? ""}
-                alt={`${productName} - Full View`}
+                alt={
+                  altByUrl.get(imageUrls[currentImageIndex] ?? "") ??
+                  `${productName} - Full View`
+                }
                 className="max-w-[90%] max-h-[90%] object-contain select-none"
                 style={{
                   transform: `translate(${panPosition.x}px, ${panPosition.y}px) scale(${isZoomed ? 2 : 1})`,

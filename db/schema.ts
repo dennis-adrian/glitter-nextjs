@@ -3189,7 +3189,16 @@ export const products = pgTable(
     name: text("name").notNull(),
     /** Public store URL segment; unique, hyphenated from name with -2,-3 suffixes on collision */
     slug: text("slug").notNull().unique(),
+    /**
+     * Plain text. For a product edited with the rich editor it is derived
+     * from `descriptionJson` on save, so cards, search and imports keep
+     * reading one column.
+     */
     description: text("description"),
+    /** BlockNote document (compact variant); null until edited with it. */
+    descriptionJson: jsonb("description_json"),
+    /** Sanitized HTML of `descriptionJson`, what the storefront renders. */
+    descriptionHtml: text("description_html"),
     price: real("price").notNull(),
     unitCost: numeric("unit_cost", { precision: 10, scale: 2, mode: "number" }),
     stock: integer("stock").default(0),
@@ -5285,8 +5294,12 @@ export const productImages = pgTable(
       .default("pending")
       .notNull(),
     imageUrl: text("image_url").notNull(),
+    /** Alt text: what a screen reader or a search engine reads for the photo. */
     description: text("description"),
+    /** The first photo in `sortOrder` is the cover; the form keeps it in step. */
     isMain: boolean("is_main").default(false).notNull(),
+    /** Gallery position, set by the admin. Ties (rows from before it) go by id. */
+    sortOrder: integer("sort_order").default(0).notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },

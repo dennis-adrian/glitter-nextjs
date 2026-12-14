@@ -4,6 +4,7 @@ import { ClockIcon } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 
 import Heading from "@/app/components/atoms/heading";
+import RichTextHtml from "@/app/components/molecules/rich-text-html";
 import StoreItemQuantityInput from "@/app/components/molecules/store-item-quantity-input";
 import StoreProductImages from "@/app/components/molecules/store-product-images";
 import { useCartContext } from "@/app/components/providers/cart-provider";
@@ -135,10 +136,18 @@ export default function ProductDetailContent({
       <div className="flex flex-col gap-4 w-full">
         <Heading level={2}>{product.name}</Heading>
 
-        {product.description && (
-          <p className="text-muted-foreground text-sm leading-relaxed">
-            {product.description}
-          </p>
+        {product.descriptionHtml?.trim() ? (
+          <RichTextHtml
+            html={product.descriptionHtml}
+            className="min-w-0 break-words text-muted-foreground"
+          />
+        ) : (
+          product.description && (
+            // Written in the old textarea: its line breaks are the layout.
+            <p className="text-muted-foreground text-sm leading-relaxed whitespace-pre-line break-words">
+              {product.description}
+            </p>
+          )
         )}
 
         {showModeCards ? null : showRentalOnlyPrice ? (

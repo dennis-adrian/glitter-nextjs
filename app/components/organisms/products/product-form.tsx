@@ -3,9 +3,13 @@
 import DateInput from "@/app/components/form/fields/date";
 import SelectInput from "@/app/components/form/fields/select";
 import TextInput from "@/app/components/form/fields/text";
-import TextareaInput from "@/app/components/form/fields/textarea";
+import RichTextEditor from "@/app/components/organisms/rich-text-editor";
+import ProductPhotosCard, {
+  type ProductPhoto,
+} from "@/app/components/organisms/products/product-photos-card";
 import SubmitButton from "@/app/components/simple-submit-button";
-import { Button } from "@/app/components/ui/button";
+import { Badge } from "@/app/components/ui/badge";
+import { Button, buttonVariants } from "@/app/components/ui/button";
 import { Checkbox } from "@/app/components/ui/checkbox";
 import {
   Form,
@@ -15,8 +19,8 @@ import {
   FormLabel,
   FormMessage,
 } from "@/app/components/ui/form";
+import { Input } from "@/app/components/ui/input";
 import { Label } from "@/app/components/ui/label";
-import { Progress } from "@/app/components/ui/progress";
 import {
   Select,
   SelectContent,
@@ -34,20 +38,28 @@ import {
   isDiscountWindowOrdered,
   parseDiscountWindowBound,
 } from "@/app/lib/products/discount-window";
+import {
+  descriptionBlocksToPlainText,
+  MAX_PRODUCT_DESCRIPTION_LENGTH,
+  plainTextToDescriptionBlocks,
+} from "@/app/lib/products/description";
+import { priceWithDiscount } from "@/app/lib/products/discounted-price";
 import { DEFAULT_LOW_STOCK_THRESHOLD } from "@/app/lib/products/low-stock";
 import type { ProductCategory } from "@/app/lib/product_categories/definitions";
 import { toStoreDateTimeLocal } from "@/app/lib/schedule-time";
 import { validateProductRentalSettings } from "@/app/lib/rentals/validation";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { PlusIcon, StarIcon, Trash2Icon, XIcon } from "lucide-react";
+import { ExternalLinkIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 import type { CollectionOption } from "@/app/lib/merch/definitions";
 import { toastActionError } from "@/app/lib/errors/action-error";
+import { cn } from "@/app/lib/utils";
 
 const VARIANT_KEY_SEPARATOR = "\u001f";
 /** Radix selects cannot hold an empty value, so "Sin categoría" needs its own. */
@@ -80,7 +92,6 @@ const VariantFormSchema = z.object({
 const FormSchema = z
   .object({
     name: z.string().trim().min(1, "El nombre es requerido"),
-    description: z.string().trim().optional(),
     price: z.string().trim().min(1, "El precio es requerido"),
     unitCost: z.string().trim().optional(),
     stock: z.string().trim().min(1, "El stock es requerido"),
@@ -373,11 +384,12 @@ function toLocalDateString(
   return `${y}-${m}-${day}`;
 }
 
-type ImageItem = {
-  id: number;
-  url: string;
-  isMain: boolean;
-};
+/** The value of a variant's photo select when it follows the cover. */
+const VARIANT_USES_COVER = "__none__";
+
+function formatBs(value: number): string {
+  return `Bs${Number.isInteger(value) ? value : value.toFixed(2)}`;
+}
 
 type UploadingItem = {
   tempId: string;
@@ -391,6 +403,12 @@ type ProductFormProps = {
   initialCollectionIds?: number[];
   /** Product categories of both store sections; the form shows one section's. */
   productCategories?: ProductCategory[];
+  /**
+   * The content sections editor, which saves on its own and needs a product
+   * that already exists. It sits under the description, where its sections
+   * show in the store.
+   */
+  contentSections?: ReactNode;
 };
 
 type ProductFormValues = z.infer<typeof FormSchema>;
@@ -454,7 +472,7 @@ function getVariantLabel(optionValues: string[]): string {
 
 function buildProductFormValues(
   product: BaseProductWithImages | undefined,
-  availableImages: ImageItem[],
+  availableImages: ProductPhoto[],
 ): ProductFormValues {
   const variantOptions: VariantOptionFormValue[] =
     product?.options?.map((option) => ({
@@ -503,7 +521,6 @@ function buildProductFormValues(
 
   return {
     name: product?.name ?? "",
-    description: product?.description ?? "",
     price: String(product?.price ?? 0),
     unitCost: product?.unitCost != null ? String(product.unitCost) : "",
     stock: String(product?.stock ?? 0),
@@ -547,6 +564,7 @@ export default function ProductForm({
   collectionOptions = [],
   initialCollectionIds = [],
   productCategories = [],
+  contentSections,
 }: ProductFormProps) {
   const [collectionIds, setCollectionIds] = useState(initialCollectionIds);
   const hasCollectionChanges =
@@ -555,13 +573,24 @@ export default function ProductForm({
   const router = useRouter();
   const isEditing = !!product;
 
-  const initialImages: ImageItem[] =
+  const initialImages: ProductPhoto[] =
     product?.images
       .filter((img) => img.uploadStatus === "active")
-      .map((img) => ({ id: img.id, url: img.imageUrl, isMain: img.isMain })) ??
-    [];
+      // Already in gallery order. Photos from before that order existed all
+      // sit at 0, and there the cover was whichever one was marked as main.
+      .sort(
+        (a, b) =>
+          a.sortOrder - b.sortOrder ||
+          Number(b.isMain) - Number(a.isMain) ||
+          a.id - b.id,
+      )
+      .map((img) => ({
+        id: img.id,
+        url: img.imageUrl,
+        alt: img.description ?? "",
+      })) ?? [];
 
-  const [images, setImages] = useState<ImageItem[]>(initialImages);
+  const [images, setImages] = useState<ProductPhoto[]>(initialImages);
   const [hasImageChanges, setHasImageChanges] = useState(false);
 
   const [uploadQueue, setUploadQueue] = useState<File[]>([]);
@@ -583,10 +612,7 @@ export default function ProductForm({
         | undefined;
       if (!serverData) return;
       const { imageUrl, imageId } = serverData;
-      setImages((prev) => [
-        ...prev,
-        { id: imageId, url: imageUrl, isMain: prev.length === 0 },
-      ]);
+      setImages((prev) => [...prev, { id: imageId, url: imageUrl, alt: "" }]);
       setHasImageChanges(true);
       setCurrentlyUploading(null);
     },
@@ -758,23 +784,13 @@ export default function ProductForm({
     setUploadQueue((prev) => [...prev, ...validFiles]);
   }
 
-  function setMain(id: number) {
-    setImages((prev) => prev.map((img) => ({ ...img, isMain: img.id === id })));
-    setHasImageChanges(true);
-  }
-
   async function handleDelete(imageId: number) {
     setDeletingIds((prev) => new Set(prev).add(imageId));
     try {
       const res = await deleteProductImage(imageId);
       if (res.success) {
-        setImages((prev) => {
-          const next = prev.filter((img) => img.id !== imageId);
-          if (next.length > 0 && !next.some((img) => img.isMain)) {
-            next[0].isMain = true;
-          }
-          return next;
-        });
+        setImages((prev) => prev.filter((img) => img.id !== imageId));
+        // Saving is what names the next photo as the cover.
         setHasImageChanges(true);
       } else {
         toast.error(res.message);
@@ -790,18 +806,56 @@ export default function ProductForm({
     }
   }
 
-  const totalImageCount =
-    images.length + (currentlyUploading ? 1 : 0) + uploadQueue.length;
-  const canAddMore = totalImageCount < MAX_IMAGE_COUNT;
+  // The editor's document once it has been touched. Until then the stored
+  // description is left alone, so opening and saving a product written in the
+  // old textarea does not rewrite it.
+  const [descriptionDoc, setDescriptionDoc] = useState<unknown[] | undefined>(
+    undefined,
+  );
+  const initialDescriptionDoc = useMemo(
+    () =>
+      Array.isArray(product?.descriptionJson) &&
+      product.descriptionJson.length > 0
+        ? (product.descriptionJson as unknown[])
+        : plainTextToDescriptionBlocks(product?.description),
+    [product?.descriptionJson, product?.description],
+  );
+  const descriptionLength = useMemo(
+    () =>
+      descriptionBlocksToPlainText(descriptionDoc ?? initialDescriptionDoc)
+        .length,
+    [descriptionDoc, initialDescriptionDoc],
+  );
+  const descriptionTooLong = descriptionLength > MAX_PRODUCT_DESCRIPTION_LENGTH;
+
+  const hasUnsavedChanges =
+    form.formState.isDirty ||
+    hasImageChanges ||
+    hasCollectionChanges ||
+    descriptionDoc !== undefined;
+  const isUploading = currentlyUploading !== null || uploadQueue.length > 0;
+
+  // Closing or reloading the tab with unsaved changes asks first.
+  const isSubmitted = form.formState.isSubmitSuccessful;
+  useEffect(() => {
+    if (!hasUnsavedChanges || isSubmitted) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasUnsavedChanges, isSubmitted]);
 
   const action = form.handleSubmit(async (data) => {
-    const imagePayloads = images.map((img) => ({
-      id: img.id,
-      isMain: img.isMain,
-    }));
-    if (imagePayloads.length > 0 && !imagePayloads.some((img) => img.isMain)) {
-      imagePayloads[0].isMain = true;
+    if (descriptionTooLong) {
+      toast.error(
+        `La descripción no puede superar los ${MAX_PRODUCT_DESCRIPTION_LENGTH} caracteres.`,
+      );
+      return;
     }
+    // In gallery order: the server takes the first one as the cover.
+    const imagePayloads = images.map((img) => ({ id: img.id, alt: img.alt }));
 
     const imageUrlById = new Map(
       images.map((img) => [String(img.id), img.url]),
@@ -845,7 +899,11 @@ export default function ProductForm({
 
     const payload = {
       name: data.name.trim(),
-      description: data.description?.trim() || "",
+      ...(descriptionDoc !== undefined
+        ? { descriptionJson: descriptionDoc }
+        : isEditing
+          ? {}
+          : { descriptionJson: [] }),
       price: Number(data.price),
       unitCost: data.unitCost?.trim() ? Number(data.unitCost) : null,
       stock: data.hasVariants ? 0 : Number(data.stock),
@@ -906,156 +964,283 @@ export default function ProductForm({
     }
   });
 
+  const isVisible = form.watch("isVisible");
+  const isRentable = form.watch("isRentable");
+  const separateRentalStock =
+    isRentable && form.watch("rentalStockMode") === "separate";
+  const watchedName = form.watch("name");
+  const basePrice = Number(form.watch("price"));
+  const unitCostInput = form.watch("unitCost")?.trim() ?? "";
+  const discountedPrice = priceWithDiscount(
+    basePrice,
+    Number(form.watch("discount") || 0),
+    form.watch("discountUnit"),
+  );
+  const sellingPrice = discountedPrice ?? basePrice;
+  const unitCost = unitCostInput ? Number(unitCostInput) : null;
+  const profit =
+    unitCost != null && Number.isFinite(unitCost) && sellingPrice > 0
+      ? sellingPrice - unitCost
+      : null;
+  const variantStockTotal = variants.reduce(
+    (sum, variant) => sum + (Number(variant.stock) || 0),
+    0,
+  );
+  const cover = images[0] ?? null;
+  const storeHref =
+    isEditing && product.isVisible ? `/store/products/${product.slug}` : null;
+
+  const saveButton = (className?: string) => (
+    <SubmitButton
+      className={className}
+      disabled={
+        form.formState.isSubmitting ||
+        isUploading ||
+        descriptionTooLong ||
+        !hasUnsavedChanges
+      }
+      loading={form.formState.isSubmitting}
+      loadingLabel="Guardando..."
+    >
+      {isEditing ? "Guardar cambios" : "Crear producto"}
+    </SubmitButton>
+  );
+  const leaveButton = (className?: string) => (
+    <Button
+      type="button"
+      variant="outline"
+      className={className}
+      onClick={() => router.push("/dashboard/store/products")}
+    >
+      {hasUnsavedChanges ? "Descartar" : "Volver"}
+    </Button>
+  );
+
   return (
     <Form {...form}>
-      <form onSubmit={action} className="flex flex-col gap-6 pb-24 md:pb-0">
-        <div className="grid items-start gap-6 lg:grid-cols-3">
-          <div className="flex flex-col gap-6 lg:col-span-2">
-            {/* Images — at the top */}
-            <div className="flex flex-col gap-3">
-              <Label className="text-muted-foreground">
-                Imágenes del producto
-              </Label>
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                {/* Uploaded images */}
-                {images.map((img) => {
-                  const isDeleting = deletingIds.has(img.id);
-                  return (
-                    <div key={img.id} className="relative group">
-                      <div
-                        className={`relative aspect-square rounded-md overflow-hidden border-2 ${
-                          img.isMain ? "border-primary" : "border-transparent"
-                        } ${isDeleting ? "opacity-50" : ""}`}
-                      >
-                        <Image
-                          src={img.url}
-                          alt="Imagen del producto"
-                          fill
-                          className="object-cover"
-                        />
-                      </div>
-                      {!isDeleting && (
-                        <div className="absolute top-1 right-1 flex gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
-                          {!img.isMain && (
-                            <button
-                              type="button"
-                              onClick={() => setMain(img.id)}
-                              className="rounded bg-white/90 p-1 shadow"
-                              title="Establecer como imagen principal"
-                              aria-label="Establecer como imagen principal"
-                            >
-                              <StarIcon className="h-3 w-3 text-amber-500" />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(img.id)}
-                            className="rounded bg-white/90 p-1 shadow"
-                            title="Eliminar imagen"
-                            aria-label="Eliminar imagen"
-                          >
-                            <XIcon className="h-3 w-3 text-red-500" />
-                          </button>
-                        </div>
-                      )}
-                      {img.isMain && (
-                        <div className="absolute bottom-1 left-1">
-                          <span className="rounded bg-primary px-1 py-0.5 text-xs text-primary-foreground">
-                            Principal
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+      <form onSubmit={action} className="flex flex-col gap-4 pb-24 md:pb-0">
+        {/* What state the product is in and the way out, before any field. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 md:sticky md:top-[5.5rem] md:z-20 md:-mx-2 md:rounded-b-lg md:bg-background/95 md:px-2 md:py-2 md:backdrop-blur">
+          <Badge variant={isVisible ? "green" : "amber"}>
+            {isVisible ? "Visible en la tienda" : "Borrador"}
+          </Badge>
+          {hasUnsavedChanges && !form.formState.isSubmitting && (
+            <span className="text-sm text-muted-foreground">
+              Cambios sin guardar
+            </span>
+          )}
+          <div className="ml-auto flex min-w-0 items-center">
+            {storeHref && (
+              <Link
+                href={storeHref}
+                target="_blank"
+                rel="noreferrer"
+                className={buttonVariants({ variant: "ghost", size: "sm" })}
+              >
+                Ver en tienda
+                <ExternalLinkIcon className="ml-1.5 size-3.5" aria-hidden />
+              </Link>
+            )}
+          </div>
+          {/* One pair of buttons: a bar in reach of the thumb on a phone,
+              and the end of this row on wider screens. */}
+          <div className="fixed bottom-app-chrome left-0 right-0 z-30 flex items-center gap-2 border-t bg-background p-4 md:static md:z-auto md:border-0 md:bg-transparent md:p-0">
+            {leaveButton("flex-1 md:flex-none")}
+            {saveButton("flex-1 md:w-auto md:flex-none")}
+          </div>
+        </div>
 
-                {/* Currently uploading */}
-                {currentlyUploading && (
-                  <div
-                    key={currentlyUploading.tempId}
-                    className="aspect-square rounded-md border bg-muted flex flex-col items-center justify-center gap-2 p-3"
-                  >
-                    <p className="text-xs text-center text-muted-foreground truncate w-full">
-                      {currentlyUploading.fileName}
-                    </p>
-                    <Progress
-                      value={currentlyUploading.progress}
-                      className="h-1.5"
-                    />
-                    <span className="text-xs text-muted-foreground">
-                      {currentlyUploading.progress}%
-                    </span>
-                  </div>
-                )}
+        <div className="grid items-start gap-4 lg:grid-cols-3">
+          <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
+            <ProductPhotosCard
+              photos={images}
+              maxCount={MAX_IMAGE_COUNT}
+              maxSizeMb={MAX_IMAGE_SIZE_MB}
+              uploadingName={currentlyUploading?.fileName ?? null}
+              uploadingProgress={currentlyUploading?.progress ?? 0}
+              queuedNames={uploadQueue.map((file) => file.name)}
+              deletingIds={deletingIds}
+              onReorder={(next) => {
+                setImages(next);
+                setHasImageChanges(true);
+              }}
+              onAltChange={(id, alt) => {
+                setImages((prev) =>
+                  prev.map((img) => (img.id === id ? { ...img, alt } : img)),
+                );
+                setHasImageChanges(true);
+              }}
+              onDelete={handleDelete}
+              onFilesSelected={handleFileSelect}
+            />
 
-                {/* Queued (waiting to upload) */}
-                {uploadQueue.map((file, i) => (
-                  <div
-                    key={i}
-                    className="aspect-square rounded-md border bg-muted flex flex-col items-center justify-center gap-2 p-3"
-                  >
-                    <p className="text-xs text-center text-muted-foreground truncate w-full">
-                      {file.name}
-                    </p>
-                    <Progress value={0} className="h-1.5" />
-                  </div>
-                ))}
-
-                {/* Add button */}
-                {canAddMore && (
-                  <label className="aspect-square rounded-md border-2 border-dashed flex items-center justify-center cursor-pointer hover:bg-muted/50 transition-colors">
-                    <PlusIcon className="h-6 w-6 text-muted-foreground" />
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      className="sr-only"
-                      onChange={handleFileSelect}
-                    />
-                  </label>
-                )}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Máximo {MAX_IMAGE_SIZE_MB}MB por imagen · hasta{" "}
-                {MAX_IMAGE_COUNT} imágenes
-              </p>
-            </div>
-
-            <div className="grid gap-4">
+            <FormCard title="Información">
               <TextInput
                 label="Nombre"
                 name="name"
                 placeholder="Nombre del producto"
               />
-              <TextareaInput
-                formControl={form.control}
-                label="Descripción"
-                name="description"
-                placeholder="Descripción del producto"
-                maxLength={500}
-              />
-            </div>
+              <div className="grid min-w-0 gap-2">
+                <div className="flex items-baseline justify-between gap-3">
+                  <Label id="product-description-label">Descripción</Label>
+                  <span
+                    className={cn(
+                      "text-xs tabular-nums text-muted-foreground",
+                      descriptionTooLong && "font-medium text-destructive",
+                    )}
+                  >
+                    {descriptionLength} / {MAX_PRODUCT_DESCRIPTION_LENGTH}
+                  </span>
+                </div>
+                <div
+                  role="group"
+                  aria-labelledby="product-description-label"
+                  className="min-w-0"
+                >
+                  <RichTextEditor
+                    variant="compact"
+                    formatting="basic"
+                    initialContent={initialDescriptionDoc}
+                    placeholder="Contá qué es, qué incluye y para quién es"
+                    className="min-h-[160px]"
+                    onChange={(json) =>
+                      setDescriptionDoc(Array.isArray(json) ? json : [])
+                    }
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground break-words">
+                  Seleccioná texto para ponerlo en negrita, cursiva o enlace.
+                  Empezá una línea con «- » para una lista, «1. » para una
+                  numerada o «## » para un título. Se ve igual en la tienda.
+                </p>
+                {descriptionTooLong && (
+                  <p className="text-sm font-medium text-destructive">
+                    La descripción supera los {MAX_PRODUCT_DESCRIPTION_LENGTH}{" "}
+                    caracteres.
+                  </p>
+                )}
+              </div>
+            </FormCard>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <TextInput
-                label="Precio base (Bs.)"
-                name="price"
-                type="number"
-                inputMode="decimal"
-                min={0}
-                step={0.01}
+            {contentSections ?? (
+              <FormCard
+                title="Secciones desplegables"
+                description="Medidas, cuidados, entregas: lo que no todos necesitan leer. Vas a poder agregarlas después de crear el producto."
               />
-              <TextInput
-                label="Costo unitario (Bs.)"
-                name="unitCost"
-                type="number"
-                inputMode="decimal"
-                min={0}
-                step={0.01}
-                placeholder="Opcional"
-              />
+            )}
+
+            <FormCard title="Precio">
+              <div className="grid items-start gap-4 sm:grid-cols-2">
+                <TextInput
+                  label="Precio base (Bs)"
+                  name="price"
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step={0.01}
+                />
+                <TextInput
+                  label="Costo unitario (Bs)"
+                  name="unitCost"
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step={0.01}
+                  placeholder="Opcional"
+                  description="Solo lo ve el equipo."
+                />
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextInput
+                  label="Descuento"
+                  name="discount"
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step={0.01}
+                />
+                <SelectInput
+                  formControl={form.control}
+                  label="Tipo de descuento"
+                  name="discountUnit"
+                  options={[
+                    { value: "percentage", label: "Porcentaje (%)" },
+                    { value: "amount", label: "Monto fijo (Bs)" },
+                  ]}
+                />
+              </div>
+              {(discountedPrice != null || profit != null) && (
+                <dl className="flex flex-wrap gap-x-8 gap-y-3 rounded-lg bg-muted/50 p-3 text-sm">
+                  {discountedPrice != null && (
+                    <div className="min-w-0">
+                      <dt className="text-xs text-muted-foreground">
+                        Precio con descuento
+                      </dt>
+                      <dd className="font-semibold">
+                        {formatBs(discountedPrice)}{" "}
+                        <span className="font-normal text-muted-foreground line-through">
+                          {formatBs(basePrice)}
+                        </span>
+                      </dd>
+                    </div>
+                  )}
+                  {profit != null && (
+                    <div className="min-w-0">
+                      <dt className="text-xs text-muted-foreground">
+                        Ganancia por unidad
+                        {discountedPrice != null ? " con descuento" : ""}
+                      </dt>
+                      <dd
+                        className={cn(
+                          "font-semibold",
+                          profit < 0 && "text-destructive",
+                        )}
+                      >
+                        {formatBs(Math.round(profit * 100) / 100)}{" "}
+                        <span className="font-normal text-muted-foreground">
+                          · margen {Math.round((profit / sellingPrice) * 100)}%
+                        </span>
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              )}
+
+              <fieldset className="grid min-w-0 gap-3 border-t pt-4">
+                <legend className="float-left text-sm font-medium">
+                  Vigencia del descuento
+                </legend>
+                <p className="clear-both text-xs text-muted-foreground break-words">
+                  Opcional. Sin fechas, el descuento vale hasta que lo quités.
+                  Las horas son de Bolivia (UTC-4) y el descuento se corta justo
+                  a la hora de fin: para que valga todo el domingo, poné el
+                  lunes a las 00:00.
+                </p>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <TextInput
+                    label="Empieza"
+                    name="discountStartsAt"
+                    type="datetime-local"
+                  />
+                  <TextInput
+                    label="Termina"
+                    name="discountEndsAt"
+                    type="datetime-local"
+                  />
+                </div>
+              </fieldset>
+            </FormCard>
+
+            <FormCard
+              title="Inventario y variantes"
+              aside={
+                hasVariants && variants.length > 0
+                  ? `${variantStockTotal} ${variantStockTotal === 1 ? "unidad" : "unidades"} en total`
+                  : undefined
+              }
+            >
               {!hasVariants && (
-                <>
+                <div className="grid items-start gap-4 sm:grid-cols-2">
                   <TextInput
                     label="Stock"
                     name="stock"
@@ -1071,30 +1256,17 @@ export default function ProductForm({
                     min={0}
                     step={1}
                     placeholder="Sin alerta"
+                    description="Vacío, no avisa de stock bajo."
                   />
-                </>
+                </div>
               )}
-            </div>
-            {!hasVariants && (
-              <p className="-mt-2 text-xs text-muted-foreground">
-                Deja el límite de aviso vacío si este producto no debe generar
-                alertas de stock bajo.
-              </p>
-            )}
 
-            <div className="flex flex-col gap-4 rounded-lg border p-4">
               <div className="flex items-center gap-3">
                 <Switch
                   id="hasVariants"
                   checked={hasVariants}
                   onCheckedChange={(value) => {
                     if (!value) {
-                      const variantStockTotal = form
-                        .getValues("variants")
-                        .reduce(
-                          (sum, variant) => sum + (Number(variant.stock) || 0),
-                          0,
-                        );
                       form.setValue("stock", String(variantStockTotal), {
                         shouldDirty: true,
                         shouldValidate: true,
@@ -1107,10 +1279,7 @@ export default function ProductForm({
                     });
                   }}
                 />
-                <Label
-                  htmlFor="hasVariants"
-                  className="text-muted-foreground cursor-pointer"
-                >
+                <Label htmlFor="hasVariants" className="cursor-pointer">
                   Este producto tiene variantes
                 </Label>
               </div>
@@ -1121,7 +1290,7 @@ export default function ProductForm({
                     {variantOptions.map((option, optionIndex) => (
                       <div
                         key={option.id ?? optionIndex}
-                        className="rounded-lg border border-border/70 p-4"
+                        className="min-w-0 rounded-lg border p-3 sm:p-4"
                       >
                         <div className="mb-3 flex items-center justify-between gap-3">
                           <p className="text-sm font-medium">
@@ -1146,7 +1315,7 @@ export default function ProductForm({
                           </Button>
                         </div>
 
-                        <div className="grid gap-4 md:grid-cols-2">
+                        <div className="grid gap-4 sm:grid-cols-2">
                           <TextInput
                             label="Nombre"
                             name={`variantOptions.${optionIndex}.name`}
@@ -1165,46 +1334,46 @@ export default function ProductForm({
                         </div>
 
                         <div className="mt-4 flex flex-col gap-2">
-                          <Label className="text-muted-foreground">
-                            Valores
-                          </Label>
-                          {option.values.map((_, valueIndex) => (
-                            <div
-                              key={valueIndex}
-                              className="flex items-end gap-2"
-                            >
-                              <TextInput
-                                className="flex-1"
-                                label={valueIndex === 0 ? "Valor" : undefined}
-                                name={`variantOptions.${optionIndex}.values.${valueIndex}.value`}
-                                placeholder="Ej: Azul"
-                              />
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className="mb-0.5 h-9 w-9 text-muted-foreground hover:text-destructive"
-                                onClick={() =>
-                                  updateVariantOption(
-                                    optionIndex,
-                                    (current) => ({
-                                      ...current,
-                                      values: current.values.filter(
-                                        (_, index) => index !== valueIndex,
-                                      ),
-                                    }),
-                                  )
-                                }
-                                disabled={option.values.length === 1}
-                                aria-label={`Eliminar valor ${valueIndex + 1}`}
+                          <Label>Valores</Label>
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            {option.values.map((_, valueIndex) => (
+                              <div
+                                key={valueIndex}
+                                className="flex min-w-0 items-start gap-1"
                               >
-                                <Trash2Icon className="h-4 w-4" />
-                              </Button>
-                            </div>
-                          ))}
+                                <TextInput
+                                  name={`variantOptions.${optionIndex}.values.${valueIndex}.value`}
+                                  placeholder="Ej: Azul"
+                                  aria-label={`Valor ${valueIndex + 1}`}
+                                />
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="shrink-0 text-muted-foreground hover:text-destructive"
+                                  onClick={() =>
+                                    updateVariantOption(
+                                      optionIndex,
+                                      (current) => ({
+                                        ...current,
+                                        values: current.values.filter(
+                                          (_, index) => index !== valueIndex,
+                                        ),
+                                      }),
+                                    )
+                                  }
+                                  disabled={option.values.length === 1}
+                                  aria-label={`Eliminar valor ${valueIndex + 1}`}
+                                >
+                                  <Trash2Icon className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            ))}
+                          </div>
                           <Button
                             type="button"
                             variant="outline"
+                            size="sm"
                             className="w-fit"
                             onClick={() =>
                               updateVariantOption(optionIndex, (current) => ({
@@ -1213,7 +1382,7 @@ export default function ProductForm({
                               }))
                             }
                           >
-                            <PlusIcon className="mr-2 h-4 w-4" />
+                            <PlusIcon className="mr-1.5 h-4 w-4" />
                             Agregar valor
                           </Button>
                         </div>
@@ -1224,6 +1393,7 @@ export default function ProductForm({
                   <Button
                     type="button"
                     variant="outline"
+                    size="sm"
                     className="w-fit"
                     onClick={() =>
                       setVariantOptions([
@@ -1232,266 +1402,114 @@ export default function ProductForm({
                       ])
                     }
                   >
-                    <PlusIcon className="mr-2 h-4 w-4" />
+                    <PlusIcon className="mr-1.5 h-4 w-4" />
                     Agregar opción
                   </Button>
 
                   {variants.length > 0 && !hasVisibleVariant && (
                     <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                      Ninguna combinación está visible para compradores.
+                      Ninguna variante está visible para compradores.
                     </p>
                   )}
 
                   {variants.length > 0 && (
-                    <div className="flex flex-col gap-3">
+                    <div className="flex min-w-0 flex-col gap-2">
                       <div>
-                        <p className="text-sm font-medium">Combinaciones</p>
-                        <p className="text-xs text-muted-foreground">
-                          Cada combinación es una variante con su propio stock,
-                          límite de aviso, precio e imagen opcional. Deja el
-                          límite vacío para desactivar su alerta.
+                        <p className="text-sm font-medium">Variantes</p>
+                        <p className="text-xs text-muted-foreground break-words">
+                          Precio y costo vacíos usan los del producto. Aviso
+                          vacío, sin alerta de stock bajo. Tocá la miniatura
+                          para elegir la foto de cada variante.
                         </p>
                       </div>
 
-                      {variants.map((variant, index) => (
-                        <div
-                          key={index}
-                          className="rounded-lg border border-border/70 p-4"
-                        >
-                          <div className="mb-3 flex items-center justify-between gap-3">
-                            <p className="text-sm font-medium">
-                              {getVariantLabel(variant.optionValues)}
-                            </p>
-                          </div>
-
-                          <div className="grid gap-4 md:grid-cols-3">
-                            <TextInput
-                              label="Stock"
-                              name={`variants.${index}.stock`}
-                              type="number"
-                              inputMode="numeric"
-                              min={0}
-                            />
-                            <TextInput
-                              label="Avisar cuando queden"
-                              name={`variants.${index}.lowStockThreshold`}
-                              type="number"
-                              inputMode="numeric"
-                              min={0}
-                              step={1}
-                              placeholder="Sin alerta"
-                            />
-                            {form.watch("isRentable") &&
-                              form.watch("rentalStockMode") === "separate" && (
-                                <TextInput
-                                  label="Stock de alquiler"
+                      <ul className="divide-y rounded-lg border">
+                        {variants.map((variant, index) => (
+                          <li
+                            key={getCombinationKey(variant.optionValues)}
+                            className="flex min-w-0 flex-col gap-3 p-3"
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <VariantPhotoSelect
+                                name={`variants.${index}.imageId`}
+                                photos={images}
+                                label={getVariantLabel(variant.optionValues)}
+                              />
+                              <p className="min-w-0 flex-1 break-words text-sm font-medium">
+                                {getVariantLabel(variant.optionValues)}
+                              </p>
+                              <div className="flex shrink-0 items-center gap-2">
+                                <Label
+                                  htmlFor={`variants.${index}.isVisible`}
+                                  className="cursor-pointer text-xs font-normal text-muted-foreground"
+                                >
+                                  Visible
+                                </Label>
+                                <Switch
+                                  id={`variants.${index}.isVisible`}
+                                  checked={variant.isVisible}
+                                  onCheckedChange={(value) =>
+                                    form.setValue(
+                                      `variants.${index}.isVisible`,
+                                      value,
+                                      {
+                                        shouldDirty: true,
+                                        shouldValidate: true,
+                                      },
+                                    )
+                                  }
+                                />
+                              </div>
+                            </div>
+                            <div
+                              className={cn(
+                                "grid grid-cols-2 gap-2",
+                                separateRentalStock
+                                  ? "sm:grid-cols-5"
+                                  : "sm:grid-cols-4",
+                              )}
+                            >
+                              <VariantNumberField
+                                name={`variants.${index}.price`}
+                                label="Precio (Bs)"
+                                placeholder="Base"
+                                decimal
+                              />
+                              <VariantNumberField
+                                name={`variants.${index}.unitCost`}
+                                label="Costo (Bs)"
+                                placeholder="Base"
+                                decimal
+                              />
+                              <VariantNumberField
+                                name={`variants.${index}.stock`}
+                                label="Stock"
+                              />
+                              <VariantNumberField
+                                name={`variants.${index}.lowStockThreshold`}
+                                label="Avisar en"
+                                placeholder="Sin alerta"
+                              />
+                              {separateRentalStock && (
+                                <VariantNumberField
                                   name={`variants.${index}.rentalStock`}
-                                  type="number"
-                                  inputMode="numeric"
-                                  min={0}
+                                  label="Stock alquiler"
                                 />
                               )}
-                            <TextInput
-                              label="Precio especial (opcional)"
-                              name={`variants.${index}.price`}
-                              type="number"
-                              inputMode="decimal"
-                              min={0}
-                              step={0.01}
-                              placeholder="Usar precio base"
-                            />
-                            <TextInput
-                              label="Costo unitario (opcional)"
-                              name={`variants.${index}.unitCost`}
-                              type="number"
-                              inputMode="decimal"
-                              min={0}
-                              step={0.01}
-                              placeholder="Usar costo base"
-                            />
-                            <FormField
-                              control={form.control}
-                              name={`variants.${index}.imageId`}
-                              render={({ field }) => {
-                                const mainImage =
-                                  images.find((image) => image.isMain) ??
-                                  images[0] ??
-                                  null;
-                                const selectedImage =
-                                  images.find(
-                                    (image) => String(image.id) === field.value,
-                                  ) ?? null;
-                                const triggerImage =
-                                  field.value === "__none__"
-                                    ? mainImage
-                                    : selectedImage;
-                                const triggerLabel =
-                                  field.value === "__none__"
-                                    ? "Usar imagen principal"
-                                    : selectedImage?.isMain
-                                      ? `Imagen ${selectedImage.id} (principal)`
-                                      : selectedImage
-                                        ? `Imagen ${selectedImage.id}`
-                                        : "Selecciona una imagen";
-
-                                return (
-                                  <FormItem className="grid gap-2">
-                                    <FormLabel>Imagen</FormLabel>
-                                    <Select
-                                      value={field.value ?? "__none__"}
-                                      onValueChange={field.onChange}
-                                    >
-                                      <FormControl>
-                                        <SelectTrigger className="h-10">
-                                          <div className="flex min-w-0 items-center gap-2">
-                                            {triggerImage ? (
-                                              <span className="relative h-7 w-7 shrink-0 overflow-hidden rounded border bg-muted">
-                                                <Image
-                                                  src={triggerImage.url}
-                                                  alt=""
-                                                  fill
-                                                  sizes="28px"
-                                                  className="object-cover"
-                                                />
-                                              </span>
-                                            ) : (
-                                              <span className="h-7 w-7 shrink-0 rounded border bg-muted" />
-                                            )}
-                                            <span className="truncate">
-                                              {triggerLabel}
-                                            </span>
-                                          </div>
-                                        </SelectTrigger>
-                                      </FormControl>
-                                      <SelectContent>
-                                        <SelectItem value="__none__">
-                                          <div className="flex items-center gap-2">
-                                            {mainImage ? (
-                                              <span className="relative h-9 w-9 shrink-0 overflow-hidden rounded border bg-muted">
-                                                <Image
-                                                  src={mainImage.url}
-                                                  alt=""
-                                                  fill
-                                                  sizes="36px"
-                                                  className="object-cover"
-                                                />
-                                              </span>
-                                            ) : (
-                                              <span className="h-9 w-9 shrink-0 rounded border bg-muted" />
-                                            )}
-                                            <span>Usar imagen principal</span>
-                                          </div>
-                                        </SelectItem>
-                                        {images.map((image) => (
-                                          <SelectItem
-                                            key={image.id}
-                                            value={String(image.id)}
-                                          >
-                                            <div className="flex items-center gap-2">
-                                              <span className="relative h-9 w-9 shrink-0 overflow-hidden rounded border bg-muted">
-                                                <Image
-                                                  src={image.url}
-                                                  alt=""
-                                                  fill
-                                                  sizes="36px"
-                                                  className="object-cover"
-                                                />
-                                              </span>
-                                              <span>
-                                                {image.isMain
-                                                  ? `Imagen ${image.id} (principal)`
-                                                  : `Imagen ${image.id}`}
-                                              </span>
-                                            </div>
-                                          </SelectItem>
-                                        ))}
-                                      </SelectContent>
-                                    </Select>
-                                    <FormMessage />
-                                  </FormItem>
-                                );
-                              }}
-                            />
-                          </div>
-
-                          <div className="mt-4 flex items-center gap-3">
-                            <Switch
-                              id={`variants.${index}.isVisible`}
-                              checked={form.watch(
-                                `variants.${index}.isVisible`,
-                              )}
-                              onCheckedChange={(value) =>
-                                form.setValue(
-                                  `variants.${index}.isVisible`,
-                                  value,
-                                  {
-                                    shouldDirty: true,
-                                    shouldValidate: true,
-                                  },
-                                )
-                              }
-                            />
-                            <Label
-                              htmlFor={`variants.${index}.isVisible`}
-                              className="text-muted-foreground cursor-pointer"
-                            >
-                              Visible para compradores
-                            </Label>
-                          </div>
-                        </div>
-                      ))}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
                     </div>
                   )}
                 </div>
               )}
-            </div>
+            </FormCard>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <TextInput
-                label="Descuento"
-                name="discount"
-                type="number"
-                inputMode="decimal"
-                min={0}
-                step={0.01}
-              />
-              <SelectInput
-                formControl={form.control}
-                label="Tipo de descuento"
-                name="discountUnit"
-                options={[
-                  { value: "percentage", label: "Porcentaje (%)" },
-                  { value: "amount", label: "Monto fijo (Bs.)" },
-                ]}
-              />
-            </div>
-
-            <fieldset className="grid min-w-0 gap-3">
-              <legend className="text-sm font-medium">
-                Vigencia del descuento
-              </legend>
-              <p className="text-xs text-muted-foreground break-words">
-                Opcional. Sin fechas, el descuento vale hasta que lo quités. Las
-                horas son de Bolivia (UTC-4) y el descuento se corta justo a la
-                hora de fin: para que valga todo el domingo, poné el lunes a las
-                00:00.
-              </p>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <TextInput
-                  label="Empieza"
-                  name="discountStartsAt"
-                  type="datetime-local"
-                />
-                <TextInput
-                  label="Termina"
-                  name="discountEndsAt"
-                  type="datetime-local"
-                />
-              </div>
-            </fieldset>
-
-            <div className="rounded-lg border p-4 space-y-4">
-              <h3 className="text-sm font-medium">Alquiler</h3>
+            <FormCard
+              title="Alquiler"
+              description="Para productos que también, o solo, se alquilan."
+            >
               <FormField
                 control={form.control}
                 name="isPurchasable"
@@ -1510,10 +1528,7 @@ export default function ProductForm({
                           }
                         />
                       </FormControl>
-                      <Label
-                        htmlFor="isPurchasable"
-                        className="text-muted-foreground"
-                      >
+                      <Label htmlFor="isPurchasable" className="cursor-pointer">
                         Disponible para compra
                       </Label>
                     </div>
@@ -1538,10 +1553,7 @@ export default function ProductForm({
                           }
                         />
                       </FormControl>
-                      <Label
-                        htmlFor="isRentable"
-                        className="text-muted-foreground"
-                      >
+                      <Label htmlFor="isRentable" className="cursor-pointer">
                         Disponible para alquiler
                       </Label>
                     </div>
@@ -1549,10 +1561,10 @@ export default function ProductForm({
                   </FormItem>
                 )}
               />
-              {form.watch("isRentable") && (
-                <>
+              {isRentable && (
+                <div className="grid gap-4 sm:grid-cols-2">
                   <TextInput
-                    label="Precio de alquiler (Bs.)"
+                    label="Precio de alquiler (Bs)"
                     name="rentalPrice"
                     type="number"
                     inputMode="decimal"
@@ -1561,36 +1573,35 @@ export default function ProductForm({
                   />
                   <SelectInput
                     formControl={form.control}
-                    label="Modo de stock de alquiler"
+                    label="Stock de alquiler"
                     name="rentalStockMode"
                     options={[
                       { value: "shared", label: "Compartido con ventas" },
                       { value: "separate", label: "Stock separado" },
                     ]}
                   />
-                  {form.watch("rentalStockMode") === "separate" &&
-                    !form.watch("hasVariants") && (
-                      <TextInput
-                        label="Stock de alquiler"
-                        name="rentalStock"
-                        type="number"
-                        min={0}
-                        step={1}
-                      />
-                    )}
-                </>
+                  {separateRentalStock && !hasVariants && (
+                    <TextInput
+                      label="Unidades para alquiler"
+                      name="rentalStock"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      step={1}
+                    />
+                  )}
+                </div>
               )}
-            </div>
+            </FormCard>
           </div>
 
           {/* Publishing and organisation metadata, the way Shopify and Wix
               rail them beside the editor rather than below it. */}
-          <aside className="flex flex-col gap-4 lg:sticky lg:top-24">
-            <div className="flex flex-col gap-4 rounded-xl border bg-card p-4">
-              <h3 className="text-sm font-medium">Publicación</h3>
+          <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-40">
+            <FormCard title="Estado">
               <SelectInput
                 formControl={form.control}
-                label="Estado"
+                label="Venta"
                 name="status"
                 options={[
                   { value: "available", label: "Disponible" },
@@ -1605,70 +1616,80 @@ export default function ProductForm({
                   name="availableDate"
                 />
               )}
-              <div className="flex items-center gap-3">
-                <Switch
-                  id="isVisible"
-                  checked={form.watch("isVisible")}
-                  onCheckedChange={(v) =>
-                    form.setValue("isVisible", v, {
-                      shouldDirty: true,
-                      shouldValidate: true,
-                    })
-                  }
-                />
-                <Label
-                  htmlFor="isVisible"
-                  className="text-muted-foreground cursor-pointer"
-                >
-                  Visible en la tienda
-                </Label>
+              <div className="grid gap-1.5">
+                <div className="flex items-center justify-between gap-3">
+                  <Label htmlFor="isVisible" className="cursor-pointer">
+                    Visible en la tienda
+                  </Label>
+                  <Switch
+                    id="isVisible"
+                    checked={isVisible}
+                    onCheckedChange={(v) =>
+                      form.setValue("isVisible", v, {
+                        shouldDirty: true,
+                        shouldValidate: true,
+                      })
+                    }
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground break-words">
+                  Apagalo para guardar el producto como borrador mientras lo
+                  terminás.
+                </p>
               </div>
-            </div>
+            </FormCard>
 
-            <div className="flex flex-col gap-4 rounded-xl border bg-card p-4">
-              <h3 className="text-sm font-medium">Organización</h3>
-              {form.watch("storeCategory") === "merch" && (
-                <fieldset className="space-y-2">
-                  <legend className="text-sm font-medium">Colecciones</legend>
-                  <p className="text-xs text-muted-foreground">
-                    Elige las colecciones a las que pertenece este producto.
-                  </p>
-                  <div className="max-h-48 space-y-2 overflow-y-auto">
-                    {collectionOptions.map((collection) => (
-                      <div
-                        key={collection.id}
-                        className="flex items-center gap-2 py-1 text-sm"
-                      >
-                        <Checkbox
-                          id={`product-collection-${collection.id}`}
-                          checked={collectionIds.includes(collection.id)}
-                          onCheckedChange={(checked) =>
-                            setCollectionIds((ids) =>
-                              checked === true
-                                ? [...ids, collection.id]
-                                : ids.filter((id) => id !== collection.id),
-                            )
-                          }
-                        />
-                        <Label
-                          htmlFor={`product-collection-${collection.id}`}
-                          className="cursor-pointer font-normal"
-                        >
-                          {collection.name}
-                        </Label>
-                      </div>
-                    ))}
-                  </div>
-                  {collectionOptions.length === 0 && (
-                    <p className="text-xs text-muted-foreground">
-                      Crea una colección en Tienda → Colecciones.
-                    </p>
+            <FormCard title="Así se ve en el catálogo">
+              <div className="mx-auto w-full max-w-56 overflow-hidden rounded-lg border">
+                <div className="relative aspect-square bg-muted">
+                  {cover ? (
+                    <Image
+                      src={cover.url}
+                      alt=""
+                      fill
+                      sizes="224px"
+                      className="object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full items-center justify-center p-3 text-center text-xs text-muted-foreground">
+                      Sin foto de portada
+                    </div>
                   )}
-                </fieldset>
-              )}
+                  <div className="absolute left-2 top-2 flex flex-wrap gap-1">
+                    {form.watch("isNew") && <Badge>Nuevo</Badge>}
+                    {discountedPrice != null && (
+                      <Badge variant="red">Oferta</Badge>
+                    )}
+                  </div>
+                </div>
+                <div className="grid gap-0.5 p-3">
+                  <p className="break-words text-sm font-medium">
+                    {watchedName.trim() || "Nombre del producto"}
+                  </p>
+                  <p className="text-sm">
+                    <span className="font-semibold">
+                      {formatBs(
+                        Number.isFinite(sellingPrice) ? sellingPrice : 0,
+                      )}
+                    </span>
+                    {discountedPrice != null && (
+                      <span className="ml-1.5 text-xs text-muted-foreground line-through">
+                        {formatBs(basePrice)}
+                      </span>
+                    )}
+                  </p>
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground break-words">
+                Una referencia: la portada es la primera foto, y cambia apenas
+                reordenás.
+              </p>
+            </FormCard>
+
+            <FormCard title="Organización">
               <SelectInput
                 formControl={form.control}
-                label="Categoría de tienda"
+                label="Sección de la tienda"
                 name="storeCategory"
                 options={[
                   { value: "merch", label: "Merch" },
@@ -1678,7 +1699,7 @@ export default function ProductForm({
               <div className="grid min-w-0 gap-2">
                 <SelectInput
                   formControl={form.control}
-                  label="Categoría de producto"
+                  label="Categoría"
                   name="productCategoryId"
                   disabled={sectionProductCategories.length === 0}
                   options={[
@@ -1696,84 +1717,234 @@ export default function ProductForm({
                   </p>
                 )}
               </div>
-              <div className="flex items-center gap-3">
-                <Switch
-                  id="isFeatured"
-                  checked={form.watch("isFeatured")}
-                  onCheckedChange={(v) =>
-                    form.setValue("isFeatured", v, {
-                      shouldDirty: true,
-                      shouldValidate: true,
-                    })
-                  }
-                />
-                <Label
-                  htmlFor="isFeatured"
-                  className="text-muted-foreground cursor-pointer"
-                >
-                  Producto destacado
-                </Label>
-              </div>
-              <div className="flex items-center gap-3">
-                <Switch
-                  id="isNew"
-                  checked={form.watch("isNew")}
-                  onCheckedChange={(v) =>
-                    form.setValue("isNew", v, {
-                      shouldDirty: true,
-                      shouldValidate: true,
-                    })
-                  }
-                />
-                <Label
-                  htmlFor="isNew"
-                  className="text-muted-foreground cursor-pointer"
-                >
-                  Producto nuevo
-                </Label>
-              </div>
-            </div>
-          </aside>
-        </div>
-
-        <div className="fixed bottom-app-chrome left-0 right-0 border-t bg-background p-4 md:static md:border-0 md:bg-transparent md:p-0">
-          <div className="mx-auto flex max-w-7xl items-center gap-2">
-            {/* The form already tracks this to gate Save; saying it out loud
-                is what tells you the draft is worth keeping. */}
-            {(form.formState.isDirty ||
-              hasImageChanges ||
-              hasCollectionChanges) &&
-              !form.formState.isSubmitting && (
-                <span className="mr-auto hidden text-sm text-muted-foreground md:inline">
-                  Cambios sin guardar
-                </span>
+              {storeCategory === "merch" && (
+                <fieldset className="min-w-0 space-y-2">
+                  <legend className="text-sm font-medium">Colecciones</legend>
+                  <div className="max-h-48 space-y-1 overflow-y-auto">
+                    {collectionOptions.map((collection) => (
+                      <div
+                        key={collection.id}
+                        className="flex min-w-0 items-start gap-2 py-1 text-sm"
+                      >
+                        <Checkbox
+                          id={`product-collection-${collection.id}`}
+                          className="mt-0.5"
+                          checked={collectionIds.includes(collection.id)}
+                          onCheckedChange={(checked) =>
+                            setCollectionIds((ids) =>
+                              checked === true
+                                ? [...ids, collection.id]
+                                : ids.filter((id) => id !== collection.id),
+                            )
+                          }
+                        />
+                        <Label
+                          htmlFor={`product-collection-${collection.id}`}
+                          className="min-w-0 cursor-pointer break-words font-normal leading-snug"
+                        >
+                          {collection.name}
+                        </Label>
+                      </div>
+                    ))}
+                  </div>
+                  {collectionOptions.length === 0 && (
+                    <p className="text-xs text-muted-foreground break-words">
+                      Creá una colección en Tienda → Colecciones.
+                    </p>
+                  )}
+                </fieldset>
               )}
-            <Button
-              type="button"
-              variant="outline"
-              className="flex-1 md:flex-none"
-              onClick={() => router.push("/dashboard/store/products")}
-            >
-              Cancelar
-            </Button>
-            <SubmitButton
-              className="flex-1 md:flex-none"
-              disabled={
-                form.formState.isSubmitting ||
-                currentlyUploading !== null ||
-                uploadQueue.length > 0 ||
-                (!form.formState.isDirty &&
-                  !hasImageChanges &&
-                  !hasCollectionChanges)
-              }
-              loading={form.formState.isSubmitting}
-              loadingLabel="Guardando..."
-            >
-              {isEditing ? "Guardar cambios" : "Crear producto"}
-            </SubmitButton>
-          </div>
+              <fieldset className="min-w-0 space-y-2 border-t pt-4">
+                <legend className="float-left text-sm font-medium">
+                  Etiquetas del catálogo
+                </legend>
+                <div className="clear-both flex items-center gap-2 pt-1 text-sm">
+                  <Checkbox
+                    id="isNew"
+                    checked={form.watch("isNew")}
+                    onCheckedChange={(checked) =>
+                      form.setValue("isNew", checked === true, {
+                        shouldDirty: true,
+                        shouldValidate: true,
+                      })
+                    }
+                  />
+                  <Label htmlFor="isNew" className="cursor-pointer font-normal">
+                    Nuevo
+                  </Label>
+                </div>
+                <div className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    id="isFeatured"
+                    checked={form.watch("isFeatured")}
+                    onCheckedChange={(checked) =>
+                      form.setValue("isFeatured", checked === true, {
+                        shouldDirty: true,
+                        shouldValidate: true,
+                      })
+                    }
+                  />
+                  <Label
+                    htmlFor="isFeatured"
+                    className="cursor-pointer font-normal"
+                  >
+                    Destacado
+                  </Label>
+                </div>
+              </fieldset>
+            </FormCard>
+          </aside>
         </div>
       </form>
     </Form>
+  );
+}
+
+function FormCard({
+  title,
+  description,
+  aside,
+  children,
+}: {
+  title: string;
+  description?: string;
+  /** A short figure beside the title, like a total. */
+  aside?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <section className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-4 sm:p-6">
+      <div className="grid min-w-0 gap-1">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <h3 className="text-base font-semibold">{title}</h3>
+          {aside && <p className="text-xs text-muted-foreground">{aside}</p>}
+        </div>
+        {description && (
+          <p className="text-sm text-muted-foreground break-words">
+            {description}
+          </p>
+        )}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** A variant row's number: a small label over a short input. */
+function VariantNumberField({
+  name,
+  label,
+  placeholder,
+  decimal = false,
+}: {
+  name: string;
+  label: string;
+  placeholder?: string;
+  decimal?: boolean;
+}) {
+  return (
+    <FormField
+      name={name}
+      render={({ field }) => (
+        <FormItem className="grid min-w-0 gap-1">
+          <FormLabel className="text-xs font-normal text-muted-foreground">
+            {label}
+          </FormLabel>
+          <FormControl>
+            <Input
+              {...field}
+              value={field.value ?? ""}
+              type="number"
+              inputMode={decimal ? "decimal" : "numeric"}
+              min={0}
+              step={decimal ? 0.01 : 1}
+              placeholder={placeholder}
+              className="h-9"
+            />
+          </FormControl>
+          <FormMessage className="text-xs" />
+        </FormItem>
+      )}
+    />
+  );
+}
+
+/** The variant's photo, picked from the product's gallery by its thumbnail. */
+function VariantPhotoSelect({
+  name,
+  photos,
+  label,
+}: {
+  name: string;
+  photos: ProductPhoto[];
+  label: string;
+}) {
+  const cover = photos[0] ?? null;
+
+  function thumbnail(photo: ProductPhoto | null, className: string) {
+    return (
+      <span
+        className={cn(
+          "relative shrink-0 overflow-hidden rounded border bg-muted",
+          className,
+        )}
+      >
+        {photo && (
+          <Image
+            src={photo.url}
+            alt=""
+            fill
+            sizes="40px"
+            className="object-cover"
+          />
+        )}
+      </span>
+    );
+  }
+
+  return (
+    <FormField
+      name={name}
+      render={({ field }) => {
+        const selected =
+          photos.find((photo) => String(photo.id) === field.value) ?? null;
+        return (
+          <FormItem className="shrink-0">
+            <Select
+              value={selected ? field.value : VARIANT_USES_COVER}
+              onValueChange={field.onChange}
+            >
+              <FormControl>
+                <SelectTrigger
+                  className="h-11 w-auto gap-1 px-1.5"
+                  aria-label={`Foto de ${label}`}
+                >
+                  {thumbnail(selected ?? cover, "size-8")}
+                </SelectTrigger>
+              </FormControl>
+              <SelectContent>
+                <SelectItem value={VARIANT_USES_COVER}>
+                  <div className="flex items-center gap-2">
+                    {thumbnail(cover, "size-9")}
+                    <span>Usar la portada</span>
+                  </div>
+                </SelectItem>
+                {photos.map((photo, index) => (
+                  <SelectItem key={photo.id} value={String(photo.id)}>
+                    <div className="flex items-center gap-2">
+                      {thumbnail(photo, "size-9")}
+                      <span>
+                        {index === 0 ? "Foto 1 (portada)" : `Foto ${index + 1}`}
+                      </span>
+                    </div>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FormMessage />
+          </FormItem>
+        );
+      }}
+    />
   );
 }
