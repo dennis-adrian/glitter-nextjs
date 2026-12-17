@@ -2339,6 +2339,13 @@
       "when": 1797286819369,
       "tag": "0334_product_description_and_image_order",
       "breakpoints": true
+    },
+    {
+      "idx": 335,
+      "version": "7",
+      "when": 1797518568775,
+      "tag": "0335_festival_schedule_items",
+      "breakpoints": true
     }
   ]
 }

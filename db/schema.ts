@@ -530,6 +530,7 @@ export const festivalsRelations = relations(festivals, ({ many, one }) => ({
   tickets: many(tickets),
   festivalSectors: many(festivalSectors),
   festivalDates: many(festivalDates),
+  scheduleItems: many(festivalScheduleItems),
   festivalActivities: many(festivalActivities),
   badge: one(badges),
   infractions: many(infractions),
@@ -863,6 +864,68 @@ export const festivalDatesRelations = relations(
       references: [festivals.id],
     }),
     collaboratorsAttendanceLogs: many(collaboratorsAttendanceLogs),
+  }),
+);
+
+/**
+ * One entry of a festival's public schedule ("Cronograma"): a concert, a
+ * dance, a talk, a workshop, a trivia. Typed by staff, account-free, and not
+ * tied to a postulation in `live_acts`. Instants are stored like every other
+ * timestamp here and read on La Paz's clock.
+ */
+export const festivalScheduleItems = pgTable(
+  "festival_schedule_items",
+  {
+    id: serial("id").primaryKey(),
+    festivalId: integer("festival_id")
+      .notNull()
+      .references(() => festivals.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    category: liveActCategoryEnum("category").notNull(),
+    /** Replaces the category's name on the page: "Trivia", "Premiación". */
+    categoryLabel: text("category_label"),
+    description: text("description"),
+    /** Where in the venue: "Escenario principal". */
+    location: text("location"),
+    startsAt: timestamp("starts_at").notNull(),
+    endsAt: timestamp("ends_at"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("festival_schedule_items_festival_starts_at_idx").on(
+      t.festivalId,
+      t.startsAt,
+    ),
+    check(
+      "festival_schedule_items_title_length",
+      sql`char_length(${t.title}) BETWEEN 1 AND 120`,
+    ),
+    check(
+      "festival_schedule_items_category_label_length",
+      sql`${t.categoryLabel} IS NULL OR char_length(${t.categoryLabel}) BETWEEN 1 AND 40`,
+    ),
+    check(
+      "festival_schedule_items_description_length",
+      sql`${t.description} IS NULL OR char_length(${t.description}) BETWEEN 1 AND 300`,
+    ),
+    check(
+      "festival_schedule_items_location_length",
+      sql`${t.location} IS NULL OR char_length(${t.location}) BETWEEN 1 AND 80`,
+    ),
+    check(
+      "festival_schedule_items_time_range_valid",
+      sql`${t.endsAt} IS NULL OR ${t.endsAt} > ${t.startsAt}`,
+    ),
+  ],
+);
+export const festivalScheduleItemsRelations = relations(
+  festivalScheduleItems,
+  ({ one }) => ({
+    festival: one(festivals, {
+      fields: [festivalScheduleItems.festivalId],
+      references: [festivals.id],
+    }),
   }),
 );
 

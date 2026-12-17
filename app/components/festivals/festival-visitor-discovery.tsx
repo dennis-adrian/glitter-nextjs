@@ -8,6 +8,8 @@ import FestivalGuide, {
 import FestivalVisitorExplorer from "@/app/components/festivals/festival-visitor-explorer";
 import { fetchPublicFestivalParticipants } from "@/app/lib/festival_sectors/actions";
 import { toPublicMapSectors } from "@/app/lib/festival_sectors/public";
+import { scheduleLabels } from "@/app/lib/festival_schedule/definitions";
+import { fetchFestivalSchedule } from "@/app/lib/festival_schedule/queries";
 import { fetchFestivalSectors } from "@/app/lib/festival_sectors/queries";
 import { fetchFestivalActivitiesByFestivalId } from "@/app/lib/festivals/queries";
 import {
@@ -117,8 +119,11 @@ export async function FestivalGuideSection({
   locationLabel?: string | null;
   locationUrl?: string | null;
 }) {
-  const { sectors, publicParticipants, visitorActivities } =
-    await loadVisitorDiscovery(festivalId);
+  const [{ sectors, publicParticipants, visitorActivities }, schedule] =
+    await Promise.all([
+      loadVisitorDiscovery(festivalId),
+      fetchFestivalSchedule(festivalId),
+    ]);
 
   return (
     <FestivalGuide
@@ -132,6 +137,7 @@ export async function FestivalGuideSection({
         ),
         participantCount: publicParticipants.length,
         activityNames: visitorActivities.map((activity) => activity.name),
+        scheduleLabels: scheduleLabels(schedule),
         locationLabel,
         locationUrl,
       })}

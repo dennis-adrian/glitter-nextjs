@@ -304,6 +304,7 @@ export const SCREENS: Record<string, ScreenDef> = {
     title: "Turno",
     parent: `${FEST}/volunteers`,
   },
+  [`${FEST}/schedule`]: { title: "Cronograma", parent: FEST },
   [`${FEST}/credentials`]: { title: "Credenciales", parent: FEST },
   [`${FEST}/allowed_participants`]: {
     title: "Participantes habilitados",

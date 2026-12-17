@@ -1,5 +1,6 @@
 import {
   AwardIcon,
+  CalendarClockIcon,
   MapIcon,
   MapPinIcon,
   UsersIcon,
@@ -28,6 +29,7 @@ export function buildGuideCards({
   standCount,
   participantCount,
   activityNames,
+  scheduleLabels = [],
   locationLabel,
   locationUrl,
 }: {
@@ -35,6 +37,8 @@ export function buildGuideCards({
   standCount: number;
   participantCount: number;
   activityNames: string[];
+  /** What the schedule holds ("Música", "Taller"); empty without one. */
+  scheduleLabels?: string[];
   locationLabel: string | null;
   locationUrl: string | null;
 }): GuideCard[] {
@@ -60,6 +64,15 @@ export function buildGuideCards({
       href: "#participantes",
     },
   ];
+  if (scheduleLabels.length > 0) {
+    cards.push({
+      key: "schedule",
+      icon: CalendarClockIcon,
+      title: "Cronograma",
+      subtitle: scheduleLabels.join(", "),
+      href: "#cronograma",
+    });
+  }
   if (activityNames.length > 0) {
     cards.push({
       key: "activities",
@@ -83,8 +96,8 @@ export function buildGuideCards({
 }
 
 /**
- * "Guía del festival": cards that lead to the map, the participants and the
- * activities further down this same page, and out to the venue's location.
+ * "Guía del festival": cards that lead to the map, the participants, the
+ * schedule and the activities further down this same page, and out to the venue's location.
  * They take the place of a row of text links; the page itself is unchanged.
  */
 export default function FestivalGuide({
@@ -103,7 +116,11 @@ export default function FestivalGuide({
       <ul
         className={cn(
           "grid grid-cols-2 gap-2 sm:gap-3",
-          cards.length >= 4 ? "lg:grid-cols-4" : "lg:grid-cols-3",
+          cards.length >= 5
+            ? "lg:grid-cols-5"
+            : cards.length === 4
+              ? "lg:grid-cols-4"
+              : "lg:grid-cols-3",
         )}
       >
         {cards.map((card) => {

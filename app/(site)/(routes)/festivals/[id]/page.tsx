@@ -6,6 +6,7 @@ import { z } from "zod";
 import FestivalPageHero from "@/app/components/festivals/festival-page-hero";
 import { ScreenRoot, ScreenTitle } from "@/app/components/navbar/screen-bar";
 import { FestivalGuideSkeleton } from "@/app/components/festivals/festival-guide";
+import FestivalSchedule from "@/app/components/festivals/schedule/festival-schedule";
 import FestivalVisitorDiscovery, {
   FestivalGuideSection,
 } from "@/app/components/festivals/festival-visitor-discovery";
@@ -90,6 +91,11 @@ export default async function Page({ params }: PageProps) {
             locationLabel={festival.locationLabel}
             locationUrl={festival.locationUrl}
           />
+        </Suspense>
+        {/* Renders nothing until the festival has a schedule, so there is
+            no placeholder to hold its place. */}
+        <Suspense fallback={null}>
+          <FestivalSchedule festivalId={festival.id} />
         </Suspense>
         {/* Outside the loading boundary, so a link to #mapa always finds it
             where the map will be, even before the map has loaded. A shared

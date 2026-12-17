@@ -1,5 +1,6 @@
 import {
   BookMarkedIcon,
+  CalendarClockIcon,
   HandHeartIcon,
   HandshakeIcon,
   IdCardIcon,
@@ -71,6 +72,14 @@ export const FESTIVAL_SECTIONS: readonly FestivalSection[] = [
     icon: StickerIcon,
     group: "visitors",
     path: "festival_activities",
+  },
+  {
+    key: "schedule",
+    label: "Cronograma",
+    description: "Música, talleres y presentaciones con su hora",
+    icon: CalendarClockIcon,
+    group: "visitors",
+    path: "schedule",
   },
   {
     key: "participants",
