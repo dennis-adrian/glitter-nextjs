@@ -1,4 +1,5 @@
 import * as schema from "@/db/schema";
+import { attachDatabasePool } from "@vercel/functions";
 import type { Logger } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -160,6 +161,13 @@ const CONNECTION_TIMEOUT_MS = 75_000;
  */
 const IDLE_IN_TRANSACTION_TIMEOUT_MS = 120_000;
 
+/**
+ * How long a released client may sit idle in the pool before pg closes it.
+ * This is pg's own default, written out because `attachDatabasePool` below
+ * reads it to decide how long to keep the instance awake after a request.
+ */
+const IDLE_TIMEOUT_MS = 10_000;
+
 function createPool(): Pool {
   const created = new Pool({
     // Not `process.env.POSTGRES_URL` directly: `env.ts` also blesses the
@@ -168,6 +176,7 @@ function createPool(): Pool {
     connectionString: getPostgresUrl(),
     max: poolMax(),
     connectionTimeoutMillis: CONNECTION_TIMEOUT_MS,
+    idleTimeoutMillis: IDLE_TIMEOUT_MS,
     // A first-class client field, not the raw libpq `options` string: pg
     // merges the parsed connection string *over* this config and copies every
     // search param, so an `options` in the URL would silently drop the bound.
@@ -184,6 +193,23 @@ function createPool(): Pool {
   created.on("error", (error) => {
     console.error("Postgres pool error (client discarded)", error);
   });
+
+  // Fluid Compute suspends an instance between requests. Without this, idle
+  // clients and their timers are frozen with it and wake up with sockets the
+  // database or its proxy has long since dropped: the production logs show
+  // "timeout exceeded when trying to connect" and "Connection terminated due
+  // to connection timeout" firing a few hundred milliseconds into the first
+  // request after an idle spell, far short of CONNECTION_TIMEOUT_MS. Vercel's
+  // helper keeps the instance awake (waitUntil) until released clients pass
+  // IDLE_TIMEOUT_MS and close, so the pool is empty when it suspends.
+  // Attached before the write guard so the guard stays the outermost
+  // `connect`, as its comments assume. Never fatal: if the helper refuses the
+  // pool, the app runs exactly as it did before.
+  try {
+    attachDatabasePool(created);
+  } catch (error) {
+    console.error("attachDatabasePool failed; continuing without it", error);
+  }
 
   // While an admin views the app as a participant, nothing is written
   // (docs/PLAN-impersonation.md §6.1). Every statement, `pool.query`
