@@ -76,6 +76,11 @@ import {
   isPaidOrderStatus,
   PAID_ORDER_STATUSES,
 } from "@/app/lib/orders/status-transitions";
+import {
+  getOrderPickupInfo,
+  type OrderPickupInfo,
+} from "@/app/lib/orders/pickup";
+import { fetchActiveFestivalWithDates } from "@/app/lib/festivals/actions";
 import { restoreEffectiveOrderStockInTx } from "@/app/lib/orders/cancellation";
 import { getEffectiveOrderLines } from "@/app/lib/orders/projection";
 import {
@@ -1048,15 +1053,29 @@ async function sendOrderReadyEmail(orderId: number) {
     ? `${baseUrl}/orders/${orderId}?token=${encodeURIComponent(order.guestOrderToken)}`
     : `${baseUrl}/my_orders?tab=ready`;
 
+  // The festival is extra detail: without it the email still goes out.
+  let pickup: OrderPickupInfo | null = null;
+  try {
+    pickup = getOrderPickupInfo(await fetchActiveFestivalWithDates());
+  } catch (festivalError) {
+    console.error(
+      "Failed to load the festival for order pickup",
+      festivalError,
+    );
+  }
+
   try {
     const result = await sendEmail({
       to: [recipientEmail],
       from: "Glitter Store <reservas@productoraglitter.com>",
-      subject: `Tu orden #${orderId} está lista para entregar`,
+      subject: pickup
+        ? `Tu orden #${orderId} está lista para retirar`
+        : `Tu orden #${orderId} está lista para entregar`,
       react: OrderReadyForUserEmailTemplate({
         customerName: recipientName,
         orderId: String(orderId),
         orderUrl,
+        pickup,
       }) as React.ReactElement,
     });
     assertSent(result);
