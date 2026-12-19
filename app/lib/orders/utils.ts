@@ -72,6 +72,10 @@ export function getOrderStatusLabel(status: OrderStatus): string {
       return "Cancelado";
     case "paid":
       return "Pagado";
+    case "preparing":
+      return "En preparación";
+    case "ready":
+      return "Listo para entregar";
     default:
       return "Desconocido";
   }

@@ -4,6 +4,8 @@ import {
   ClockIcon,
   CogIcon,
   CreditCardIcon,
+  PackageCheckIcon,
+  PackageIcon,
   type LucideIcon,
 } from "lucide-react";
 import { Badge } from "../ui/badge";
@@ -38,6 +40,16 @@ const STATUS_PRESENTATION: Record<OrderStatus, StatusPresentation> = {
     tone: "warning",
     icon: CreditCardIcon,
     pill: "text-amber-700 border-amber-200 bg-amber-50 dark:text-amber-300 dark:border-amber-900 dark:bg-amber-950/40",
+  },
+  preparing: {
+    tone: "info",
+    icon: PackageIcon,
+    pill: "text-indigo-700 border-indigo-200 bg-indigo-50 dark:text-indigo-300 dark:border-indigo-900 dark:bg-indigo-950/40",
+  },
+  ready: {
+    tone: "success",
+    icon: PackageCheckIcon,
+    pill: "text-teal-700 border-teal-200 bg-teal-50 dark:text-teal-300 dark:border-teal-900 dark:bg-teal-950/40",
   },
   delivered: {
     tone: "success",

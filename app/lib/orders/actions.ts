@@ -72,6 +72,8 @@ import { applyOrderAdjustment } from "@/app/lib/orders/adjustments";
 import {
   BULK_ORDER_STATUS_LIMIT,
   canTransitionOrderStatus,
+  isPaidOrderStatus,
+  PAID_ORDER_STATUSES,
 } from "@/app/lib/orders/status-transitions";
 import { restoreEffectiveOrderStockInTx } from "@/app/lib/orders/cancellation";
 import { getEffectiveOrderLines } from "@/app/lib/orders/projection";
@@ -1786,14 +1788,14 @@ async function fetchOrdersStats(
     // matching effective lines; `orders.total_amount` would leak the other
     // category's revenue on mixed orders.
     const revenueExpression = category
-      ? sql<number>`cast(coalesce(sum(${scopedRevenueSql(category)}) filter (where ${orders.status} in ('paid', 'delivered')), 0) as numeric(10,2))`
-      : sql<number>`cast(coalesce(sum(${orders.totalAmount}) filter (where ${orders.status} in ('paid', 'delivered')), 0) as numeric(10,2))`;
+      ? sql<number>`cast(coalesce(sum(${scopedRevenueSql(category)}) filter (where ${orders.status} in ('paid', 'preparing', 'ready', 'delivered')), 0) as numeric(10,2))`
+      : sql<number>`cast(coalesce(sum(${orders.totalAmount}) filter (where ${orders.status} in ('paid', 'preparing', 'ready', 'delivered')), 0) as numeric(10,2))`;
     const [result] = await db
       .select({
         totalOrders: sql<number>`cast(count(*) as integer)`,
         totalRevenue: revenueExpression,
         needsAttention: sql<number>`cast(count(*) filter (where ${orders.status} in ('pending', 'payment_verification')) as integer)`,
-        inProgress: sql<number>`cast(count(*) filter (where ${orders.status} = 'processing') as integer)`,
+        inProgress: sql<number>`cast(count(*) filter (where ${orders.status} in ('processing', 'preparing', 'ready')) as integer)`,
         delivered: sql<number>`cast(count(*) filter (where ${orders.status} = 'delivered') as integer)`,
         cancelled: sql<number>`cast(count(*) filter (where ${orders.status} = 'cancelled') as integer)`,
       })
@@ -2297,7 +2299,7 @@ export async function adminReturnOrder(rawInput: AdminReturnOrderInput) {
   const input = parsed.data;
   const order = await loadOrder(input.orderId);
   if (!order) return { success: false, message: "Pedido no encontrado." };
-  if (!["paid", "delivered"].includes(order.status)) {
+  if (!isPaidOrderStatus(order.status)) {
     return {
       success: false,
       message:
@@ -2338,7 +2340,7 @@ export async function adminReturnOrder(rawInput: AdminReturnOrderInput) {
       actorRole: "admin",
       expectedRevision: input.expectedRevision,
       reason: `Devolución: ${input.reason}`,
-      allowedStatuses: ["paid", "delivered"],
+      allowedStatuses: [...PAID_ORDER_STATUSES],
       items: validItems
         .filter((item) => item.adjustmentItemId == null)
         .map((item) => ({

@@ -10,6 +10,8 @@ const EMPTY_STATUS_COUNTS: OrderStatusCounts = {
   payment_verification: 0,
   processing: 0,
   paid: 0,
+  preparing: 0,
+  ready: 0,
   delivered: 0,
   cancelled: 0,
   all: 0,

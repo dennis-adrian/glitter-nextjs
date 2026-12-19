@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 
 import AdminReturnOrderForm from "@/app/components/organisms/orders/admin-return-order-form";
 import { fetchOrder } from "@/app/lib/orders/actions";
+import { isPaidOrderStatus } from "@/app/lib/orders/status-transitions";
 import { getCurrentUserProfile } from "@/app/lib/users/helpers";
 import { ScreenTitle } from "@/app/components/navbar/screen-bar";
 
@@ -14,7 +15,7 @@ export default async function AdminOrderReturnPage({
   if (!profile || profile.role !== "admin") redirect("/dashboard/store/orders");
   const { id } = await params;
   const order = await fetchOrder(Number(id));
-  if (!order || !["paid", "delivered"].includes(order.status)) notFound();
+  if (!order || !isPaidOrderStatus(order.status)) notFound();
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">

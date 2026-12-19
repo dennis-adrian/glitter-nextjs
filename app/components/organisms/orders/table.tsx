@@ -55,6 +55,8 @@ const STATUS_OPTIONS: { value: ActiveStatus; label: string }[] = [
   },
   { value: "processing", label: getOrderStatusLabel("processing") },
   { value: "paid", label: getOrderStatusLabel("paid") },
+  { value: "preparing", label: getOrderStatusLabel("preparing") },
+  { value: "ready", label: getOrderStatusLabel("ready") },
   { value: "delivered", label: getOrderStatusLabel("delivered") },
   { value: "cancelled", label: getOrderStatusLabel("cancelled") },
 ];
