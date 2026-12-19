@@ -48,6 +48,7 @@ import { sendEmail } from "@/app/vendors/resend";
 import { fetchAdminUsers } from "@/app/lib/users/queries";
 import { assertSent } from "@/app/vendors/resend-result";
 import OrderPaymentConfirmationForUserEmailTemplate from "@/app/emails/order-payment-confirmation-for-user";
+import OrderReadyForUserEmailTemplate from "@/app/emails/order-ready-for-user";
 import OrderVoucherSubmittedForAdminsEmailTemplate from "@/app/emails/order-voucher-submitted-for-admins";
 import { getVariantLabel } from "@/app/lib/products/variants";
 import type { RentalOrderFilter } from "@/app/lib/rentals/order-filters";
@@ -1029,6 +1030,41 @@ async function sendOrderPaymentConfirmationEmail(orderId: number) {
   }
 }
 
+async function sendOrderReadyEmail(orderId: number) {
+  // Runs inside after(), past the caller's own authorization.
+  const order = await loadOrder(orderId);
+  if (!order) return;
+
+  const recipientEmail = order.customer?.email ?? order.guestEmail;
+  if (!recipientEmail) return;
+
+  const recipientName =
+    order.customer?.displayName ??
+    order.customer?.firstName ??
+    order.guestName ??
+    "";
+  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000";
+  const orderUrl = order.guestOrderToken
+    ? `${baseUrl}/orders/${orderId}?token=${encodeURIComponent(order.guestOrderToken)}`
+    : `${baseUrl}/my_orders?tab=ready`;
+
+  try {
+    const result = await sendEmail({
+      to: [recipientEmail],
+      from: "Glitter Store <reservas@productoraglitter.com>",
+      subject: `Tu orden #${orderId} está lista para entregar`,
+      react: OrderReadyForUserEmailTemplate({
+        customerName: recipientName,
+        orderId: String(orderId),
+        orderUrl,
+      }) as React.ReactElement,
+    });
+    assertSent(result);
+  } catch (emailError) {
+    console.error("Failed to send order ready email", emailError);
+  }
+}
+
 export async function updateOrderStatus(
   orderId: number,
   status: OrderStatus,
@@ -1057,6 +1093,9 @@ export async function updateOrderStatus(
 
   if (status === "paid" && result.previousStatus !== "paid") {
     await sendOrderPaymentConfirmationEmail(orderId);
+  }
+  if (status === "ready") {
+    await sendOrderReadyEmail(orderId);
   }
 
   revalidateStoreOrderViews();
@@ -1144,6 +1183,7 @@ export async function bulkUpdateOrderStatus(
   const updatedIds: number[] = [];
   const failedIds: number[] = [];
   const newlyPaidIds: number[] = [];
+  const newlyReadyIds: number[] = [];
 
   // Sequential on purpose: each transition takes a row lock and cancellations
   // restore stock, so running them in parallel invites deadlocks on shared pools.
@@ -1159,16 +1199,20 @@ export async function bulkUpdateOrderStatus(
       if (nextStatus === "paid" && result.previousStatus !== "paid") {
         newlyPaidIds.push(target.id);
       }
+      if (nextStatus === "ready") newlyReadyIds.push(target.id);
     } else {
       failedIds.push(target.id);
     }
   }
 
-  if (newlyPaidIds.length > 0) {
+  if (newlyPaidIds.length > 0 || newlyReadyIds.length > 0) {
     // Emails go out after the response so a slow provider doesn't stall the UI.
     after(async () => {
       for (const orderId of newlyPaidIds) {
         await sendOrderPaymentConfirmationEmail(orderId);
+      }
+      for (const orderId of newlyReadyIds) {
+        await sendOrderReadyEmail(orderId);
       }
     });
   }
