@@ -10,6 +10,10 @@ export const getStatusColor = (status: OrderStatus) => {
       return "bg-purple-100 text-purple-800 border-purple-200 dark:bg-purple-900/40 dark:text-purple-200 dark:border-purple-900";
     case "processing":
       return "bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-900/40 dark:text-blue-200 dark:border-blue-900";
+    case "preparing":
+      return "bg-indigo-100 text-indigo-800 border-indigo-200 dark:bg-indigo-900/40 dark:text-indigo-200 dark:border-indigo-900";
+    case "ready":
+      return "bg-teal-100 text-teal-800 border-teal-200 dark:bg-teal-900/40 dark:text-teal-200 dark:border-teal-900";
     case "delivered":
       return "bg-green-100 text-green-800 border-green-200 dark:bg-green-900/40 dark:text-green-200 dark:border-green-900";
     case "cancelled":
@@ -29,6 +33,10 @@ export const getProgressColor = (status: OrderStatus): string => {
       return "bg-blue-500";
     case "paid":
       return "bg-amber-500";
+    case "preparing":
+      return "bg-indigo-500";
+    case "ready":
+      return "bg-teal-500";
     case "delivered":
       return "bg-green-500";
     case "cancelled":

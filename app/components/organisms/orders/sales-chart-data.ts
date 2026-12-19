@@ -1,4 +1,5 @@
 import type { OrderWithRelations } from "@/app/lib/orders/definitions";
+import { isPaidOrderStatus } from "@/app/lib/orders/status-transitions";
 import {
   toConcreteStoreCategory,
   type StoreCategoryScope,
@@ -114,7 +115,7 @@ export function buildSalesChartData({
         )
           ? 1
           : 0;
-    } else if (order.status === "paid" || order.status === "delivered") {
+    } else if (isPaidOrderStatus(order.status)) {
       value =
         concreteCategory == null
           ? order.totalAmount

@@ -30,6 +30,10 @@ export default function UpdateOrderStatusModal({
         return `¿Estás seguro que deseas aceptar el pedido #${order.id}?`;
       case "paid":
         return `¿Estás seguro que deseas confirmar el pago del pedido #${order.id}?`;
+      case "preparing":
+        return `¿Estás seguro que deseas marcar el pedido #${order.id} como en preparación?`;
+      case "ready":
+        return `¿Estás seguro que deseas marcar el pedido #${order.id} como listo para entregar?`;
       case "delivered":
         return `¿Estás seguro que deseas marcar el pedido #${order.id} como entregado?`;
       case "cancelled":

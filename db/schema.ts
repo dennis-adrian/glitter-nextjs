@@ -3598,6 +3598,10 @@ export const orderStatusEnum = pgEnum("order_status", [
   "processing",
   /** Order has been successfully paid for */
   "paid",
+  /** Paid order is being put together for the customer */
+  "preparing",
+  /** Paid order is put together and waiting to be handed over */
+  "ready",
   /** Customer has received the order */
   "delivered",
   /** Order was cancelled either by the user or system */

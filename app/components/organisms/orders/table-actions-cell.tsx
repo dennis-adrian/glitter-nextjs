@@ -5,6 +5,8 @@ import {
   CheckCheckIcon,
   CheckCircleIcon,
   MoreHorizontalIcon,
+  PackageCheckIcon,
+  PackageIcon,
   PencilIcon,
   RotateCcwIcon,
   TruckIcon,
@@ -15,7 +17,11 @@ import Link from "next/link";
 import AdminVoucherUploadDialog from "@/app/components/organisms/orders/admin-voucher-upload-dialog";
 import { Button } from "@/app/components/ui/button";
 import { OrderStatus, OrderWithRelations } from "@/app/lib/orders/definitions";
-import { canCancelOrderStatus } from "@/app/lib/orders/status-transitions";
+import {
+  canCancelOrderStatus,
+  canTransitionOrderStatus,
+  isPaidOrderStatus,
+} from "@/app/lib/orders/status-transitions";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -55,7 +61,7 @@ export function OrdersActionsCell({ order }: { order: OrderWithRelations }) {
               </Link>
             </DropdownMenuItem>
           )}
-          {["paid", "delivered"].includes(order.status) && (
+          {isPaidOrderStatus(order.status) && (
             <DropdownMenuItem asChild>
               <Link href={`/dashboard/store/orders/${order.id}/return`}>
                 <RotateCcwIcon className="mr-1 h-4 w-4" />
@@ -96,7 +102,29 @@ export function OrdersActionsCell({ order }: { order: OrderWithRelations }) {
               Marcar como pagado
             </DropdownMenuItem>
           )}
-          {order.status === "paid" && (
+          {canTransitionOrderStatus(order.status, "preparing") && (
+            <DropdownMenuItem
+              onClick={() => {
+                setActionStatus("preparing");
+                setOpenUpdateOrderStatusModal(true);
+              }}
+            >
+              <PackageIcon className="h-4 w-4 mr-1" />
+              Marcar en preparación
+            </DropdownMenuItem>
+          )}
+          {canTransitionOrderStatus(order.status, "ready") && (
+            <DropdownMenuItem
+              onClick={() => {
+                setActionStatus("ready");
+                setOpenUpdateOrderStatusModal(true);
+              }}
+            >
+              <PackageCheckIcon className="h-4 w-4 mr-1" />
+              Marcar como listo para entregar
+            </DropdownMenuItem>
+          )}
+          {canTransitionOrderStatus(order.status, "delivered") && (
             <DropdownMenuItem
               onClick={() => {
                 setActionStatus("delivered");

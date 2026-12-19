@@ -4,6 +4,8 @@ import {
   ChevronDownIcon,
   CheckCheckIcon,
   CheckCircleIcon,
+  PackageCheckIcon,
+  PackageIcon,
   TruckIcon,
   XIcon,
 } from "lucide-react";
@@ -60,10 +62,24 @@ const BULK_STATUS_ACTIONS: BulkStatusAction[] = [
       "Solo se pueden marcar como pagados los pedidos pendientes, con pago en verificación o en proceso.",
   },
   {
+    status: "preparing",
+    label: "Marcar en preparación",
+    icon: PackageIcon,
+    requirement: "Solo se pueden preparar pedidos pagados.",
+  },
+  {
+    status: "ready",
+    label: "Marcar como listo para entregar",
+    icon: PackageCheckIcon,
+    requirement:
+      "Solo se pueden marcar como listos los pedidos pagados o en preparación.",
+  },
+  {
     status: "delivered",
     label: "Marcar como entregado",
     icon: TruckIcon,
-    requirement: "Solo se pueden entregar pedidos ya pagados.",
+    requirement:
+      "Solo se pueden entregar pedidos pagados, en preparación o listos para entregar.",
   },
 ];
 

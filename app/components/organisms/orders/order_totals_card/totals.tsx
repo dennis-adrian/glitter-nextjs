@@ -38,6 +38,8 @@ const STATUS_ORDER: OrderStatus[] = [
   "payment_verification",
   "processing",
   "paid",
+  "preparing",
+  "ready",
   "delivered",
   "cancelled",
 ];
@@ -46,6 +48,8 @@ const STATUS_COLORS: Record<OrderStatus, string> = {
   payment_verification: "bg-sky-400",
   processing: "bg-blue-500",
   paid: "bg-amber-400",
+  preparing: "bg-indigo-400",
+  ready: "bg-teal-400",
   delivered: "bg-emerald-400",
   cancelled: "bg-red-400",
 };

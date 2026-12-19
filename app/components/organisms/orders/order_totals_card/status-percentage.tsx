@@ -13,6 +13,8 @@ import {
   ClockIcon,
   CogIcon,
   CreditCardIcon,
+  PackageCheckIcon,
+  PackageIcon,
   ScanIcon,
 } from "lucide-react";
 
@@ -36,6 +38,10 @@ export default function StatusPercentage({
         );
       case "processing":
         return <CogIcon className="h-4 w-4 text-blue-600" />;
+      case "preparing":
+        return <PackageIcon className="h-4 w-4 text-indigo-600" />;
+      case "ready":
+        return <PackageCheckIcon className="h-4 w-4 text-teal-600" />;
       case "delivered":
         return <CheckCircleIcon className="h-4 w-4 text-green-600" />;
       case "payment_verification":
