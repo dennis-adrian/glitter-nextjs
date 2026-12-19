@@ -630,6 +630,49 @@ describeDatabase("product import", () => {
     expect(owned.productId).toBe(pin.id);
   });
 
+  it("gives a product left without a cover its first photo, not the imported one", async () => {
+    const imported = await importRows(
+      [row(2, { name: "Gorra", slug: slug("gorra"), price: "1" })],
+      hidden,
+      [`${slug("gorra")}.jpg`],
+    );
+    if (!imported.success) throw new Error(imported.message);
+    const gorra = await fetchProduct("gorra");
+
+    // What deleting the cover used to leave behind: photos, none of them main.
+    const [existing, uploaded] = await db()
+      .insert(productImages)
+      .values([
+        {
+          imageUrl: `https://utfs.io/f/${tag}-existing`,
+          productId: gorra.id,
+          uploadStatus: "active",
+          sortOrder: 0,
+        },
+        { imageUrl: `https://utfs.io/f/${tag}-new` },
+      ])
+      .returning({ id: productImages.id });
+
+    const result = await actions.attachImportedProductImages({
+      slugs: imported.products.map((product) => product.slug),
+      images: [{ imageId: uploaded.id, fileName: `${slug("gorra")}.jpg` }],
+    });
+    expect(result).toMatchObject({ success: true, attached: 1 });
+
+    const images = await db()
+      .select()
+      .from(productImages)
+      .where(eq(productImages.productId, gorra.id));
+    expect(
+      images
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map((image) => [image.id, image.isMain, image.sortOrder]),
+    ).toEqual([
+      [existing.id, true, 0],
+      [uploaded.id, false, 1],
+    ]);
+  });
+
   it("copies imagen_url after the import, and a failed copy keeps the product", async () => {
     const imported = await importRows([
       row(2, {

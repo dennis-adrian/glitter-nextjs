@@ -1,5 +1,5 @@
 {
-  "id": "7e4df172-261d-407a-bf3e-5bfc792d6eb2",
+  "id": "5d3062cb-e474-4358-a9f1-9ce7fe3aec59",
   "prevId": "a7d64294-ca7f-4f4d-bfd2-6539b90d7d76",
   "version": "7",
   "dialect": "postgresql",
@@ -14745,6 +14745,13 @@
           "notNull": true,
           "default": false
         },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp",
@@ -15453,6 +15460,18 @@
         },
         "description": {
           "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "description_json": {
+          "name": "description_json",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "description_html": {
+          "name": "description_html",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -26033,8 +26052,6 @@
         "payment_verification",
         "processing",
         "paid",
-        "preparing",
-        "ready",
         "delivered",
         "cancelled"
       ]

@@ -22,6 +22,7 @@ type RichTextEditorProps = {
   editable?: boolean;
   uploadFile?: (file: File) => Promise<string>;
   className?: string;
+  formatting?: "full" | "basic";
 };
 
 export default function RichTextEditor(props: RichTextEditorProps) {

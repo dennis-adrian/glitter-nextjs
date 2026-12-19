@@ -2,8 +2,15 @@
 
 import { filterSuggestionItems, markdownToHTML } from "@blocknote/core";
 import {
+  BasicTextStyleButton,
+  BlockTypeSelect,
+  blockTypeSelectItems,
+  CreateLinkButton,
   DragHandleMenu,
   FilePanelController,
+  FormattingToolbar,
+  FormattingToolbarController,
+  useBlockNoteEditor,
   getDefaultReactSlashMenuItems,
   RemoveBlockItem,
   SideMenu,
@@ -44,7 +51,41 @@ type RichTextEditorInnerProps = {
   editable?: boolean;
   uploadFile?: (file: File, blockId?: string) => Promise<string>;
   className?: string;
+  /**
+   * "basic" offers only what the compact sanitizer keeps: block type, bold,
+   * italic and link. Underline, strike, colours and alignment are saved in
+   * the document but dropped from the HTML, so a surface that promises the
+   * reader sees what the admin sees must not offer them.
+   */
+  formatting?: "full" | "basic";
 };
+
+function BasicFormattingToolbar() {
+  const editor = useBlockNoteEditor();
+  return (
+    <FormattingToolbar>
+      <BlockTypeSelect
+        key="blockTypeSelect"
+        // A toggle heading exports as `<details>`, which the sanitizer drops.
+        items={blockTypeSelectItems(editor.dictionary).filter(
+          (item) => !item.props?.isToggleable,
+        )}
+      />
+      <BasicTextStyleButton basicTextStyle="bold" key="boldStyleButton" />
+      <BasicTextStyleButton basicTextStyle="italic" key="italicStyleButton" />
+      <CreateLinkButton key="createLinkButton" />
+    </FormattingToolbar>
+  );
+}
+
+/** Whether the key press is BlockNote's shortcut for underline, strike or code. */
+function isDroppedStyleShortcut(event: React.KeyboardEvent) {
+  if (!(event.metaKey || event.ctrlKey)) return false;
+  const key = event.key.toLowerCase();
+  return event.shiftKey
+    ? key === "s" || key === "x"
+    : key === "u" || key === "e";
+}
 
 /**
  * A comunicado's upload as BlockNote calls it. A paste or a drop (C4) first
@@ -206,7 +247,9 @@ export default function RichTextEditorInner({
   editable = true,
   uploadFile,
   className,
+  formatting = "full",
 }: RichTextEditorInnerProps) {
+  const isBasic = formatting === "basic";
   const { resolvedTheme } = useTheme();
   const isAnnouncement = variant === "announcement";
   // Comunicados offer "/" on desktop only, as the blog does; phones format
@@ -259,8 +302,8 @@ export default function RichTextEditorInner({
       theme={resolvedTheme === "dark" ? "dark" : "light"}
       slashMenu={false}
       // Comunicados format from `AnnouncementToolbar` alone.
-      formattingToolbar={!isAnnouncement}
-      sideMenu={!isAnnouncement}
+      formattingToolbar={!isAnnouncement && !isBasic}
+      sideMenu={!isAnnouncement && !isBasic}
       // Its default has an "Embed" tab, which would take any site's image.
       filePanel={!isAnnouncement}
       onChange={async () => {
@@ -278,15 +321,29 @@ export default function RichTextEditorInner({
           triggerCharacter="/"
           getItems={async (query) =>
             filterSuggestionItems(
-              getDefaultReactSlashMenuItems(editor).filter((item) =>
-                allowSlashItem(item, variant),
+              getDefaultReactSlashMenuItems(editor).filter(
+                (item) =>
+                  allowSlashItem(item, variant) &&
+                  // Toggle lists and headings: see `BasicFormattingToolbar`.
+                  !(
+                    isBasic &&
+                    /toggle/i.test((item as { key?: string }).key ?? "")
+                  ),
               ),
               query,
             )
           }
         />
       )}
-      {isAnnouncement && <SideMenuController sideMenu={AnnouncementSideMenu} />}
+      {/* Without "Colores", which neither keeps. */}
+      {(isAnnouncement || isBasic) && (
+        <SideMenuController sideMenu={AnnouncementSideMenu} />
+      )}
+      {isBasic && (
+        <FormattingToolbarController
+          formattingToolbar={BasicFormattingToolbar}
+        />
+      )}
       {isAnnouncement && (
         <FilePanelController filePanel={AnnouncementFilePanel} />
       )}
@@ -300,6 +357,15 @@ export default function RichTextEditorInner({
           "min-h-[220px] rounded-md border bg-background px-2 py-1",
           className,
         )}
+        onKeyDownCapture={
+          isBasic
+            ? (event) => {
+                if (!isDroppedStyleShortcut(event)) return;
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            : undefined
+        }
       >
         {view}
       </div>
