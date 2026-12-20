@@ -2346,6 +2346,13 @@
       "when": 1797652316978,
       "tag": "0335_order_status_preparing_ready",
       "breakpoints": true
+    },
+    {
+      "idx": 336,
+      "version": "7",
+      "when": 1797781764844,
+      "tag": "0336_session_ticket_attendee_email_name",
+      "breakpoints": true
     }
   ]
 }

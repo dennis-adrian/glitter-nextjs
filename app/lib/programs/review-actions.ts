@@ -11,10 +11,7 @@ import {
   sendPaymentApprovedEmail,
   sendVoucherChangesEmail,
 } from "@/app/lib/programs/notifications";
-import {
-  isDuplicateAttendeeTicketError,
-  REGISTRATION_BLOCKER_LABELS,
-} from "@/app/lib/programs/registration";
+import { isDuplicateAttendeeTicketError } from "@/app/lib/programs/registration";
 import {
   DEFAULT_APPROVAL_AUDIT_REASON,
   REVIEW_BLOCKER_LABELS,
@@ -70,6 +67,14 @@ const DECISION_EVENT = {
   reject: "rejected",
   request_changes: "changes_requested",
 } as const;
+
+/**
+ * Shown to the reviewer when approval would issue a second valid ticket to the
+ * same person for the same occurrence. The buyer-facing label ("Ya tenés una
+ * entrada…") reads as nonsense on an admin screen.
+ */
+const DUPLICATE_ATTENDEE_REVIEW_MESSAGE =
+  "Esta persona ya tiene una entrada válida para este horario en otra compra: es la misma cuenta, o el mismo nombre y correo. Revisa si es un pago duplicado.";
 
 const DECISION_MESSAGE: Record<ReviewDecision, string> = {
   approve: "Pago aprobado y entradas emitidas",
@@ -341,17 +346,16 @@ export async function reviewPurchase(
     };
   } catch (error) {
     /**
-     * Issuance can hit the partial unique index on
-     * `(occurrenceId, lower(attendeeEmail))` when the buyer already holds a
-     * valid ticket for the same occurrence through another purchase. That is a
-     * real, actionable state — not an outage — so it gets the same message the
-     * free path gives rather than "try again", which would never work.
+     * Issuance can hit a "one person, one seat" index when the same person —
+     * the same account, or the same name and address — already holds a valid
+     * ticket for the occurrence through another purchase. Checkout only looks
+     * at issued tickets, so two purchases still in review both get this far.
+     * That is a real, actionable state — not an outage — so it is named
+     * rather than answered with "try again", which would never work. Worded
+     * for the admin reading it, not the buyer.
      */
     if (isDuplicateAttendeeTicketError(error)) {
-      return {
-        success: false,
-        message: REGISTRATION_BLOCKER_LABELS.already_registered,
-      };
+      return { success: false, message: DUPLICATE_ATTENDEE_REVIEW_MESSAGE };
     }
 
     console.error("Purchase review failed", {

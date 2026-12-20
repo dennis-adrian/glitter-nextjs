@@ -145,9 +145,9 @@ export function resolveAttendeeIdentity(
 }
 
 /**
- * Whether a database error is the partial unique index on
- * `(occurrenceId, lower(attendeeEmail))` — "one person, one seat per
- * occurrence" firing across purchases.
+ * Whether a database error is one of the partial unique indexes behind "one
+ * person, one seat per occurrence" — the account one, or the address-and-name
+ * one — firing across purchases.
  *
  * Both the free-registration insert and the approval issuance can hit it, so
  * the detector lives here rather than in either action. Walks the `cause`

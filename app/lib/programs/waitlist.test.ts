@@ -201,7 +201,7 @@ describe("isDuplicateWaitlistEntryError", () => {
     // otherwise a real fault is reported to the buyer as "already waiting".
     expect(
       isDuplicateWaitlistEntryError(
-        pgError("session_tickets_occurrence_attendee_email_idx"),
+        pgError("session_tickets_occurrence_attendee_email_name_idx"),
       ),
     ).toBe(false);
     expect(

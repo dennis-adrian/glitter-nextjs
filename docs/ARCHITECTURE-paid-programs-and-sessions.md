@@ -534,7 +534,9 @@ Uniqueness enforcing "one person, one seat per occurrence" _across purchases_ (P
 
 - Partial unique index on `(occurrenceId, attendeeUserId) WHERE status = 'valid' AND
 attendeeUserId IS NOT NULL`.
-- Partial unique index on `(occurrenceId, lower(attendeeEmail)) WHERE status = 'valid'`.
+- Partial unique index on `(occurrenceId, lower(attendeeEmail), lower(btrim(attendeeName))) WHERE
+status = 'valid'`. An address alone is not a person: a parent enrolls several children under one
+  email, one purchase per child, each under the child's name.
 
 Check: `status <> 'cancelled' OR cancelledAt IS NOT NULL`.
 

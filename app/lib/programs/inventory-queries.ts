@@ -164,17 +164,23 @@ export async function fetchAvailabilityForOccurrences(
  * The partial unique indexes on `session_tickets` are the real guarantee; this
  * exists so the buyer gets "you already have a ticket" instead of a constraint
  * violation.
+ *
+ * A guest is an address plus a name, matching the index: one email can hold
+ * several seats as long as each is for a different person, which is how a
+ * parent enrolls more than one child. An account is still one seat.
  */
 export async function hasValidTicketFor(
   executor: Executor,
   occurrenceId: number,
-  attendee: { userId: number | null; email: string },
+  attendee: { userId: number | null; name: string; email: string },
 ): Promise<boolean> {
+  const matchesNamedAddress = sql`(lower(${sessionTickets.attendeeEmail}) = lower(${attendee.email})
+    AND lower(btrim(${sessionTickets.attendeeName})) = lower(btrim(${attendee.name})))`;
   const matchesAttendee =
     attendee.userId !== null
       ? sql`(${sessionTickets.attendeeUserId} = ${attendee.userId}
-             OR lower(${sessionTickets.attendeeEmail}) = lower(${attendee.email}))`
-      : sql`lower(${sessionTickets.attendeeEmail}) = lower(${attendee.email})`;
+             OR ${matchesNamedAddress})`
+      : matchesNamedAddress;
 
   const rows = await executor
     .select({ id: sessionTickets.id })
