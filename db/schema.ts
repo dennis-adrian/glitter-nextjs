@@ -7001,8 +7001,15 @@ export const sessionTickets = pgTable(
     uniqueIndex("session_tickets_occurrence_attendee_user_idx")
       .on(t.occurrenceId, t.attendeeUserId)
       .where(sql`${t.status} = 'valid' AND ${t.attendeeUserId} IS NOT NULL`),
-    uniqueIndex("session_tickets_occurrence_attendee_email_idx")
-      .on(t.occurrenceId, sql`lower(${t.attendeeEmail})`)
+    // A person is an address plus a name, not an address alone: a parent
+    // enrolls each child under the one email they have. The name is what
+    // still catches the same person buying the same seat twice.
+    uniqueIndex("session_tickets_occurrence_attendee_email_name_idx")
+      .on(
+        t.occurrenceId,
+        sql`lower(${t.attendeeEmail})`,
+        sql`lower(btrim(${t.attendeeName}))`,
+      )
       .where(sql`${t.status} = 'valid'`),
     index("session_tickets_occurrence_status_idx").on(t.occurrenceId, t.status),
     check(

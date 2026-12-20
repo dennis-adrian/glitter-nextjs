@@ -17,9 +17,10 @@ type Executor = typeof db | DbTx;
  *
  * `.invalid` is reserved by RFC 2606 and can never resolve, so a scrubbed
  * address cannot accidentally reach a real inbox. The row id is folded in
- * because `session_tickets` carries a partial unique index on
- * `(occurrenceId, lower(attendeeEmail))` — a shared placeholder would collide
- * as soon as two deleted people had held seats in the same occurrence.
+ * because `session_tickets` carries a partial unique index on the address and
+ * the name, and every scrubbed ticket shares one name — a shared placeholder
+ * address would collide as soon as two deleted people had held seats in the
+ * same occurrence.
  */
 const ANONYMOUS_NAME = "Perfil eliminado";
 const anonymousEmail = (rowId: number) =>

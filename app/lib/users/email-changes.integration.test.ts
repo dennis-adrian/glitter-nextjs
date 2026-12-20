@@ -185,6 +185,7 @@ async function makeTicket(
     occurrence: { sessionId: number; occurrenceId: number };
     userId: number | null;
     email: string;
+    name?: string;
     status?: "valid" | "cancelled";
   },
   // A rival's own connection, for a checkout that has not committed.
@@ -238,7 +239,7 @@ async function makeTicket(
       status: input.status ?? "valid",
       cancelledAt: input.status === "cancelled" ? now : null,
       attendeeUserId: input.userId,
-      attendeeName: "Asistente",
+      attendeeName: input.name ?? "Asistente",
       attendeeEmail: input.email,
     })
     .returning({ id: sessionTickets.id });
@@ -1336,14 +1337,15 @@ describeDatabase("changing the address a person signs in with", () => {
       const { user, newEmail, changeId } = await begun();
       const free = await makeOccurrence();
       const blocked = await makeOccurrence();
+      const shared = await makeOccurrence();
       const past = await makeOccurrence();
       const moved = await makeTicket({
         occurrence: free,
         userId: user.id,
         email: user.email,
       });
-      // A guest already holds a seat here under the new address, upper-cased:
-      // the index is on lower(attendee_email).
+      // A guest already holds a seat here under the new address and the same
+      // name, upper-cased: the index is on lower(attendee_email).
       const guest = await makeTicket({
         occurrence: blocked,
         userId: null,
@@ -1351,6 +1353,19 @@ describeDatabase("changing the address a person signs in with", () => {
       });
       const stuck = await makeTicket({
         occurrence: blocked,
+        userId: user.id,
+        email: user.email,
+      });
+      // Someone else's seat under the new address is no collision: the index
+      // is on the address and the name.
+      await makeTicket({
+        occurrence: shared,
+        userId: null,
+        email: newEmail,
+        name: "Otra Persona",
+      });
+      const alongside = await makeTicket({
+        occurrence: shared,
         userId: user.id,
         email: user.email,
       });
@@ -1369,6 +1384,7 @@ describeDatabase("changing the address a person signs in with", () => {
       expect(await emailOf(user.id)).toBe(newEmail);
       expect(await ticketEmail(moved)).toBe(newEmail);
       expect(await ticketEmail(stuck)).toBe(user.email);
+      expect(await ticketEmail(alongside)).toBe(newEmail);
       expect(await ticketEmail(guest)).toBe(newEmail.toUpperCase());
       expect(await ticketEmail(cancelled)).toBe(user.email);
     });

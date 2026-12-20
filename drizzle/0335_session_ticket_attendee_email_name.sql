@@ -1,0 +1,2 @@
+DROP INDEX "session_tickets_occurrence_attendee_email_idx";--> statement-breakpoint
+CREATE UNIQUE INDEX "session_tickets_occurrence_attendee_email_name_idx" ON "session_tickets" USING btree ("occurrence_id",lower("attendee_email"),lower(btrim("attendee_name"))) WHERE "session_tickets"."status" = 'valid';

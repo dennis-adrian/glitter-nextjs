@@ -36,7 +36,8 @@ import {
 type EmailChangeTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 const USERS_EMAIL_UNIQUE = "users_email_unique";
-const TICKET_EMAIL_UNIQUE = "session_tickets_occurrence_attendee_email_idx";
+const TICKET_EMAIL_UNIQUE =
+  "session_tickets_occurrence_attendee_email_name_idx";
 export const EMAIL_TAKEN_ERROR = `sqlstate=23505 constraint=${USERS_EMAIL_UNIQUE}`;
 
 /**
@@ -475,8 +476,8 @@ export async function completeEmailChange(
 
   // The ticket's own copy of the address is what the roster and the door
   // search show. A guest ticket for the same occurrence may already hold the
-  // new one; that ticket keeps the old address rather than break the
-  // one-seat-per-address index. The day-of reminder is not affected: for a
+  // new one under the same name; that ticket keeps the old address rather than
+  // break the one-seat-per-person index. The day-of reminder is not affected: for a
   // ticket with an account it reads the profile.
   try {
     // A savepoint: the check cannot see a guest checkout that has not
@@ -493,6 +494,7 @@ export async function completeEmailChange(
               and other.id <> ticket.id
               and other.status = 'valid'
               and lower(other.attendee_email) = ${newEmail}
+              and lower(btrim(other.attendee_name)) = lower(btrim(ticket.attendee_name))
           )
       `),
     );
