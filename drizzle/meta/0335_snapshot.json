@@ -1,5 +1,5 @@
 {
-  "id": "a50124c0-df58-43c5-9dda-9ff1eb289419",
+  "id": "0dd1c00e-ce22-4c3a-811e-2a728cf86497",
   "prevId": "5d3062cb-e474-4358-a9f1-9ce7fe3aec59",
   "version": "7",
   "dialect": "postgresql",
@@ -20467,8 +20467,8 @@
           "method": "btree",
           "with": {}
         },
-        "session_tickets_occurrence_attendee_email_name_idx": {
-          "name": "session_tickets_occurrence_attendee_email_name_idx",
+        "session_tickets_occurrence_attendee_email_idx": {
+          "name": "session_tickets_occurrence_attendee_email_idx",
           "columns": [
             {
               "expression": "occurrence_id",
@@ -20478,12 +20478,6 @@
             },
             {
               "expression": "lower(\"attendee_email\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "lower(btrim(\"attendee_name\"))",
               "asc": true,
               "isExpression": true,
               "nulls": "last"
@@ -26058,6 +26052,8 @@
         "payment_verification",
         "processing",
         "paid",
+        "preparing",
+        "ready",
         "delivered",
         "cancelled"
       ]

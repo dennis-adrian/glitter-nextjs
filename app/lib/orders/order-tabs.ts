@@ -2,6 +2,8 @@ export const ORDER_TAB_VALUES = [
   "pending",
   "payment_verification",
   "paid",
+  "preparing",
+  "ready",
   "delivered",
   "cancelled",
 ] as const;

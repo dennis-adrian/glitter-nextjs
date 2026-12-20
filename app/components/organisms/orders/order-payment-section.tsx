@@ -96,6 +96,28 @@ export default function OrderPaymentSection({
     );
   }
 
+  if (status === "ready") {
+    return (
+      <StatusCard
+        icon={<CheckCircle2Icon className="h-5 w-5 text-green-600" />}
+        title="Pedido listo para entregar"
+        description="Tu pedido ya está listo. Coordinaremos la entrega contigo."
+        color="green"
+      />
+    );
+  }
+
+  if (status === "preparing") {
+    return (
+      <StatusCard
+        icon={<ClockIcon className="h-5 w-5 text-blue-500" />}
+        title="Pedido en preparación"
+        description="Tu pago fue verificado y estamos preparando tu pedido."
+        color="blue"
+      />
+    );
+  }
+
   if (status === "paid") {
     return (
       <StatusCard

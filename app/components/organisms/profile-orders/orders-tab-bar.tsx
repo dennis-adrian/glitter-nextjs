@@ -14,6 +14,8 @@ const ORDER_TAB_LABELS: Record<OrderTabValue, string> = {
   pending: "Pendientes",
   payment_verification: "En verificación",
   paid: "Pagados",
+  preparing: "En preparación",
+  ready: "Listos",
   delivered: "Entregados",
   cancelled: "Cancelados",
 };

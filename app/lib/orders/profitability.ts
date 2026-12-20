@@ -142,7 +142,7 @@ export function ordersProfitabilityQuery(
     from order_items oi
     inner join orders o
       on o.id = oi.order_id
-      and o.status in ('paid', 'delivered')
+      and o.status in ('paid', 'preparing', 'ready', 'delivered')
     inner join products p on p.id = oi.product_id
     left join (
       select
@@ -178,7 +178,7 @@ export function ordersProfitabilityQuery(
     inner join order_adjustments oa on oa.id = oai.adjustment_id
     inner join orders o
       on o.id = oa.order_id
-      and o.status in ('paid', 'delivered')
+      and o.status in ('paid', 'preparing', 'ready', 'delivered')
     where oai.base_order_item_id is null
       and oai.transaction_type = 'purchase'
     group by

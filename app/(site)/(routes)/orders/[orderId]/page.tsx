@@ -184,6 +184,33 @@ export default async function GuestOrderPage(props: {
           </Card>
         )}
 
+        {order.status === "preparing" && (
+          <Card className="border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/40">
+            <CardContent className="p-6">
+              <Heading level={4} className="text-blue-800 dark:text-blue-200">
+                Estamos preparando tu pedido
+              </Heading>
+              <p className="text-sm text-blue-900 dark:text-blue-100 mt-2">
+                Tu pago fue verificado y tu pedido está en preparación.
+              </p>
+            </CardContent>
+          </Card>
+        )}
+
+        {order.status === "ready" && (
+          <Card className="border-green-200 bg-green-50 dark:border-green-900 dark:bg-green-950/40">
+            <CardContent className="p-6">
+              <Heading level={4} className="text-green-800 dark:text-green-200">
+                ¡Tu pedido está listo!
+              </Heading>
+              <p className="text-sm text-green-900 dark:text-green-100 mt-2">
+                Tu pedido ya está listo para entregar. Coordinaremos la entrega
+                contigo.
+              </p>
+            </CardContent>
+          </Card>
+        )}
+
         {order.status === "delivered" && (
           <Card className="border-green-200 bg-green-50 dark:border-green-900 dark:bg-green-950/40">
             <CardContent className="p-6">

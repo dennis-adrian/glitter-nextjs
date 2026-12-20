@@ -22,6 +22,7 @@ import {
   fetchOrderActivity,
   fetchOrderReturns,
 } from "@/app/lib/orders/actions";
+import { isPaidOrderStatus } from "@/app/lib/orders/status-transitions";
 import OrderBundleGroupRow from "@/app/components/molecules/order-bundle-group";
 import {
   getOrderItemDisplayName,
@@ -179,7 +180,7 @@ export default async function OrderDetailPage({
               Modificar pedido
             </Link>
           )}
-          {["paid", "delivered"].includes(order.status) && (
+          {isPaidOrderStatus(order.status) && (
             <Link
               href={`/dashboard/store/orders/${order.id}/return`}
               className="text-sm font-medium text-primary hover:underline"

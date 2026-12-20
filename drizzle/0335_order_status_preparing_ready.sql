@@ -1,0 +1,2 @@
+ALTER TYPE "public"."order_status" ADD VALUE IF NOT EXISTS 'preparing' BEFORE 'delivered';--> statement-breakpoint
+ALTER TYPE "public"."order_status" ADD VALUE IF NOT EXISTS 'ready' BEFORE 'delivered';

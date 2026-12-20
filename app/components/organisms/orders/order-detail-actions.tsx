@@ -8,6 +8,8 @@ import {
   BanIcon,
   CheckCheckIcon,
   CheckCircleIcon,
+  PackageCheckIcon,
+  PackageIcon,
   TruckIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -39,6 +41,18 @@ function getPrimaryAction(status: OrderStatus): PrimaryAction | null {
         newStatus: "paid",
       };
     case "paid":
+      return {
+        label: "Marcar en preparación",
+        icon: PackageIcon,
+        newStatus: "preparing",
+      };
+    case "preparing":
+      return {
+        label: "Marcar como listo para entregar",
+        icon: PackageCheckIcon,
+        newStatus: "ready",
+      };
+    case "ready":
       return {
         label: "Marcar como entregado",
         icon: TruckIcon,

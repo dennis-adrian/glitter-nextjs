@@ -48,6 +48,7 @@ import { sendEmail } from "@/app/vendors/resend";
 import { fetchAdminUsers } from "@/app/lib/users/queries";
 import { assertSent } from "@/app/vendors/resend-result";
 import OrderPaymentConfirmationForUserEmailTemplate from "@/app/emails/order-payment-confirmation-for-user";
+import OrderReadyForUserEmailTemplate from "@/app/emails/order-ready-for-user";
 import OrderVoucherSubmittedForAdminsEmailTemplate from "@/app/emails/order-voucher-submitted-for-admins";
 import { getVariantLabel } from "@/app/lib/products/variants";
 import type { RentalOrderFilter } from "@/app/lib/rentals/order-filters";
@@ -72,7 +73,14 @@ import { applyOrderAdjustment } from "@/app/lib/orders/adjustments";
 import {
   BULK_ORDER_STATUS_LIMIT,
   canTransitionOrderStatus,
+  isPaidOrderStatus,
+  PAID_ORDER_STATUSES,
 } from "@/app/lib/orders/status-transitions";
+import {
+  getOrderPickupInfo,
+  type OrderPickupInfo,
+} from "@/app/lib/orders/pickup";
+import { fetchActiveFestivalWithDates } from "@/app/lib/festivals/actions";
 import { restoreEffectiveOrderStockInTx } from "@/app/lib/orders/cancellation";
 import { getEffectiveOrderLines } from "@/app/lib/orders/projection";
 import {
@@ -1027,6 +1035,55 @@ async function sendOrderPaymentConfirmationEmail(orderId: number) {
   }
 }
 
+async function sendOrderReadyEmail(orderId: number) {
+  // Runs inside after(), past the caller's own authorization.
+  const order = await loadOrder(orderId);
+  if (!order) return;
+
+  const recipientEmail = order.customer?.email ?? order.guestEmail;
+  if (!recipientEmail) return;
+
+  const recipientName =
+    order.customer?.displayName ??
+    order.customer?.firstName ??
+    order.guestName ??
+    "";
+  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000";
+  const orderUrl = order.guestOrderToken
+    ? `${baseUrl}/orders/${orderId}?token=${encodeURIComponent(order.guestOrderToken)}`
+    : `${baseUrl}/my_orders?tab=ready`;
+
+  // The festival is extra detail: without it the email still goes out.
+  let pickup: OrderPickupInfo | null = null;
+  try {
+    pickup = getOrderPickupInfo(await fetchActiveFestivalWithDates());
+  } catch (festivalError) {
+    console.error(
+      "Failed to load the festival for order pickup",
+      festivalError,
+    );
+  }
+
+  try {
+    const result = await sendEmail({
+      to: [recipientEmail],
+      from: "Glitter Store <reservas@productoraglitter.com>",
+      subject: pickup
+        ? `Tu orden #${orderId} está lista para retirar`
+        : `Tu orden #${orderId} está lista para entregar`,
+      react: OrderReadyForUserEmailTemplate({
+        customerName: recipientName,
+        orderId: String(orderId),
+        orderUrl,
+        pickup,
+      }) as React.ReactElement,
+    });
+    assertSent(result);
+  } catch (emailError) {
+    console.error("Failed to send order ready email", emailError);
+  }
+}
+
 export async function updateOrderStatus(
   orderId: number,
   status: OrderStatus,
@@ -1055,6 +1112,9 @@ export async function updateOrderStatus(
 
   if (status === "paid" && result.previousStatus !== "paid") {
     await sendOrderPaymentConfirmationEmail(orderId);
+  }
+  if (status === "ready") {
+    await sendOrderReadyEmail(orderId);
   }
 
   revalidateStoreOrderViews();
@@ -1142,6 +1202,7 @@ export async function bulkUpdateOrderStatus(
   const updatedIds: number[] = [];
   const failedIds: number[] = [];
   const newlyPaidIds: number[] = [];
+  const newlyReadyIds: number[] = [];
 
   // Sequential on purpose: each transition takes a row lock and cancellations
   // restore stock, so running them in parallel invites deadlocks on shared pools.
@@ -1157,16 +1218,20 @@ export async function bulkUpdateOrderStatus(
       if (nextStatus === "paid" && result.previousStatus !== "paid") {
         newlyPaidIds.push(target.id);
       }
+      if (nextStatus === "ready") newlyReadyIds.push(target.id);
     } else {
       failedIds.push(target.id);
     }
   }
 
-  if (newlyPaidIds.length > 0) {
+  if (newlyPaidIds.length > 0 || newlyReadyIds.length > 0) {
     // Emails go out after the response so a slow provider doesn't stall the UI.
     after(async () => {
       for (const orderId of newlyPaidIds) {
         await sendOrderPaymentConfirmationEmail(orderId);
+      }
+      for (const orderId of newlyReadyIds) {
+        await sendOrderReadyEmail(orderId);
       }
     });
   }
@@ -1786,14 +1851,14 @@ async function fetchOrdersStats(
     // matching effective lines; `orders.total_amount` would leak the other
     // category's revenue on mixed orders.
     const revenueExpression = category
-      ? sql<number>`cast(coalesce(sum(${scopedRevenueSql(category)}) filter (where ${orders.status} in ('paid', 'delivered')), 0) as numeric(10,2))`
-      : sql<number>`cast(coalesce(sum(${orders.totalAmount}) filter (where ${orders.status} in ('paid', 'delivered')), 0) as numeric(10,2))`;
+      ? sql<number>`cast(coalesce(sum(${scopedRevenueSql(category)}) filter (where ${orders.status} in ('paid', 'preparing', 'ready', 'delivered')), 0) as numeric(10,2))`
+      : sql<number>`cast(coalesce(sum(${orders.totalAmount}) filter (where ${orders.status} in ('paid', 'preparing', 'ready', 'delivered')), 0) as numeric(10,2))`;
     const [result] = await db
       .select({
         totalOrders: sql<number>`cast(count(*) as integer)`,
         totalRevenue: revenueExpression,
         needsAttention: sql<number>`cast(count(*) filter (where ${orders.status} in ('pending', 'payment_verification')) as integer)`,
-        inProgress: sql<number>`cast(count(*) filter (where ${orders.status} = 'processing') as integer)`,
+        inProgress: sql<number>`cast(count(*) filter (where ${orders.status} in ('processing', 'preparing', 'ready')) as integer)`,
         delivered: sql<number>`cast(count(*) filter (where ${orders.status} = 'delivered') as integer)`,
         cancelled: sql<number>`cast(count(*) filter (where ${orders.status} = 'cancelled') as integer)`,
       })
@@ -2297,7 +2362,7 @@ export async function adminReturnOrder(rawInput: AdminReturnOrderInput) {
   const input = parsed.data;
   const order = await loadOrder(input.orderId);
   if (!order) return { success: false, message: "Pedido no encontrado." };
-  if (!["paid", "delivered"].includes(order.status)) {
+  if (!isPaidOrderStatus(order.status)) {
     return {
       success: false,
       message:
@@ -2338,7 +2403,7 @@ export async function adminReturnOrder(rawInput: AdminReturnOrderInput) {
       actorRole: "admin",
       expectedRevision: input.expectedRevision,
       reason: `Devolución: ${input.reason}`,
-      allowedStatuses: ["paid", "delivered"],
+      allowedStatuses: [...PAID_ORDER_STATUSES],
       items: validItems
         .filter((item) => item.adjustmentItemId == null)
         .map((item) => ({

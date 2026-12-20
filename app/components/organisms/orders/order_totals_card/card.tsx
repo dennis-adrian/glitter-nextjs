@@ -120,6 +120,28 @@ export default function OrderTotalsCard({ product }: OrderTotalsCardProps) {
               />
             )}
 
+            {product.totals.preparing && product.totals.preparing > 0 && (
+              <StatusPercentage
+                status="preparing"
+                percentage={calculatePercentage(
+                  product.totals.preparing,
+                  product.allTotalsSum,
+                )}
+                total={product.totals.preparing}
+              />
+            )}
+
+            {product.totals.ready && product.totals.ready > 0 && (
+              <StatusPercentage
+                status="ready"
+                percentage={calculatePercentage(
+                  product.totals.ready,
+                  product.allTotalsSum,
+                )}
+                total={product.totals.ready}
+              />
+            )}
+
             {product.totals.delivered && product.totals.delivered > 0 && (
               <StatusPercentage
                 status="delivered"
