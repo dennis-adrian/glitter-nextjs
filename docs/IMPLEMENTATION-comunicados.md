@@ -2549,7 +2549,7 @@ Asked for by Dennis on 2026-12-22, first for a satisfaction survey after Glitter
 **Open for Dennis**
 
 - A ticket with `number_of_visitors > 1` is one email, to whoever registered.
-- `SURVEY_DESTINATIONS` ships empty: the first survey needs its form's address added.
+- `SURVEY_DESTINATIONS` is edited in code: a new survey, or a form that moves, needs a deploy.
 
 ---
 

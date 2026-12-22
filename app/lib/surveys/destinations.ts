@@ -7,7 +7,10 @@
  * One entry per survey, added in code: `slug` is what the comunicado's
  * button names (`/survey/calurosa-navidad-2026`), `url` the form.
  */
-export const SURVEY_DESTINATIONS: Readonly<Record<string, string>> = {};
+export const SURVEY_DESTINATIONS: Readonly<Record<string, string>> = {
+  "calurosa-navidad-2026":
+    "https://docs.google.com/forms/d/e/1FAIpQLScIKOK9R1O201h9mZFpWNbboxLuAjvlPZa91Ug-C9dZyGxPyQ/viewform",
+};
 
 /** Lowercase words joined by hyphens: nothing to encode, nothing to guess. */
 export const SURVEY_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
