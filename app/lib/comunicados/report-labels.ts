@@ -320,6 +320,22 @@ export function audienceSourcesText(summary: ComunicadoAudienceSummary) {
 }
 
 /**
+ * A survey's record (§L8), from the summary frozen at send: "Fue una
+ * encuesta sobre Glitter Navidad 2026: también llegó a quienes no habían
+ * marcado «Quiero recibir novedades»." Null for anything else.
+ */
+export function visitorSurveyRecordText(
+  summary: ComunicadoAudienceSummary | null,
+) {
+  if (!summary || summary.visitorScope !== "festival_checkin") return null;
+  if (!summary.visitorSurvey) return null;
+  const about = summary.visitorFestival
+    ? ` sobre ${summary.visitorFestival.name}`
+    : "";
+  return `Fue una encuesta${about}: también llegó a quienes no habían marcado «Quiero recibir novedades».`;
+}
+
+/**
  * The essential record (B7): "Correo esencial · Confirmados · Glitter
  * Navidad 2026 · lo confirmó Dennis el sáb, 24 oct, 10:11 AM · «…» · 30
  * personas dadas de baja de los anuncios lo recibieron igual · 4 sin correos

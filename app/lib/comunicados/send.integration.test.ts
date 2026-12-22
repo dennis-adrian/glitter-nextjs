@@ -1836,6 +1836,7 @@ describeDatabase("starting a comunicado send", () => {
       expect(result.confirmation).toEqual({
         comunicadoId: id,
         audienceKind: "users",
+        visitor: null,
         version: 1,
         title: "Cambio de horario de armado",
         sendEmail: true,

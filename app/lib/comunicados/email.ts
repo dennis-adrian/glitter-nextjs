@@ -60,6 +60,11 @@ export type ComunicadoEmailInput = {
    * replies go to the team's inbox.
    */
   visitors?: boolean;
+  /**
+   * A survey to who checked in at this festival (§L8): the footer names it
+   * in place of the visitor note.
+   */
+  surveyFestivalName?: string | null;
   /** `publicBaseUrl()`, which the caller has already checked. */
   baseUrl: string;
 };
@@ -107,6 +112,7 @@ export async function renderComunicadoEmail(
       unsubscribeUrl: input.unsubscribeUrl,
       essentialFestivalName: input.essentialFestivalName,
       visitors: input.visitors === true,
+      surveyFestivalName: input.surveyFestivalName,
       baseUrl: input.baseUrl,
     }),
   );

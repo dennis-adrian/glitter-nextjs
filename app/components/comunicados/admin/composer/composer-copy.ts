@@ -1,5 +1,6 @@
 import type { ComunicadoAudiencePreview } from "@/app/lib/comunicados/audience";
 import {
+  type ComunicadoVisitorScopeKind,
   COMUNICADO_ESSENTIAL_REASON_MIN,
   COMUNICADO_MAX_RECIPIENTS,
   COMUNICADO_TEXT_MAX,
@@ -165,6 +166,8 @@ export type ReadinessInput = {
   audienceEmpty: boolean;
   action: { enabled: boolean; label: string; path: string };
   essential: { on: boolean; reason: string };
+  /** To who checked in at a festival, with none picked yet (§L8). */
+  visitorFestivalMissing?: boolean;
 };
 
 /**
@@ -179,6 +182,7 @@ export function missingForSend(input: ReadinessInput): string[] {
   if (!input.title.trim()) missing.push("un título");
   if (!input.text.trim()) missing.push("el texto");
   if (input.audienceEmpty) missing.push("al menos un destinatario");
+  if (input.visitorFestivalMissing) missing.push("el festival del check-in");
   if (input.action.enabled) {
     const label = input.action.label.trim();
     const path = input.action.path.trim();
@@ -213,6 +217,7 @@ export function addressCountText(count: number) {
 export function visitorReachText(
   preview: ComunicadoAudiencePreview,
   env: ComposerEnv,
+  scope: ComunicadoVisitorScopeKind = "all",
 ) {
   if (!preview.narrowed) {
     return preview.willReceive === 1
@@ -225,5 +230,33 @@ export function visitorReachText(
       : `lo recibirían ${fmt(preview.willReceive)} administradores`;
   const tail =
     env === "development" ? " En desarrollo no se envían correos." : "";
-  return `Estás en un entorno de prueba: ${reach} en lugar de las ${addressCountText(preview.eligible)} de visitantes y compradores.${tail}`;
+  const whose =
+    scope === "festival_checkin"
+      ? "de quienes hicieron check-in"
+      : "de visitantes y compradores";
+  return `Estás en un entorno de prueba: ${reach} en lugar de las ${addressCountText(preview.eligible)} ${whose}.${tail}`;
+}
+
+/** Under the audience's name: whom the chosen option covers (§L8). */
+export function visitorScopeHelpText(scope: ComunicadoVisitorScopeKind) {
+  return scope === "festival_checkin"
+    ? "Solo quienes hicieron check-in en ese festival, una vez por dirección de correo. No incluye a quienes solo compraron merch."
+    : "Todos los festivales, una vez por dirección de correo.";
+}
+
+export const VISITOR_FESTIVAL_MISSING_TEXT =
+  "Elegí un festival para ver a cuántas direcciones les llega.";
+
+export const VISITOR_SURVEY_HELP_TEXT =
+  "También les llega a quienes no marcaron «Quiero recibir novedades». El pie del correo dice que es una encuesta sobre su visita.";
+
+/** The consent rule as the chosen option applies it (§L, §L8). */
+export function visitorConsentText(
+  scope: ComunicadoVisitorScopeKind,
+  survey: boolean,
+) {
+  if (scope === "festival_checkin" && survey) {
+    return "Por ser una encuesta, también la reciben quienes no marcaron «Quiero recibir novedades». Quienes se dieron de baja o tienen el correo bloqueado no la reciben.";
+  }
+  return "Quienes se registraron o compraron sin marcar «Quiero recibir novedades» no lo reciben; los contactos de antes de esa casilla sí.";
 }

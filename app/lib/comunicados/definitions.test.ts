@@ -6,9 +6,13 @@ import { describe, expect, it } from "vitest";
 import {
   COMUNICADOS_CRON_DEADLINE_MS,
   type ComunicadoAudienceSummary,
+  draftVisitorScopeComplete,
   PROCESS_BUTTON_DEADLINE_MS,
   parseComunicadoAudienceSummary,
+  parseVisitorScope,
   SEND_AFTER_DEADLINE_MS,
+  VISITOR_SCOPE_MESSAGES,
+  visitorAudienceLabel,
 } from "@/app/lib/comunicados/definitions";
 
 /** As the send freezes it for a festival list plus a person, in production. */
@@ -48,6 +52,9 @@ const SUMMARY: ComunicadoAudienceSummary = {
   essentialFestival: { id: 12, name: "Glitter Primavera" },
   essentialOverride: 7,
   essentialNotOverridden: 4,
+  visitorScope: "all",
+  visitorFestival: null,
+  visitorSurvey: false,
 };
 
 describe("parseComunicadoAudienceSummary", () => {
@@ -62,6 +69,33 @@ describe("parseComunicadoAudienceSummary", () => {
     delete older.audienceKind;
     delete older.contacts;
     expect(parseComunicadoAudienceSummary(older)).toEqual(SUMMARY);
+  });
+
+  it("reads one written before the check-in filter as every visitor (§L8)", () => {
+    const older: Record<string, unknown> = {
+      ...SUMMARY,
+      audienceKind: "visitors",
+    };
+    delete older.visitorScope;
+    delete older.visitorFestival;
+    delete older.visitorSurvey;
+    expect(parseComunicadoAudienceSummary(older)).toMatchObject({
+      visitorScope: "all",
+      visitorFestival: null,
+      visitorSurvey: false,
+    });
+  });
+
+  it("reads back a survey to who checked in at a festival", () => {
+    const survey = {
+      ...SUMMARY,
+      audienceKind: "visitors",
+      contacts: { visitors: 310, guestBuyers: 0 },
+      visitorScope: "festival_checkin",
+      visitorFestival: { id: 491, name: "Glitter ¡Calurosa Navidad!" },
+      visitorSurvey: true,
+    };
+    expect(parseComunicadoAudienceSummary(survey)).toEqual(survey);
   });
 
   it("reads back a visitor comunicado's summary", () => {
@@ -130,5 +164,115 @@ describe("work deadlines", () => {
     ]) {
       expect(deadline).toBeLessThan(capMs);
     }
+  });
+});
+
+describe("parseVisitorScope (§L8)", () => {
+  const unreadable = {
+    ok: false,
+    message: VISITOR_SCOPE_MESSAGES.unreadable,
+  };
+
+  it("reads every visitor, and a check-in with its festival", () => {
+    expect(
+      parseVisitorScope({
+        visitorScope: "all",
+        visitorFestivalId: null,
+        visitorSurvey: false,
+      }),
+    ).toEqual({ ok: true, scope: { kind: "all" } });
+    expect(
+      parseVisitorScope({
+        visitorScope: "festival_checkin",
+        visitorFestivalId: 491,
+        visitorSurvey: true,
+      }),
+    ).toEqual({
+      ok: true,
+      scope: { kind: "festival_checkin", festivalId: 491, survey: true },
+    });
+  });
+
+  it("asks for the festival of a check-in that has none", () => {
+    expect(
+      parseVisitorScope({
+        visitorScope: "festival_checkin",
+        visitorFestivalId: null,
+        visitorSurvey: false,
+      }),
+    ).toEqual({ ok: false, message: VISITOR_SCOPE_MESSAGES.missingFestival });
+  });
+
+  it.each([
+    ["nothing at all", {}],
+    ["no scope", { visitorFestivalId: 491, visitorSurvey: false }],
+    ["no survey answer", { visitorScope: "all", visitorFestivalId: null }],
+    [
+      "a scope nobody offers",
+      { visitorScope: "todos", visitorFestivalId: null, visitorSurvey: false },
+    ],
+    [
+      "a festival left on every visitor",
+      { visitorScope: "all", visitorFestivalId: 491, visitorSurvey: false },
+    ],
+    [
+      "a survey mark left on every visitor",
+      { visitorScope: "all", visitorFestivalId: null, visitorSurvey: true },
+    ],
+    [
+      "a festival id that is not a whole positive number",
+      {
+        visitorScope: "festival_checkin",
+        visitorFestivalId: 4.5,
+        visitorSurvey: false,
+      },
+    ],
+    [
+      "a festival id as text",
+      {
+        visitorScope: "festival_checkin",
+        visitorFestivalId: "491",
+        visitorSurvey: false,
+      },
+    ],
+  ])("refuses %s, never reading it as everyone", (_label, fields) => {
+    expect(parseVisitorScope(fields)).toEqual(unreadable);
+  });
+
+  it("takes a draft request with all three fields or none", () => {
+    expect(draftVisitorScopeComplete({})).toBe(true);
+    expect(
+      draftVisitorScopeComplete({
+        visitorScope: "festival_checkin",
+        visitorFestivalId: null,
+        visitorSurvey: false,
+      }),
+    ).toBe(true);
+    expect(draftVisitorScopeComplete({ visitorScope: "all" })).toBe(false);
+    expect(
+      draftVisitorScopeComplete({ visitorFestivalId: 1, visitorSurvey: true }),
+    ).toBe(false);
+  });
+
+  it("names the audience for the list and the scheduled page", () => {
+    expect(
+      visitorAudienceLabel({ scope: "all", festivalName: null, survey: false }),
+    ).toBe("Visitantes y compradores de merch · solo correo");
+    expect(
+      visitorAudienceLabel({
+        scope: "festival_checkin",
+        festivalName: "Glitter ¡Calurosa Navidad!",
+        survey: true,
+      }),
+    ).toBe(
+      "Quienes hicieron check-in en Glitter ¡Calurosa Navidad! · solo correo · encuesta",
+    );
+    expect(
+      visitorAudienceLabel({
+        scope: "festival_checkin",
+        festivalName: null,
+        survey: false,
+      }),
+    ).toBe("Quienes hicieron check-in en un festival · solo correo");
   });
 });

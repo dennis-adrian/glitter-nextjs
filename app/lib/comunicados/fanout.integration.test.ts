@@ -214,6 +214,9 @@ function summaryFor(
     essentialFestival: null,
     essentialOverride: 0,
     essentialNotOverridden: 0,
+    visitorScope: "all",
+    visitorFestival: null,
+    visitorSurvey: false,
   };
 }
 

@@ -29,6 +29,7 @@ import {
   SCHEDULE_STALE_MESSAGE,
   scheduledToast,
 } from "@/app/lib/comunicados/schedule-copy";
+import { VISITOR_SCOPE_MESSAGES } from "@/app/lib/comunicados/definitions";
 import { SCHEDULE_DATE_MESSAGES } from "@/app/lib/comunicados/schedule-rules";
 import * as schema from "@/db/schema";
 import {
@@ -41,7 +42,9 @@ import {
   reservationParticipants,
   standReservations,
   stands,
+  tickets,
   users,
+  visitors,
 } from "@/db/schema";
 
 /**
@@ -565,6 +568,127 @@ describeDatabase("scheduling a comunicado", () => {
         });
       },
     );
+
+    it("schedules a survey to who checked in at a festival, and releases it with the same filter (§L8)", async () => {
+      const [festival] = await integrationDb!
+        .insert(festivals)
+        .values({ name: `Programar ${randomUUID()}`, status: "archived" })
+        .returning({ id: festivals.id, name: festivals.name });
+      created.festivals.push(festival!.id);
+      const suffix = randomUUID();
+      const people = {
+        checkedIn: `sched-in-${suffix}@example.test`,
+        declined: `sched-no-${suffix}@example.test`,
+        pending: `sched-pending-${suffix}@example.test`,
+        late: `sched-late-${suffix}@example.test`,
+      };
+      const visitorIds: Record<string, number> = {};
+      for (const [key, email] of Object.entries(people)) {
+        const [row] = await integrationDb!
+          .insert(visitors)
+          .values({
+            email,
+            firstName: "Vale",
+            lastName: "Visitante",
+            phoneNumber: "+59170000000",
+            birthdate: new Date("1995-05-05T12:00:00Z"),
+            newsOptIn: key === "declined" ? false : true,
+          })
+          .returning({ id: visitors.id });
+        visitorIds[key] = row!.id;
+      }
+      const ticket = (key: string, status: "pending" | "checked_in") => ({
+        visitorId: visitorIds[key]!,
+        festivalId: festival!.id,
+        status,
+        date: new Date("2026-12-19T15:00:00Z"),
+      });
+      await integrationDb!
+        .insert(tickets)
+        .values([
+          ticket("checkedIn", "checked_in"),
+          ticket("declined", "checked_in"),
+          ticket("pending", "pending"),
+          ticket("late", "pending"),
+        ]);
+
+      try {
+        const filter = {
+          audienceKind: "visitors",
+          visitorScope: "festival_checkin",
+          visitorFestivalId: festival!.id,
+          visitorSurvey: true,
+        } as const;
+        // A check-in with no festival is refused, and stays a draft.
+        const incomplete = await insertDraft(
+          {},
+          { ...filter, visitorFestivalId: null },
+        );
+        expect(await schedule(incomplete)).toMatchObject({
+          ok: false,
+          code: "INVALID_AUDIENCE",
+          message: VISITOR_SCOPE_MESSAGES.missingFestival,
+        });
+        expect((await rowOf(incomplete)).status).toBe("draft");
+
+        const id = await insertDraft({}, filter);
+        await scheduled(id);
+        expect(await rowOf(id)).toMatchObject({
+          status: "scheduled",
+          visitorScope: "festival_checkin",
+          visitorFestivalId: festival!.id,
+          visitorSurvey: true,
+        });
+
+        // Someone checks in after "Programar": the release counts them.
+        await integrationDb!
+          .update(tickets)
+          .set({ status: "checked_in" })
+          .where(eq(tickets.visitorId, visitorIds.late!));
+        await integrationDb!
+          .update(comunicados)
+          .set({ scheduledAt: new Date(Date.now() - MINUTE) })
+          .where(eq(comunicados.id, id));
+        const { db } = await import("@/db");
+        const released = await db.transaction((tx) =>
+          send.startComunicadoSend(tx, id, { trigger: "schedule" }),
+        );
+        expect(released).toMatchObject({
+          kind: "started",
+          eligible: 3,
+          willReceive: 3,
+        });
+        if (released.kind !== "started") throw new Error("not released");
+
+        const { rows } = await pool!.query<{
+          email_key: string;
+          status: string;
+        }>(
+          `SELECT email_key, status FROM notification_campaign_contacts
+           WHERE campaign_id = $1 ORDER BY email_key`,
+          [released.campaignId],
+        );
+        // The survey reaches who declined the news; a pending ticket is out.
+        expect(rows).toEqual(
+          [people.checkedIn, people.declined, people.late]
+            .sort()
+            .map((email_key) => ({ email_key, status: "queued" })),
+        );
+        expect((await rowOf(id)).audienceSummary).toMatchObject({
+          audienceKind: "visitors",
+          visitorScope: "festival_checkin",
+          visitorFestival: { id: festival!.id, name: festival!.name },
+          visitorSurvey: true,
+        });
+      } finally {
+        await integrationDb!
+          .delete(tickets)
+          .where(eq(tickets.festivalId, festival!.id));
+        await integrationDb!
+          .delete(visitors)
+          .where(inArray(visitors.id, Object.values(visitorIds)));
+      }
+    });
 
     it("records an essential one's confirmation now, since nobody confirms at release", async () => {
       const id = await essentialDraft();

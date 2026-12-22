@@ -497,6 +497,70 @@ describeDatabase("duplicating a comunicado", () => {
     );
   });
 
+  it("copies which visitors it was for and whether it was a survey (§L8)", async () => {
+    const admin = copier;
+    const { rows: festival } = await pool!.query<{ id: number }>(
+      "INSERT INTO festivals (name, status) VALUES ($1, 'archived') RETURNING id",
+      [`Duplicar ${randomUUID()}`],
+    );
+    const festivalId = festival[0]!.id;
+    try {
+      const source = await insertComunicado("draft", {
+        by: author,
+        audience,
+      });
+      await pool!.query(
+        `UPDATE comunicados
+         SET audience_kind = 'visitors', visitor_scope = 'festival_checkin',
+             visitor_festival_id = $2, visitor_survey = true
+         WHERE id = $1`,
+        [source, festivalId],
+      );
+
+      const copy = await duplicate(source, admin);
+      const { rows } = await pool!.query(
+        `SELECT status, audience_kind, visitor_scope, visitor_festival_id,
+                visitor_survey, send_push, essential
+         FROM comunicados WHERE id = $1`,
+        [copy],
+      );
+      expect(rows[0]).toEqual({
+        status: "draft",
+        audience_kind: "visitors",
+        visitor_scope: "festival_checkin",
+        visitor_festival_id: festivalId,
+        visitor_survey: true,
+        send_push: false,
+        essential: false,
+      });
+
+      // And a copy of one for every visitor stays on every visitor.
+      await pool!.query(
+        `UPDATE comunicados
+         SET visitor_scope = 'all', visitor_festival_id = NULL, visitor_survey = false
+         WHERE id = $1`,
+        [source],
+      );
+      const plain = await duplicate(source, admin);
+      const { rows: plainRows } = await pool!.query(
+        `SELECT visitor_scope, visitor_festival_id, visitor_survey
+         FROM comunicados WHERE id = $1`,
+        [plain],
+      );
+      expect(plainRows[0]).toEqual({
+        visitor_scope: "all",
+        visitor_festival_id: null,
+        visitor_survey: false,
+      });
+    } finally {
+      await pool!.query(
+        "DELETE FROM comunicados WHERE visitor_festival_id = $1",
+        [festivalId],
+      );
+      await pool!.query("DELETE FROM festivals WHERE id = $1", [festivalId]);
+    }
+  });
+
   it("answers null for a comunicado that does not exist, writing nothing", async () => {
     expect(await duplicate(MISSING_ID, copier)).toBeNull();
     expect(await copiesBy(copier)).toBe(0);

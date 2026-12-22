@@ -317,6 +317,7 @@ describe("loadComunicadoSendConfirmationAction", () => {
     expect(await confirmation()).toEqual({
       comunicadoId: 7,
       version: 4,
+      visitor: null,
       title: "Cambio de horario",
       sendEmail: true,
       sendPush: true,

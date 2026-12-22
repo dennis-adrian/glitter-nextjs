@@ -119,6 +119,9 @@ export async function scheduleComunicado(i: {
         sendPush: comunicados.sendPush,
         audienceKind: comunicados.audienceKind,
         audience: comunicados.audience,
+        visitorScope: comunicados.visitorScope,
+        visitorFestivalId: comunicados.visitorFestivalId,
+        visitorSurvey: comunicados.visitorSurvey,
         essential: comunicados.essential,
         essentialReason: comunicados.essentialReason,
       })

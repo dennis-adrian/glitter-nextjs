@@ -15,6 +15,7 @@ import {
 import {
   contactAudiencePreview,
   countContactAudience,
+  readVisitorScopeFestival,
   snapshotComunicadoContacts,
 } from "@/app/lib/comunicados/contacts";
 import type {
@@ -25,6 +26,10 @@ import {
   COMUNICADO_MAX_RECIPIENTS,
   COMUNICADO_VISITOR_MAX_RECIPIENTS,
   type ComunicadoAudienceKind,
+  type ComunicadoVisitorScope,
+  parseVisitorScope,
+  VISITOR_SCOPE_MESSAGES,
+  visitorScopeLabel,
   COMUNICADO_SCHEDULE_LATE_LIMIT_MS,
   COMUNICADO_TYPE_TO_CONFIRM_RECIPIENTS,
   type ComunicadoAudience,
@@ -140,6 +145,9 @@ export function typedConfirmationRequired(
 export function buildAudienceSummary(i: {
   audienceKind?: ComunicadoAudienceKind;
   contacts?: { visitors: number; guestBuyers: number } | null;
+  /** A visitor comunicado's scope and its festival (§L8); else left out. */
+  visitorScope?: ComunicadoVisitorScope;
+  visitorFestival?: { id: number; name: string } | null;
   env: VercelEnvironment;
   narrowed: boolean;
   preview: ComunicadoAudiencePreview;
@@ -184,6 +192,13 @@ export function buildAudienceSummary(i: {
           invalid: 0,
         },
     contacts: i.contacts ?? null,
+    visitorScope: i.visitorScope?.kind ?? "all",
+    visitorFestival:
+      i.visitorScope?.kind === "festival_checkin"
+        ? (i.visitorFestival ?? null)
+        : null,
+    visitorSurvey:
+      i.visitorScope?.kind === "festival_checkin" && i.visitorScope.survey,
     essentialFestival: i.essential ? i.preview.essentialAllowed.festival : null,
     essentialOverride: i.essential ? email.essentialOverride : 0,
     essentialNotOverridden: i.essential
@@ -206,6 +221,13 @@ export type SendableComunicadoRow = {
   sendPush?: boolean;
   audienceKind?: ComunicadoAudienceKind;
   audience: unknown;
+  /**
+   * Which visitors (§L8), read only for a visitor comunicado. A row for
+   * visitors without them is refused: absent never means everyone.
+   */
+  visitorScope?: unknown;
+  visitorFestivalId?: unknown;
+  visitorSurvey?: unknown;
 };
 
 export type SendableContent = Extract<ComunicadoSendCheck, { ok: true }>;
@@ -224,6 +246,10 @@ export type ComunicadoSendability =
       kind: "visitors";
       content: SendableContent;
       preview: ComunicadoAudiencePreview;
+      /** What the count used, for the snapshot to use too. */
+      scope: ComunicadoVisitorScope;
+      /** The festival of a check-in scope, as named today. */
+      festival: { id: number; name: string } | null;
     }
   | {
       ok: false;
@@ -337,8 +363,9 @@ function baseUrlRefusal(env: VercelEnvironment) {
 
 /**
  * The same checks for a comunicado to visitors and guest buyers (§L): the
- * content, email only (no push, never essential) and the base URL. The
- * audience is every contact, so there is nothing stored to parse.
+ * content, email only (no push, never essential), which visitors (§L8) and
+ * the base URL. A scope that is missing, half filled or names a festival
+ * that no longer exists is refused with nobody counted.
  */
 async function checkVisitorComunicadoSendable(
   executor: Executor,
@@ -355,10 +382,27 @@ async function checkVisitorComunicadoSendable(
     essentialReason: null,
     sendEmail: true,
   });
-  const preview = contactAudiencePreview(
-    await countContactAudience(executor, { narrow }),
-    narrow,
-  );
+  const parsed = parseVisitorScope(row);
+  const festival =
+    parsed.ok && parsed.scope.kind === "festival_checkin"
+      ? await readVisitorScopeFestival(executor, parsed.scope.festivalId)
+      : null;
+  const scopeProblem = !parsed.ok
+    ? parsed.message
+    : parsed.scope.kind === "festival_checkin" && !festival
+      ? VISITOR_SCOPE_MESSAGES.unknownFestival
+      : null;
+  const preview =
+    parsed.ok && !scopeProblem
+      ? contactAudiencePreview(
+          await countContactAudience(executor, {
+            narrow,
+            scope: parsed.scope,
+          }),
+          narrow,
+          visitorScopeLabel(parsed.scope.kind, festival?.name ?? null),
+        )
+      : NO_AUDIENCE_PREVIEW;
   const refused = (refusal: SendRefusal) => ({
     ok: false as const,
     refusal,
@@ -367,6 +411,14 @@ async function checkVisitorComunicadoSendable(
   if (!content.ok) {
     return refused(new SendRefusal("INVALID_CONTENT", content.message));
   }
+  if (!parsed.ok || scopeProblem) {
+    return refused(
+      new SendRefusal(
+        "INVALID_AUDIENCE",
+        scopeProblem ?? VISITOR_SCOPE_MESSAGES.unreadable,
+      ),
+    );
+  }
   if (!row.sendEmail || row.sendPush || row.essential) {
     return refused(
       new SendRefusal("INVALID_AUDIENCE", SEND_MESSAGES.visitorsEmailOnly),
@@ -374,7 +426,14 @@ async function checkVisitorComunicadoSendable(
   }
   const baseUrl = baseUrlRefusal(env);
   if (baseUrl) return refused(baseUrl);
-  return { ok: true, kind: "visitors", content, preview };
+  return {
+    ok: true,
+    kind: "visitors",
+    content,
+    preview,
+    scope: parsed.scope,
+    festival,
+  };
 }
 
 /**
@@ -461,6 +520,9 @@ export async function startComunicadoSend(
       sendPush: comunicados.sendPush,
       audienceKind: comunicados.audienceKind,
       audience: comunicados.audience,
+      visitorScope: comunicados.visitorScope,
+      visitorFestivalId: comunicados.visitorFestivalId,
+      visitorSurvey: comunicados.visitorSurvey,
       essential: comunicados.essential,
       essentialReason: comunicados.essentialReason,
       scheduledByUserId: comunicados.scheduledByUserId,
@@ -530,6 +592,7 @@ export async function startComunicadoSend(
   if (check.kind === "visitors") {
     const counts = await snapshotComunicadoContacts(tx, campaignId, row.id, {
       narrow: preview.narrowed,
+      scope: check.scope,
     });
     snapshot = {
       matched: counts.matched,
@@ -602,6 +665,9 @@ export async function startComunicadoSend(
       audienceSummary: buildAudienceSummary({
         audienceKind: check.kind,
         contacts,
+        ...(check.kind === "visitors"
+          ? { visitorScope: check.scope, visitorFestival: check.festival }
+          : {}),
         env,
         narrowed: preview.narrowed,
         preview,

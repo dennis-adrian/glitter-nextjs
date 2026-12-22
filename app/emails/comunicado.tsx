@@ -40,6 +40,8 @@ export type ComunicadoEmailProps = {
   essentialFestivalName?: string | null;
   /** A comunicado to visitors and guest buyers: says why they get it (§L). */
   visitors?: boolean;
+  /** A survey about this festival: its own footer note (§L8). */
+  surveyFestivalName?: string | null;
   /** Origin the Glitter paths are joined to, from `publicBaseUrl()`. */
   baseUrl: string;
 };
@@ -52,15 +54,27 @@ export function comunicadoEssentialNote(festivalName: string) {
 export const COMUNICADO_VISITOR_NOTE =
   "Te escribimos porque te registraste para visitar un festival de Productora Glitter o compraste en nuestra tienda. Son nuestras novedades: podés darte de baja cuando quieras.";
 
+/** Why someone gets a survey about a festival they checked in at (§L8). */
+export function comunicadoSurveyNote(festivalName: string) {
+  return `Te escribimos porque visitaste ${festivalName}. Es una encuesta sobre tu experiencia: podés darte de baja de nuestros correos cuando quieras.`;
+}
+
 /**
- * The footer's small print: why a visitor gets it (§L), and an essential
- * send's note. Staging mail is marked by its From name and subject alone.
+ * The footer's small print: why a visitor gets it (§L), or the survey's own
+ * note in its place (§L8), and an essential send's note. Staging mail is
+ * marked by its From name and subject alone.
  */
 export function comunicadoFooterNotes(opts: {
   essentialFestivalName?: string | null;
   visitors?: boolean;
+  surveyFestivalName?: string | null;
 }): string[] {
-  const notes: string[] = opts.visitors ? [COMUNICADO_VISITOR_NOTE] : [];
+  const survey = opts.visitors ? opts.surveyFestivalName?.trim() : "";
+  const notes: string[] = !opts.visitors
+    ? []
+    : survey
+      ? [comunicadoSurveyNote(survey)]
+      : [COMUNICADO_VISITOR_NOTE];
   const festival = opts.essentialFestivalName?.trim();
   if (festival) notes.push(comunicadoEssentialNote(festival));
   return notes;
@@ -115,6 +129,7 @@ export default function ComunicadoEmail({
   unsubscribeUrl,
   essentialFestivalName,
   visitors = false,
+  surveyFestivalName,
   baseUrl,
 }: ComunicadoEmailProps) {
   const label = actionLabel?.trim();
@@ -143,7 +158,11 @@ export default function ComunicadoEmail({
         </Container>
         <EmailFooter
           unsubscribeUrl={unsubscribeUrl}
-          notes={comunicadoFooterNotes({ essentialFestivalName, visitors })}
+          notes={comunicadoFooterNotes({
+            essentialFestivalName,
+            visitors,
+            surveyFestivalName,
+          })}
         />
       </Body>
     </Html>

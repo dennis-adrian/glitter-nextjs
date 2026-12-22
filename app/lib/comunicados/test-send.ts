@@ -1,5 +1,6 @@
 "use server";
 
+import { readVisitorScopeFestival } from "@/app/lib/comunicados/contacts";
 import { randomUUID } from "node:crypto";
 
 import { eq } from "drizzle-orm";
@@ -117,6 +118,9 @@ export async function sendComunicadoTestAction(
         previewText: comunicados.previewText,
         audienceKind: comunicados.audienceKind,
         audience: comunicados.audience,
+        visitorScope: comunicados.visitorScope,
+        visitorFestivalId: comunicados.visitorFestivalId,
+        visitorSurvey: comunicados.visitorSurvey,
         sendEmail: comunicados.sendEmail,
         sendPush: comunicados.sendPush,
         essential: comunicados.essential,
@@ -181,6 +185,15 @@ export async function sendComunicadoTestAction(
       { kind: "user", id: actor.id },
       visitors ? "news" : "announcements",
     );
+    // A survey's test carries the survey's footer (§L8); a half-chosen
+    // filter shows the visitor note, and the send itself refuses it.
+    const surveyFestival =
+      visitors &&
+      row.visitorScope === "festival_checkin" &&
+      row.visitorSurvey &&
+      row.visitorFestivalId != null
+        ? await readVisitorScopeFestival(db, row.visitorFestivalId)
+        : null;
     const email = await renderComunicadoEmail({
       title: checked.title,
       blocks: checked.blocks,
@@ -195,6 +208,7 @@ export async function sendComunicadoTestAction(
       staging: env !== "production",
       test: true,
       visitors,
+      surveyFestivalName: surveyFestival?.name ?? null,
       baseUrl,
     });
 

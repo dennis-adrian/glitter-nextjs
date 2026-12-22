@@ -7,7 +7,10 @@ import {
 } from "@/app/components/comunicados/admin/composer/composer-copy";
 import type { ComunicadoAudiencePreview } from "@/app/lib/comunicados/audience";
 import type { ComunicadoSendConfirmation } from "@/app/lib/comunicados/contracts";
-import { COMUNICADO_CONTACT_SKIP_REASONS } from "@/app/lib/comunicados/definitions";
+import {
+  COMUNICADO_CONTACT_SKIP_REASONS,
+  visitorScopeLabel,
+} from "@/app/lib/comunicados/definitions";
 import {
   COMUNICADO_SKIP_REASONS,
   type ComunicadoSkipReasonLabel,
@@ -24,7 +27,7 @@ import { formatAudienceCount } from "@/app/lib/distribution_lists/definitions";
 export type ConfirmRow = { label: string; value: string; strong?: boolean };
 
 export type ConfirmCallout = {
-  kind: "essential" | "push" | "environment" | "bell" | "email_only";
+  kind: "essential" | "push" | "environment" | "bell" | "email_only" | "survey";
   tone: "amber" | "blue" | "neutral";
   text: string;
 };
@@ -147,7 +150,9 @@ function skippedValue(preview: ComunicadoAudiencePreview) {
 /** The dialog's table: who can receive it today, and by which channel. */
 export function confirmRows(c: ComunicadoSendConfirmation): ConfirmRow[] {
   const { preview } = c;
-  if (c.audienceKind === "visitors") return visitorConfirmRows(preview);
+  if (c.audienceKind === "visitors") {
+    return visitorConfirmRows(preview, c.visitor);
+  }
   return [
     {
       label: "Pueden recibirlo hoy",
@@ -168,12 +173,22 @@ export function confirmRows(c: ComunicadoSendConfirmation): ConfirmRow[] {
  * A comunicado to visitors and guest buyers (§L): email only, so the app and
  * device rows say so instead of a count.
  */
-function visitorConfirmRows(preview: ComunicadoAudiencePreview): ConfirmRow[] {
+function visitorConfirmRows(
+  preview: ComunicadoAudiencePreview,
+  visitor: ComunicadoSendConfirmation["visitor"],
+): ConfirmRow[] {
   const skipped = preview.matched - preview.eligible;
   const reasons = preview.skipped
     .filter((entry) => entry.reason !== COMUNICADO_CONTACT_SKIP_REASONS.staging)
     .map((entry) => `${fmt(entry.count)} ${entry.reason.toLowerCase()}`);
   return [
+    {
+      label: "Para",
+      value: visitorScopeLabel(
+        visitor?.scope ?? "all",
+        visitor?.festivalName ?? null,
+      ),
+    },
     {
       label: "Pueden recibirlo hoy",
       value: addressCountText(preview.eligible),
@@ -305,6 +320,12 @@ function environmentText(c: ComunicadoSendConfirmation) {
   return `${head}. ${who}${how}${names ? `: ${names}` : ""}.`;
 }
 
+/** A survey reaches who declined the news, and says so before it goes (§L8). */
+export function visitorSurveyCalloutText(festivalName: string | null) {
+  const about = festivalName ? ` sobre ${festivalName}` : "";
+  return `Es una encuesta${about}: también les llega a quienes no marcaron «Quiero recibir novedades». Quienes se dieron de baja o tienen el correo bloqueado no la reciben.`;
+}
+
 /** What the admin should know before sending, when it applies (G5). */
 export function confirmCallouts(
   c: ComunicadoSendConfirmation,
@@ -316,11 +337,18 @@ export function confirmCallouts(
       tone: "neutral",
       text: VISITORS_EMAIL_ONLY_TEXT,
     });
+    if (c.visitor?.scope === "festival_checkin" && c.visitor.survey) {
+      callouts.push({
+        kind: "survey",
+        tone: "amber",
+        text: visitorSurveyCalloutText(c.visitor.festivalName),
+      });
+    }
     if (c.env !== "production") {
       callouts.push({
         kind: "environment",
         tone: "blue",
-        text: visitorReachText(c.preview, c.env),
+        text: visitorReachText(c.preview, c.env, c.visitor?.scope ?? "all"),
       });
     }
     return callouts;

@@ -1,5 +1,6 @@
 "use server";
 
+import { readVisitorScopeFestival } from "@/app/lib/comunicados/contacts";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
@@ -86,6 +87,9 @@ export async function loadComunicadoSendConfirmationAction(
         sendPush: comunicados.sendPush,
         audienceKind: comunicados.audienceKind,
         audience: comunicados.audience,
+        visitorScope: comunicados.visitorScope,
+        visitorFestivalId: comunicados.visitorFestivalId,
+        visitorSurvey: comunicados.visitorSurvey,
         essential: comunicados.essential,
         essentialReason: comunicados.essentialReason,
       })
@@ -101,11 +105,15 @@ export async function loadComunicadoSendConfirmationAction(
     const env = serverEnv.VERCEL_ENV;
     const narrow = env !== "production";
     const people = parseStoredComunicadoAudience(row.audience)?.people ?? [];
-    const [check, pickedReceiving, notificationsLaunched] = await Promise.all([
-      checkComunicadoSendable(db, row, { env, narrow }),
-      pickedPeopleReceiving(db, people, narrow),
-      isFeatureLaunched("notifications"),
-    ]);
+    const [check, pickedReceiving, notificationsLaunched, visitorFestival] =
+      await Promise.all([
+        checkComunicadoSendable(db, row, { env, narrow }),
+        pickedPeopleReceiving(db, people, narrow),
+        isFeatureLaunched("notifications"),
+        row.audienceKind === "visitors" && row.visitorFestivalId != null
+          ? readVisitorScopeFestival(db, row.visitorFestivalId)
+          : null,
+      ]);
     const { preview } = check;
     const problem = !check.ok
       ? check.refusal.message
@@ -121,6 +129,14 @@ export async function loadComunicadoSendConfirmationAction(
         comunicadoId: row.id,
         version: row.version,
         audienceKind: row.audienceKind,
+        visitor:
+          row.audienceKind === "visitors"
+            ? {
+                scope: row.visitorScope,
+                festivalName: visitorFestival?.name ?? null,
+                survey: row.visitorSurvey,
+              }
+            : null,
         title: check.ok
           ? check.content.title
           : row.title.trim() || COMUNICADO_UNTITLED,

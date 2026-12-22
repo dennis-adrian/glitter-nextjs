@@ -8374,6 +8374,15 @@ export const comunicadoAudienceKindEnum = pgEnum("comunicado_audience_kind", [
   "visitors",
 ]);
 
+/**
+ * Which visitors a visitor comunicado reaches (§L8): every contact, or only
+ * those who checked in at one festival.
+ */
+export const comunicadoVisitorScopeEnum = pgEnum("comunicado_visitor_scope", [
+  "all",
+  "festival_checkin",
+]);
+
 export const comunicadoStatusEnum = pgEnum("comunicado_status", [
   "draft",
   "scheduled",
@@ -8427,6 +8436,23 @@ export const comunicados = pgTable(
       .$type<{ festivals: number[]; lists: number[]; people: number[] }>()
       .default(sql`'{"festivals":[],"lists":[],"people":[]}'::jsonb`)
       .notNull(),
+    /**
+     * Read only when `audience_kind` is `visitors` (§L8). A participant
+     * comunicado keeps whatever is here, as a visitor one keeps `audience`.
+     */
+    visitorScope: comunicadoVisitorScopeEnum("visitor_scope")
+      .default("all")
+      .notNull(),
+    /** The festival of a `festival_checkin` scope. */
+    visitorFestivalId: integer("visitor_festival_id").references(
+      () => festivals.id,
+      { onDelete: "restrict" },
+    ),
+    /**
+     * "Es una encuesta sobre este festival": also reaches whoever left
+     * "Quiero recibir novedades" unticked. Never an unsubscribe.
+     */
+    visitorSurvey: boolean("visitor_survey").default(false).notNull(),
     essential: boolean("essential").default(false).notNull(),
     /** Why, for the team only. */
     essentialReason: text("essential_reason"),
@@ -8519,6 +8545,14 @@ export const comunicados = pgTable(
     check(
       "comunicados_visitors_email_only",
       sql`${t.status} = 'draft' OR ${t.audienceKind} = 'users' OR (${t.sendEmail} AND NOT ${t.sendPush} AND NOT ${t.essential})`,
+    ),
+    check(
+      "comunicados_visitor_scope_fields",
+      sql`${t.visitorScope} = 'festival_checkin' OR (${t.visitorFestivalId} IS NULL AND NOT ${t.visitorSurvey})`,
+    ),
+    check(
+      "comunicados_visitor_scope_festival",
+      sql`${t.status} = 'draft' OR ${t.visitorScope} = 'all' OR ${t.visitorFestivalId} IS NOT NULL`,
     ),
     check(
       "comunicados_action_pair",
