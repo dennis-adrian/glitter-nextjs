@@ -508,6 +508,12 @@ const ADMIN: NavSection = {
     landingAdminLink,
     linksAdminLink,
     {
+      key: "admin-surveys",
+      label: "Encuestas",
+      href: "/dashboard/surveys",
+      icon: ClipboardListIcon,
+    },
+    {
       key: "admin-feature-flags",
       label: "Funcionalidades",
       href: "/dashboard/feature_flags",

@@ -16,8 +16,15 @@ import {
   vi,
 } from "vitest";
 
-import { COMUNICADO_VISITOR_NOTE } from "@/app/emails/comunicado";
-import { COMUNICADO_CONTACT_SKIP_REASONS } from "@/app/lib/comunicados/definitions";
+import {
+  COMUNICADO_VISITOR_NOTE,
+  comunicadoSurveyNote,
+} from "@/app/emails/comunicado";
+import {
+  COMUNICADO_CONTACT_SKIP_REASONS,
+  type ComunicadoVisitorScope,
+  VISITOR_SCOPE_MESSAGES,
+} from "@/app/lib/comunicados/definitions";
 import type { BulkTiming } from "@/app/lib/notifications/bulk-email";
 import * as schema from "@/db/schema";
 import {
@@ -25,8 +32,10 @@ import {
   comunicados,
   emailSuppressions,
   emailUnsubscribes,
+  festivals,
   notificationCampaigns,
   orders,
+  tickets,
   users,
   visitors,
 } from "@/db/schema";
@@ -143,7 +152,40 @@ const created = {
   orders: [] as number[],
   comunicados: [] as number[],
   emailKeys: [] as string[],
+  festivals: [] as number[],
+  tickets: [] as number[],
 };
+
+async function createFestival(
+  name = `Glitter ¡Calurosa Navidad! ${randomUUID()}`,
+) {
+  const [row] = await integrationDb!
+    .insert(festivals)
+    .values({ name, status: "archived" })
+    .returning({ id: festivals.id, name: festivals.name });
+  created.festivals.push(row!.id);
+  return row!;
+}
+
+async function createTicket(
+  visitorId: number,
+  festivalId: number,
+  status: "pending" | "checked_in",
+  day = "2026-12-19T15:00:00Z",
+) {
+  const [row] = await integrationDb!
+    .insert(tickets)
+    .values({
+      visitorId,
+      festivalId,
+      status,
+      date: new Date(day),
+      checkedInAt: status === "checked_in" ? new Date(day) : null,
+    })
+    .returning({ id: tickets.id });
+  created.tickets.push(row!.id);
+  return row!.id;
+}
 
 /** A fresh address of this file, lower-case. */
 function address(label: string) {
@@ -227,7 +269,13 @@ function doc(text: string) {
 /** A visitor draft, as the composer leaves it. */
 async function createDraft(
   by: number,
-  overrides: { sendPush?: boolean; essential?: boolean } = {},
+  overrides: {
+    sendPush?: boolean;
+    essential?: boolean;
+    visitorScope?: "all" | "festival_checkin";
+    visitorFestivalId?: number | null;
+    visitorSurvey?: boolean;
+  } = {},
 ) {
   const [row] = await integrationDb!
     .insert(comunicados)
@@ -241,6 +289,9 @@ async function createDraft(
       sendPush: overrides.sendPush ?? false,
       essential: overrides.essential ?? false,
       essentialReason: overrides.essential ? "Una razón de prueba" : null,
+      visitorScope: overrides.visitorScope ?? "all",
+      visitorFestivalId: overrides.visitorFestivalId ?? null,
+      visitorSurvey: overrides.visitorSurvey ?? false,
       createdByUserId: by,
       updatedByUserId: by,
     })
@@ -250,10 +301,16 @@ async function createDraft(
 }
 
 /** "Enviar ahora", with the count the dialog would have shown. */
-async function sendNow(comunicadoId: number, by: number, version: number) {
+async function sendNow(
+  comunicadoId: number,
+  by: number,
+  version: number,
+  scope: ComunicadoVisitorScope = { kind: "all" },
+) {
   const { db } = await import("@/db");
   const counts = await contacts.countContactAudience(db, {
     narrow: state.vercelEnv !== "production",
+    scope,
   });
   return send.sendComunicadoNow({
     comunicadoId,
@@ -419,6 +476,14 @@ describeDatabase("comunicados to visitors and guest buyers", () => {
           .where(inArray(notificationCampaigns.id, campaignIds));
       }
     }
+    if (created.tickets.length > 0) {
+      await db.delete(tickets).where(inArray(tickets.id, created.tickets));
+    }
+    if (created.festivals.length > 0) {
+      await db
+        .delete(festivals)
+        .where(inArray(festivals.id, created.festivals));
+    }
     if (created.orders.length > 0) {
       await db.delete(orders).where(inArray(orders.id, created.orders));
     }
@@ -442,6 +507,8 @@ describeDatabase("comunicados to visitors and guest buyers", () => {
     created.orders = [];
     created.comunicados = [];
     created.emailKeys = [];
+    created.festivals = [];
+    created.tickets = [];
   }
 
   afterEach(async () => {
@@ -642,6 +709,12 @@ describeDatabase("comunicados to visitors and guest buyers", () => {
     state.admin = { id: admin.id };
     const kpis = (await report.fetchComunicadoReport(draft.id))!;
     expect(kpis.audienceKind).toBe("visitors");
+    // The default audience is every contact, as before the filter existed.
+    expect(kpis.summary).toMatchObject({
+      visitorScope: "all",
+      visitorFestival: null,
+      visitorSurvey: false,
+    });
     expect(kpis.kpis.read).toBe(0);
     expect(kpis.kpis.emailSent).toBeGreaterThanOrEqual(4);
     const page = (await report.fetchComunicadoRecipients(draft.id, {
@@ -848,4 +921,459 @@ describeDatabase("comunicados to visitors and guest buyers", () => {
     await runLane(started.campaignId);
     expect(batchEmails).toHaveLength(0);
   }, 60_000);
+  describe("to who checked in at one festival (§L8)", () => {
+    /** The people of one festival, by what should happen to each. */
+    async function festivalCrowd() {
+      const festival = await createFestival();
+      const other = await createFestival("Otro festival");
+      const checkedIn = address("checked");
+      const bothDays = address("both-days");
+      const mixedCase = address("mixed-case");
+      const pending = address("pending");
+      const elsewhere = address("elsewhere");
+      const guest = address("guest");
+      const declined = address("declined");
+      const consentedElsewhere = address("consented-elsewhere");
+      const leftNews = address("left-news");
+      const leftAll = address("left-all");
+      const blocked = address("blocked");
+      const lateOptOut = address("late-opt-out");
+
+      await createTicket(
+        await createVisitor(checkedIn, true, "Cami"),
+        festival.id,
+        "checked_in",
+      );
+      // A ticket for each day: one email.
+      const twoDays = await createVisitor(bothDays, true);
+      await createTicket(twoDays, festival.id, "checked_in");
+      await createTicket(
+        twoDays,
+        festival.id,
+        "checked_in",
+        "2026-12-20T15:00:00Z",
+      );
+      // Two visitor rows for one address typed two ways: one email.
+      await createTicket(
+        await createVisitor(mixedCase, true),
+        festival.id,
+        "checked_in",
+      );
+      await createTicket(
+        await createVisitor(`  ${mixedCase.toUpperCase()} `, true),
+        festival.id,
+        "checked_in",
+        "2026-12-20T15:00:00Z",
+      );
+      await createTicket(
+        await createVisitor(pending, true),
+        festival.id,
+        "pending",
+      );
+      await createTicket(
+        await createVisitor(elsewhere, true),
+        other.id,
+        "checked_in",
+      );
+      await createGuestOrder(guest, true);
+      await createTicket(
+        await createVisitor(declined, false),
+        festival.id,
+        "checked_in",
+      );
+      // Said no at this festival's door, yes on another record of the
+      // address: consent is judged over all of them.
+      await createTicket(
+        await createVisitor(consentedElsewhere, false),
+        festival.id,
+        "checked_in",
+      );
+      await createGuestOrder(consentedElsewhere, true);
+      for (const email of [leftNews, leftAll, blocked, lateOptOut]) {
+        await createTicket(
+          await createVisitor(email, true),
+          festival.id,
+          "checked_in",
+        );
+      }
+      await optOut(leftNews, "news");
+      await optOut(leftAll, "all");
+      await pool!.query(
+        `INSERT INTO email_suppressions (email_key, reason)
+         VALUES (lower(trim($1)), 'bounce')`,
+        [blocked],
+      );
+      return {
+        festival,
+        checkedIn,
+        bothDays,
+        mixedCase,
+        pending,
+        elsewhere,
+        guest,
+        declined,
+        consentedElsewhere,
+        leftNews,
+        leftAll,
+        blocked,
+        lateOptOut,
+      };
+    }
+
+    it("reaches only who checked in there, once per address, under today's consent rule", async () => {
+      const r = COMUNICADO_CONTACT_SKIP_REASONS;
+      const admin = await createUser("admin");
+      const crowd = await festivalCrowd();
+      const scope = {
+        kind: "festival_checkin" as const,
+        festivalId: crowd.festival.id,
+        survey: false,
+      };
+      const draft = await createDraft(admin.id, {
+        visitorScope: "festival_checkin",
+        visitorFestivalId: crowd.festival.id,
+      });
+
+      // The festival is this test's own, so the counts are exact.
+      const { db } = await import("@/db");
+      const counted = await contacts.countContactAudience(db, {
+        narrow: false,
+        scope,
+      });
+      expect(counted).toMatchObject({
+        matched: 9,
+        eligible: 5,
+        willReceive: 5,
+        visitors: 9,
+        guestBuyers: 0,
+      });
+
+      const started = await sendNow(draft.id, admin.id, draft.version, scope);
+      if (started.kind !== "started") throw new Error("not started");
+      expect(started).toMatchObject({ eligible: 5, willReceive: 5 });
+      const { rows: all } = await pool!.query<{ n: number }>(
+        "SELECT count(*)::int AS n FROM notification_campaign_contacts WHERE campaign_id = $1",
+        [started.campaignId],
+      );
+      // The snapshot is the count: nobody outside the festival got a row.
+      expect(all[0]!.n).toBe(9);
+
+      const rows = await contactsOf(
+        started.campaignId,
+        Object.values(crowd).filter((v): v is string => typeof v === "string"),
+      );
+      expect(rows.get(crowd.checkedIn)).toMatchObject({
+        status: "queued",
+        source: "visitor",
+        name: "Cami",
+      });
+      expect(rows.get(crowd.bothDays)?.status).toBe("queued");
+      expect(rows.get(crowd.mixedCase)?.status).toBe("queued");
+      expect(rows.get(crowd.consentedElsewhere)?.status).toBe("queued");
+      expect(rows.get(crowd.lateOptOut)?.status).toBe("queued");
+      expect(rows.has(crowd.pending)).toBe(false);
+      expect(rows.has(crowd.elsewhere)).toBe(false);
+      expect(rows.has(crowd.guest)).toBe(false);
+      expect(rows.get(crowd.declined)).toMatchObject({
+        status: "skipped",
+        skipped_reason: r.noConsent,
+      });
+      expect(rows.get(crowd.leftNews)?.skipped_reason).toBe(r.unsubscribed);
+      expect(rows.get(crowd.leftAll)?.skipped_reason).toBe(r.unsubscribed);
+      expect(rows.get(crowd.blocked)?.skipped_reason).toBe(r.suppressed);
+
+      // Someone leaves after the snapshot: the lane checks again.
+      await optOut(crowd.lateOptOut, "news");
+      await runLane(started.campaignId);
+      expect(batchEmails).toHaveLength(4);
+      const mail = emailTo(crowd.checkedIn);
+      emailTo(crowd.bothDays);
+      emailTo(crowd.mixedCase);
+      emailTo(crowd.consentedElsewhere);
+      expect(
+        (await deliveryOf(rows.get(crowd.lateOptOut)!.delivery_id!)).last_error,
+      ).toBe("unsubscribed");
+      // Not a survey: the usual visitor note, and the unsubscribe as ever.
+      expect(mail.text).toContain(COMUNICADO_VISITOR_NOTE);
+      expect(mail.text).not.toContain("Es una encuesta");
+      expect(mail.headers?.["List-Unsubscribe"]).toMatch(
+        new RegExp(`^<${BASE_URL}/api/email/unsubscribe\\?token=`),
+      );
+
+      state.admin = { id: admin.id };
+      const sent = (await report.fetchComunicadoReport(draft.id))!;
+      expect(sent.summary).toMatchObject({
+        visitorScope: "festival_checkin",
+        visitorFestival: crowd.festival,
+        visitorSurvey: false,
+        contacts: { visitors: 9, guestBuyers: 0 },
+      });
+      expect(sent.summary?.sources[0]?.label).toBe(
+        `Quienes hicieron check-in en ${crowd.festival.name}`,
+      );
+      const { fetchComunicadoList } =
+        await import("@/app/lib/comunicados/queries");
+      const list = await fetchComunicadoList({ tab: "sent", page: 1 });
+      expect(list.rows.find((row) => row.id === draft.id)?.audienceLabel).toBe(
+        `Quienes hicieron check-in en ${crowd.festival.name} · solo correo`,
+      );
+    }, 60_000);
+
+    it("as a survey, also reaches who declined the news, and nobody who left or is blocked", async () => {
+      const r = COMUNICADO_CONTACT_SKIP_REASONS;
+      const admin = await createUser("admin");
+      const crowd = await festivalCrowd();
+      const scope = {
+        kind: "festival_checkin" as const,
+        festivalId: crowd.festival.id,
+        survey: true,
+      };
+      const draft = await createDraft(admin.id, {
+        visitorScope: "festival_checkin",
+        visitorFestivalId: crowd.festival.id,
+        visitorSurvey: true,
+      });
+
+      const started = await sendNow(draft.id, admin.id, draft.version, scope);
+      if (started.kind !== "started") throw new Error("not started");
+      expect(started).toMatchObject({ eligible: 6, willReceive: 6 });
+      const rows = await contactsOf(started.campaignId, [
+        crowd.declined,
+        crowd.leftNews,
+        crowd.leftAll,
+        crowd.blocked,
+        crowd.lateOptOut,
+        crowd.guest,
+        crowd.pending,
+        crowd.elsewhere,
+      ]);
+      expect(rows.get(crowd.declined)?.status).toBe("queued");
+      expect(rows.get(crowd.leftNews)?.skipped_reason).toBe(r.unsubscribed);
+      expect(rows.get(crowd.leftAll)?.skipped_reason).toBe(r.unsubscribed);
+      expect(rows.get(crowd.blocked)?.skipped_reason).toBe(r.suppressed);
+      // A survey widens consent only: the festival still bounds it.
+      expect(rows.has(crowd.guest)).toBe(false);
+      expect(rows.has(crowd.pending)).toBe(false);
+      expect(rows.has(crowd.elsewhere)).toBe(false);
+
+      // Their stored answer is read, never rewritten.
+      const { rows: stored } = await pool!.query<{
+        news_opt_in: boolean | null;
+        news_opt_in_at: Date | null;
+      }>(
+        "SELECT news_opt_in, news_opt_in_at FROM visitors WHERE lower(btrim(email)) = $1",
+        [crowd.declined],
+      );
+      expect(stored).toEqual([{ news_opt_in: false, news_opt_in_at: null }]);
+
+      await optOut(crowd.lateOptOut, "all");
+      await runLane(started.campaignId);
+      expect(batchEmails).toHaveLength(5);
+      expect(
+        (await deliveryOf(rows.get(crowd.lateOptOut)!.delivery_id!)).last_error,
+      ).toBe("unsubscribed");
+
+      // The survey's own footer, in place of the visitor note, with the
+      // unsubscribe link and headers kept.
+      const mail = emailTo(crowd.declined);
+      const note = comunicadoSurveyNote(crowd.festival.name);
+      expect(note).toBe(
+        `Te escribimos porque visitaste ${crowd.festival.name}. Es una encuesta sobre tu experiencia: podés darte de baja de nuestros correos cuando quieras.`,
+      );
+      expect(mail.text).toContain(note);
+      expect(mail.text).not.toContain(COMUNICADO_VISITOR_NOTE);
+      expect(mail.text).toContain("Darme de baja: ");
+      expect(mail.headers?.["List-Unsubscribe-Post"]).toBe(
+        "List-Unsubscribe=One-Click",
+      );
+      const oneClick = mail.headers?.["List-Unsubscribe"] ?? "";
+      const token = decodeURIComponent(
+        oneClick.slice(oneClick.indexOf("token=") + 6, -1),
+      );
+      expect(tokens.verifyUnsubscribeToken(token)).toMatchObject({
+        kind: "contact",
+        topic: "news",
+      });
+
+      state.admin = { id: admin.id };
+      const sent = (await report.fetchComunicadoReport(draft.id))!;
+      expect(sent.summary).toMatchObject({
+        visitorScope: "festival_checkin",
+        visitorFestival: crowd.festival,
+        visitorSurvey: true,
+      });
+    }, 60_000);
+
+    it("outside production, mails the admins instead of who checked in", async () => {
+      state.vercelEnv = "preview";
+      const admin = await createUser("admin");
+      const crowd = await festivalCrowd();
+      const scope = {
+        kind: "festival_checkin" as const,
+        festivalId: crowd.festival.id,
+        survey: true,
+      };
+      const draft = await createDraft(admin.id, {
+        visitorScope: "festival_checkin",
+        visitorFestivalId: crowd.festival.id,
+        visitorSurvey: true,
+      });
+      const started = await sendNow(draft.id, admin.id, draft.version, scope);
+      if (started.kind !== "started") throw new Error("not started");
+      const rows = await contactsOf(started.campaignId, [
+        crowd.checkedIn,
+        crowd.declined,
+        admin.email,
+      ]);
+      expect(rows.get(crowd.checkedIn)).toMatchObject({
+        status: "skipped",
+        skipped_reason: COMUNICADO_CONTACT_SKIP_REASONS.staging,
+      });
+      expect(rows.get(crowd.declined)?.status).toBe("skipped");
+      expect(rows.get(admin.email)).toMatchObject({
+        status: "queued",
+        source: "staging_admin",
+      });
+      await runLane(started.campaignId);
+      expect(
+        batchEmails.some((email) =>
+          email.to.some(
+            (to) =>
+              to.endsWith("@example.test") && to.startsWith("vis-it-checked"),
+          ),
+        ),
+      ).toBe(false);
+    }, 60_000);
+
+    it("refuses a missing, half-filled or unknown filter, and never counts it as everyone", async () => {
+      const admin = await createUser("admin");
+      // Someone the "all" audience would reach, were the filter dropped.
+      await createVisitor(address("everyone"), true);
+      const noFestival = await createDraft(admin.id, {
+        visitorScope: "festival_checkin",
+      });
+
+      await expect(
+        sendNow(noFestival.id, admin.id, noFestival.version),
+      ).rejects.toMatchObject({
+        code: "INVALID_AUDIENCE",
+        message: VISITOR_SCOPE_MESSAGES.missingFestival,
+      });
+      const { rows: campaigns } = await pool!.query(
+        "SELECT 1 FROM notification_campaigns WHERE idempotency_key = $1",
+        [`comunicado:${noFestival.id}`],
+      );
+      expect(campaigns).toHaveLength(0);
+
+      // The same checks the confirm dialog and "Programar" run: no count.
+      const { db } = await import("@/db");
+      const row = {
+        title: "Encuesta",
+        doc: doc("Contanos cómo te fue."),
+        actionLabel: null,
+        actionPath: null,
+        previewText: null,
+        essential: false,
+        essentialReason: null,
+        sendEmail: true,
+        sendPush: false,
+        audienceKind: "visitors" as const,
+        audience: { festivals: [], lists: [], people: [] },
+      };
+      const env = { env: "production" as const, narrow: false };
+      for (const [fields, message] of [
+        // An older caller that never read the columns.
+        [{}, VISITOR_SCOPE_MESSAGES.unreadable],
+        // A festival field left out is not "no festival picked yet".
+        [
+          { visitorScope: "festival_checkin", visitorSurvey: false },
+          VISITOR_SCOPE_MESSAGES.unreadable,
+        ],
+        [
+          { visitorScope: "all", visitorSurvey: false },
+          VISITOR_SCOPE_MESSAGES.unreadable,
+        ],
+        [
+          {
+            visitorScope: "festival_checkin",
+            visitorFestivalId: null,
+            visitorSurvey: true,
+          },
+          VISITOR_SCOPE_MESSAGES.missingFestival,
+        ],
+        [
+          {
+            visitorScope: "festival_checkin",
+            visitorFestivalId: 2147483000,
+            visitorSurvey: false,
+          },
+          VISITOR_SCOPE_MESSAGES.unknownFestival,
+        ],
+        [
+          {
+            visitorScope: "festival_checkin",
+            visitorFestivalId: "491",
+            visitorSurvey: false,
+          },
+          VISITOR_SCOPE_MESSAGES.unreadable,
+        ],
+        [
+          {
+            visitorScope: "everyone",
+            visitorFestivalId: null,
+            visitorSurvey: false,
+          },
+          VISITOR_SCOPE_MESSAGES.unreadable,
+        ],
+        // "all" carrying a festival is a filter someone meant.
+        [
+          { visitorScope: "all", visitorFestivalId: 1, visitorSurvey: false },
+          VISITOR_SCOPE_MESSAGES.unreadable,
+        ],
+      ] as const) {
+        const check = await send.checkComunicadoSendable(
+          db,
+          { ...row, ...fields },
+          env,
+        );
+        expect(check.ok, JSON.stringify(fields)).toBe(false);
+        if (check.ok) throw new Error("expected a refusal");
+        expect(check.refusal).toMatchObject({
+          code: "INVALID_AUDIENCE",
+          message,
+        });
+        expect(check.preview).toMatchObject({
+          matched: 0,
+          eligible: 0,
+          willReceive: 0,
+        });
+      }
+
+      // The database backs it: no scheduled or sent check-in without its
+      // festival, and no festival or survey mark left on "all".
+      await expect(
+        pool!.query(
+          `UPDATE comunicados SET status = 'scheduled', scheduled_at = now() + interval '1 day'
+           WHERE id = $1`,
+          [noFestival.id],
+        ),
+      ).rejects.toMatchObject({
+        constraint: "comunicados_visitor_scope_festival",
+      });
+      const festival = await createFestival();
+      for (const set of [
+        `visitor_festival_id = ${festival.id}`,
+        "visitor_survey = true",
+      ]) {
+        await expect(
+          pool!.query(
+            `UPDATE comunicados SET visitor_scope = 'all', ${set} WHERE id = $1`,
+            [noFestival.id],
+          ),
+        ).rejects.toMatchObject({
+          constraint: "comunicados_visitor_scope_fields",
+        });
+      }
+    }, 60_000);
+  });
 });

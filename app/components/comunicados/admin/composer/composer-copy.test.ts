@@ -7,6 +7,8 @@ import {
   overlapText,
   realSkippedCount,
   textCounterText,
+  visitorConsentText,
+  visitorScopeHelpText,
 } from "@/app/components/comunicados/admin/composer/composer-copy";
 import type { ComunicadoAudiencePreview } from "@/app/lib/comunicados/audience";
 
@@ -154,5 +156,34 @@ describe("missingForSend", () => {
         action: { enabled: true, label: "", path: "" },
       }),
     ).toEqual([]);
+  });
+
+  it("asks for the festival of a check-in audience (§L8)", () => {
+    expect(missingForSend({ ...ready, visitorFestivalMissing: true })).toEqual([
+      "el festival del check-in",
+    ]);
+  });
+});
+
+describe("the visitor audience's copy (§L8)", () => {
+  it("matches the option picked", () => {
+    expect(visitorScopeHelpText("all")).toBe(
+      "Todos los festivales, una vez por dirección de correo.",
+    );
+    expect(visitorScopeHelpText("festival_checkin")).not.toContain(
+      "Todos los festivales",
+    );
+    expect(visitorScopeHelpText("festival_checkin")).not.toMatch(/entradas/i);
+  });
+
+  it("explains the consent rule as the send applies it", () => {
+    const usual = visitorConsentText("all", false);
+    expect(usual).toContain("no lo reciben");
+    expect(visitorConsentText("festival_checkin", false)).toBe(usual);
+    // A survey mark left behind on "todos" changes nothing.
+    expect(visitorConsentText("all", true)).toBe(usual);
+    expect(visitorConsentText("festival_checkin", true)).toBe(
+      "Por ser una encuesta, también la reciben quienes no marcaron «Quiero recibir novedades». Quienes se dieron de baja o tienen el correo bloqueado no la reciben.",
+    );
   });
 });

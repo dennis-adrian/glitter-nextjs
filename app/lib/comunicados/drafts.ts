@@ -108,6 +108,20 @@ export async function saveComunicadoDraft(
   // the composer sent. The participant audience is kept, so switching back
   // finds the lists and people as they were.
   const visitors = draft.audienceKind === "visitors";
+  // Which visitors (§L8): written only when the request carries it, so an
+  // older tab's save keeps the stored filter. Off "festival_checkin" the
+  // festival and the survey mark are cleared, as their CHECK requires.
+  const checkin = draft.visitorScope === "festival_checkin";
+  const visitorScope =
+    draft.visitorScope === undefined ||
+    draft.visitorFestivalId === undefined ||
+    draft.visitorSurvey === undefined
+      ? {}
+      : {
+          visitorScope: draft.visitorScope,
+          visitorFestivalId: checkin ? (draft.visitorFestivalId ?? null) : null,
+          visitorSurvey: checkin && draft.visitorSurvey === true,
+        };
 
   const [row] = await db
     .update(comunicados)
@@ -124,6 +138,7 @@ export async function saveComunicadoDraft(
       sendPush: visitors ? false : draft.sendPush,
       audienceKind: draft.audienceKind,
       audience: draft.audience,
+      ...visitorScope,
       essential: visitors ? false : draft.essential,
       essentialReason: withoutNul(draft.essentialReason),
       version: sql`${comunicados.version} + 1`,

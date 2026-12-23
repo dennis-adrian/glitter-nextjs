@@ -848,6 +848,56 @@ describeDatabase("starting a comunicado send", () => {
     });
   });
 
+  describe("a visitor filter left on a participant comunicado (§L8)", () => {
+    it("sends, dropping a check-in that never got its festival", async () => {
+      const luis = await createUser();
+      // Was for visitors on "check-in" with no festival, then went back to
+      // participants: the columns keep the half filter.
+      const id = await insertDraft(
+        sender,
+        { people: [luis] },
+        { visitorScope: "festival_checkin", visitorFestivalId: null },
+      );
+
+      const result = await started(id);
+
+      expect(result).toMatchObject({ eligible: 1, willReceive: 1 });
+      expect(await recipientsOf(result.campaignId)).toEqual(
+        new Map([[luis, pending("person")]]),
+      );
+      expect(await rowOf(id)).toMatchObject({
+        status: "sent",
+        audienceKind: "users",
+        visitorScope: "all",
+        visitorFestivalId: null,
+        visitorSurvey: false,
+      });
+    });
+
+    it("leaves a whole filter as it is", async () => {
+      const festival = await createFestival();
+      const id = await insertDraft(
+        sender,
+        { people: [await createUser()] },
+        {
+          visitorScope: "festival_checkin",
+          visitorFestivalId: festival.id,
+          visitorSurvey: true,
+        },
+      );
+
+      await started(id);
+
+      expect(await rowOf(id)).toMatchObject({
+        status: "sent",
+        audienceKind: "users",
+        visitorScope: "festival_checkin",
+        visitorFestivalId: festival.id,
+        visitorSurvey: true,
+      });
+    });
+  });
+
   describe("refusals (D1, B8)", () => {
     it("does not find a comunicado that does not exist", async () => {
       const refusal = await refusalOf(sendNow(MISSING_ID));
@@ -1836,6 +1886,7 @@ describeDatabase("starting a comunicado send", () => {
       expect(result.confirmation).toEqual({
         comunicadoId: id,
         audienceKind: "users",
+        visitor: null,
         version: 1,
         title: "Cambio de horario de armado",
         sendEmail: true,

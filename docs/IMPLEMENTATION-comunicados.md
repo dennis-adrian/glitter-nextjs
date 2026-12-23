@@ -39,8 +39,10 @@ This is the technical design behind §12 of [`docs/PRD-in-app-notifications.md`]
 | `0304_comunicados_autosave_key` (PR 4) | none                                                                             | none                                                                                             | `comunicados.autosave_key`, `ADD COLUMN IF NOT EXISTS`: 0303 gained the column after an earlier version of it had run on preview databases                                                                                                              |
 | `0306_comunicados_visitors` (§L)       | `comunicado_audience_kind`, `campaign_contact_source`, `campaign_contact_status` | `email_topic`: `news` (runtime only)                                                             | `notification_campaign_contacts`; `comunicados.audience_kind` and the CHECK `comunicados_visitors_email_only`; `notification_deliveries.campaign_id`, its CHECK and partial index; `visitors.news_opt_in`, `news_opt_in_at`; `orders.guest_news_opt_in` |
 | `0307_comunicado_resends` (G10)        | none                                                                             | none                                                                                             |
+| `0337_comunicado_visitor_scope` (§L8)  | `comunicado_visitor_scope`                                                       | none                                                                                             | `comunicados.visitor_scope`, `visitor_festival_id` (FK `festivals`, RESTRICT), `visitor_survey`, and the CHECKs `comunicados_visitor_scope_fields` and `comunicados_visitor_scope_festival`                                                             |
+| `0338_survey_links` (§L8)              | none                                                                             | none                                                                                             | table `survey_links` with `survey_links_slug_unique` and the CHECKs `survey_links_slug_check` and `survey_links_url_check`                                                                                                                              |
 
-PRs 5–8 need no migration; §L adds 0306 and G10 adds 0307. A migration that has run anywhere is never edited again: a change ships as a new file, as 0304 does.
+PRs 5–8 need no migration; §L adds 0306, G10 adds 0307 and §L8 adds 0337 and 0338. A migration that has run anywhere is never edited again: a change ships as a new file, as 0304 does.
 
 ### A1. `notification_deliveries` (0301)
 
@@ -2454,7 +2456,7 @@ Decided by Dennis on 2026-11-01. A comunicado is either for **participants** (ev
 
 ### L1. Rules (Dennis's)
 
-- **Audience:** every visitor of every festival (`visitors`) and every guest merch buyer (`orders.guest_email`, any order status), deduped by the normalized address `lower(trim(email))`. Visitors are unique only by email as typed, as the invitation mailing knows (`visitorAudienceCtes`).
+- **Audience:** by default, every visitor of every festival (`visitors`) and every guest merch buyer (`orders.guest_email`, any order status), deduped by the normalized address `lower(trim(email))`. Visitors are unique only by email as typed, as the invitation mailing knows (`visitorAudienceCtes`).
 - **An address that also has an account** gets it once, as a visitor, under Novedades. Nothing is excluded for having an account.
 - **One new topic,** `email_topic` `news`, labelled "las novedades de Productora Glitter" ("Novedades" on the admin page). Separate from `visitor_invitations` and `announcements`; `all` covers it.
 - **Email only:** no inbox item, no push, never essential. The composer says so where the audience is picked, the confirm dialog says so, and the report's rows read "Solo correo".
@@ -2472,7 +2474,7 @@ Decided by Dennis on 2026-11-01. A comunicado is either for **participants** (ev
 
 ### L3. Audience, snapshot and send (`app/lib/comunicados/contacts.ts`)
 
-- One SQL resolver (`judged` CTEs) for the composer's count, the confirm dialog and the snapshot, as B2–B4. Skip labels, first match: "Dirección no válida", "No aceptó recibir novedades", "Correo bloqueado por rebote o spam", "Se dio de baja de las novedades", then the preview's "Entorno de prueba: no se envía a visitantes".
+- One SQL resolver (`judged` CTEs) for the composer's count, the confirm dialog and the snapshot, as B2–B4. It takes which visitors as a required scope (L8). Skip labels, first match: "Dirección no válida", "No aceptó recibir novedades", "Correo bloqueado por rebote o spam", "Se dio de baja de las novedades", then the preview's "Entorno de prueba: no se envía a visitantes".
 - **The audience is a source,** `all_contacts`, judged by rules that do not depend on where the address came from. A frozen copy of it, as B10 makes of participant audiences, would be one more source of addresses feeding the same `judged` CTE; nothing here builds it.
 - **Narrowing (B6):** outside production every contact is skipped with the staging label and the global admins (not banned, no pending deletion) are added as `staging_admin` contacts. The cap, "nobody eligible" and the typed count are judged before narrowing.
 - **Cap:** `COMUNICADO_VISITOR_MAX_RECIPIENTS` = 10,000 addresses (participants stay at 3,000). The typed confirmation still applies at 300.
@@ -2487,7 +2489,7 @@ Decided by Dennis on 2026-11-01. A comunicado is either for **participants** (ev
 
 ### L5. Admin UI
 
-- Composer: "¿Para quién es?" (Participantes · Visitantes y compradores). For visitors the Destinatarios and Canales cards give way to one card: the email-only notice, "Visitantes y compradores de merch" with "Pueden recibirlo hoy", the skip reasons, what a preview really reaches, and the consent rule.
+- Composer: "¿Para quién es?" (Participantes · Visitantes y compradores). For visitors the Destinatarios and Canales cards give way to one card: the email-only notice, "Visitantes y compradores de merch" with "Pueden recibirlo hoy", the skip reasons, what a preview really reaches, and the consent rule. L8 adds which visitors, the festival and the survey switch to it.
 - Confirm dialog: rows "Por correo", "En la app: No: no tienen cuenta", "En el dispositivo: No", and the email-only callout.
 - List and scheduled page: "Visitantes y compradores de merch · solo correo". Report: badge "Visitantes · solo correo", no "Leídos en la app" KPI and no "No leídos" chip; rows by address, Origen "Visitante" / "Compra de merch" / "Admin de prueba", App "Solo correo" or "Omitido: …", Dispositivo "—".
 
@@ -2500,6 +2502,58 @@ Decided by Dennis on 2026-11-01. A comunicado is either for **participants** (ev
 - The 10,000 cap is a default (about a fifth of the monthly Resend allowance every Glitter email shares): his call.
 - Guest orders of any status count as buyers; an abandoned order's address is a contact. Narrowing to paid orders is one predicate.
 - Whether a returning visitor (who skips the form) should be asked again, e.g. on the ticket page.
+
+### L8. Who checked in at one festival, and surveys (0337)
+
+Asked for by Dennis on 2026-12-22, first for a satisfaction survey after Glitter ¡Calurosa Navidad!. A visitor comunicado is for **every visitor and guest buyer** (L1, still the default) or for **who checked in at one festival**.
+
+**Rules (Dennis's)**
+
+- **The check-in audience** is the addresses with at least one ticket whose `festival_id` is the chosen festival and whose `status` is `checked_in`. Guest merch buyers are not in it. One email per normalized address, whatever the number of tickets (one per day) or of visitor rows (the same address typed two ways).
+- **Consent with the survey switch off** is L1's rule, judged over **every** record of the address, not only the ones that match the festival: a visitor who left the box unticked at this festival's door but agreed on another record still gets it.
+- **"Es una encuesta sobre este festival"** exists only with the check-in audience, off by default. On, it also reaches whoever left "Quiero recibir novedades" unticked. It skips that one rule and nothing else, and it writes nothing: `news_opt_in` is only read.
+- **Survey or not,** an invalid address, an active suppression and an unsubscribe from `news` or `all` are skipped at the snapshot and again in the lane's pre-check (L4, unchanged). The email keeps its unsubscribe link and its `List-Unsubscribe` headers, under `news`.
+- **Footer.** A survey replaces the visitor note with "Te escribimos porque visitaste {festival}. Es una encuesta sobre tu experiencia: podés darte de baja de nuestros correos cuando quieras." (`comunicadoSurveyNote`). The festival's name is the one frozen in the summary at send, so a retried batch carries the same bytes.
+- **A filter that is missing, half filled or invalid never falls back to everyone.** It is refused, with nobody counted: "Elegí el festival de quienes hicieron check-in antes de enviarlo.", "El festival elegido ya no existe. Elegí otro.", or "No pudimos leer a qué visitantes va. Elegí los destinatarios de nuevo." (`VISITOR_SCOPE_MESSAGES`).
+
+**Data**
+
+- `comunicados.visitor_scope` (`all` | `festival_checkin`, default `all`), `visitor_festival_id` (FK `festivals`, **RESTRICT**: a festival a comunicado names cannot be deleted, a draft's included) and `visitor_survey` (default false). Explicit columns, not the participants' `audience` JSON. They are read only when `audience_kind = 'visitors'`; a participant comunicado keeps whatever is there, as a visitor one keeps `audience`. The one exception: a participant comunicado still holding a check-in with no festival (it was for visitors while its festival was being picked) drops it to `all` in the update that schedules or sends it (`inactiveVisitorScopeReset`), because `comunicados_visitor_scope_festival` would refuse that row out of draft.
+- `comunicados_visitor_scope_fields`: `visitor_scope = 'festival_checkin' OR (visitor_festival_id IS NULL AND NOT visitor_survey)`, drafts included. `comunicados_visitor_scope_festival`: `status = 'draft' OR visitor_scope = 'all' OR visitor_festival_id IS NOT NULL`, so a draft may still be choosing its festival and nothing scheduled or sent is without one.
+- Every existing row takes the defaults: drafts, scheduled and sent ones behave as before.
+- The summary gains `visitorScope`, `visitorFestival {id, name}` and `visitorSurvey`; one written before 0337 parses as `all`. The one source's label is the scope's name (`visitorScopeLabel`).
+- 0337 creates its type whole (A0 rule 2) and alters `comunicados` only; the foreign key also takes a lock on `festivals`.
+
+**One resolver, one parser**
+
+- `ContactAudienceInput.scope` is required (`{kind: "all"}` or `{kind: "festival_checkin", festivalId, survey}`): `judgedCtes` has no default to fall back to. `records` gains `in_scope` (an `EXISTS` on `tickets` for a visitor row; false for a guest order), `grouped` keeps the addresses with a record in scope (and the stand-in admins), and consent is still aggregated over all records. The festival id is the only new parameter, a number.
+- `parseVisitorScope` (`definitions.ts`) is the only reader of the three stored or submitted fields. A field left out is unreadable, the festival included: only an explicit null means none picked yet. `checkComunicadoSendable` runs it for the confirm dialog, "Programar", the release and "Enviar ahora", looks the festival up (`readVisitorScopeFestival`), and hands the snapshot the very scope it counted. `previewVisitorAudienceAction` now takes the scope and runs the same parser; without input it refuses.
+- **Autosave:** the three fields are optional in `ComunicadoDraftSchema`. All three present are stored (off `festival_checkin`, the festival and the survey mark are cleared); none present keeps the stored ones, which is what a tab opened before 0337 sends; one or two is `INVALID` (`draftVisitorScopeComplete`).
+- **Scheduled sends** resolve the audience at the release (B8): a check-in between "Programar" and the send counts. **"Duplicar"** copies the three columns. **"Enviarme una prueba"** carries the survey's footer.
+- **Narrowing (B6) is unchanged:** outside production who checked in is skipped with the staging label and the admins stand in.
+
+**Admin UI**
+
+- Composer, in the visitor card: "Todos los visitantes y compradores" · "Quienes hicieron check-in en un festival", then the festival (`visitorFestivals`: every festival that is not a draft, finished ones included, most recent first; none preselected) and the survey switch. Nothing is counted until a festival is picked; "Enviar…" lists "el festival del check-in" as missing. The line under the audience's name and the consent sentence follow the option (`visitorScopeHelpText`, `visitorConsentText`).
+- Confirm dialog: a row "Para" with the audience's name, and for a survey the callout "Es una encuesta sobre {festival}: también les llega a quienes no marcaron «Quiero recibir novedades»…".
+- List and scheduled page: "Quienes hicieron check-in en {festival} · solo correo · encuesta" (`visitorAudienceLabel`). Report: the frozen source line names the festival, with the badge "Encuesta" and "Fue una encuesta sobre {festival}: también llegó a quienes no habían marcado «Quiero recibir novedades»."
+
+**The survey's link: `/survey/{slug}`**
+
+- A link to an outside form in an email from `productoraglitter.com` is a spam signal, and the button takes Glitter paths only (C6). So the button points at `/survey/{slug}` and `app/(site)/(routes)/survey/[slug]/route.ts` answers `302`, `Cache-Control: no-store`, to that survey's form.
+- **An admin registers each destination** at `/dashboard/surveys` ("Encuestas", global admins only; the actions check the role themselves): a name, which becomes the slug, and the form's address. Rows live in `survey_links` (0338): `slug` unique, with CHECKs for the slug's shape and for `https://`.
+- **Not an open redirect.** Nothing in the request chooses where the route leads, and an admin can only store an address on a host the code allows (`SURVEY_HOSTS` in `app/lib/surveys/destinations.ts`: `docs.google.com`, only under `/forms/`, and `forms.gle`), https, with no user, password or port. `parseSurveyUrl` is the one check: the actions run it before a write and `resolveSurveyDestination` runs it again on what the table holds before every redirect, so a row that stops passing sends visitors home and the screen says so. Another form service is a code change.
+- **A slug never changes** once created, because sent emails carry it; "Cambiar formulario" only replaces the address. Deleting a link has one of two outcomes, and the confirmation names the one that applies (`deleteSurveyLinkText`): a link whose slug the code also lists goes back to the built-in form, and any other sends its visitors home, also from emails already sent.
+- **The code's own list stays** (`SURVEY_DESTINATIONS`, the entries that shipped before the screen): the route falls back on it for a slug with no row, and when the table cannot be read. The screen lists those entries as not deletable; storing a link with the same slug replaces one, and deleting that link brings it back.
+- An unknown slug goes home.
+
+**Tests**
+
+`visitors.integration.test.ts` (who is in and out, one email for two days or two spellings, consent with and without the switch over all records, opt-outs and suppressions both ways and after the snapshot, the stored answer untouched, both footers, narrowing, every refusal and both CHECKs), `drafts.integration.test.ts` (the autosave with, without and with half of the fields; the count action's refusals), `schedule.integration.test.ts` (a scheduled survey released with its filter), `duplicate.integration.test.ts`, and unit tests for the parser, the summary, the copy, the card and the route. `app/lib/surveys/actions.integration.test.ts` covers the survey links: who may change them, every refused address on create and on update, the table's CHECKs, a stored link winning over the code's, and a stored address the code no longer allows.
+
+**Open for Dennis**
+
+- A ticket with `number_of_visitors > 1` is one email, to whoever registered.
 
 ---
 

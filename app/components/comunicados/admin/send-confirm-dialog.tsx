@@ -2,6 +2,7 @@
 
 import {
   BellOffIcon,
+  ClipboardListIcon,
   FlaskConicalIcon,
   type LucideIcon,
   MailIcon,
@@ -94,6 +95,7 @@ const CALLOUT_ICONS: Record<ConfirmCallout["kind"], LucideIcon> = {
   environment: FlaskConicalIcon,
   bell: BellOffIcon,
   email_only: MailIcon,
+  survey: ClipboardListIcon,
 };
 
 function Callout({ callout }: { callout: ConfirmCallout }) {

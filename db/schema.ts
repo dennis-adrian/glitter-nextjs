@@ -736,6 +736,37 @@ export const siteLinksDailyClicks = pgTable(
   ],
 );
 
+/**
+ * Where each `/survey/{slug}` link leads (docs/IMPLEMENTATION-comunicados.md
+ * §L8): an outside form an admin registers at `/dashboard/surveys`. A row
+ * here wins over an entry of the same slug in the code's own list.
+ */
+export const surveyLinks = pgTable(
+  "survey_links",
+  {
+    id: serial("id").primaryKey(),
+    /** What the address names. Never changed: sent emails carry it. */
+    slug: text("slug").notNull(),
+    /** The form: https, on a host the app allows (`SURVEY_HOSTS`). */
+    url: text("url").notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("survey_links_slug_unique").on(t.slug),
+    // Lowercase words joined by hyphens, as `SURVEY_SLUG_PATTERN`.
+    check(
+      "survey_links_slug_check",
+      sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND char_length(${t.slug}) <= 80`,
+    ),
+    // The host allowlist lives in code; this only keeps anything but https out.
+    check(
+      "survey_links_url_check",
+      sql`${t.url} ~ '^https://[^[:space:][:cntrl:]]+$' AND char_length(${t.url}) <= 2000`,
+    ),
+  ],
+);
+
 /** Mutable working copy for the public home page. */
 export const landingPageDrafts = pgTable("landing_page_drafts", {
   pageKey: text("page_key").primaryKey(),
@@ -8374,6 +8405,15 @@ export const comunicadoAudienceKindEnum = pgEnum("comunicado_audience_kind", [
   "visitors",
 ]);
 
+/**
+ * Which visitors a visitor comunicado reaches (§L8): every contact, or only
+ * those who checked in at one festival.
+ */
+export const comunicadoVisitorScopeEnum = pgEnum("comunicado_visitor_scope", [
+  "all",
+  "festival_checkin",
+]);
+
 export const comunicadoStatusEnum = pgEnum("comunicado_status", [
   "draft",
   "scheduled",
@@ -8427,6 +8467,23 @@ export const comunicados = pgTable(
       .$type<{ festivals: number[]; lists: number[]; people: number[] }>()
       .default(sql`'{"festivals":[],"lists":[],"people":[]}'::jsonb`)
       .notNull(),
+    /**
+     * Read only when `audience_kind` is `visitors` (§L8). A participant
+     * comunicado keeps whatever is here, as a visitor one keeps `audience`.
+     */
+    visitorScope: comunicadoVisitorScopeEnum("visitor_scope")
+      .default("all")
+      .notNull(),
+    /** The festival of a `festival_checkin` scope. */
+    visitorFestivalId: integer("visitor_festival_id").references(
+      () => festivals.id,
+      { onDelete: "restrict" },
+    ),
+    /**
+     * "Es una encuesta sobre este festival": also reaches whoever left
+     * "Quiero recibir novedades" unticked. Never an unsubscribe.
+     */
+    visitorSurvey: boolean("visitor_survey").default(false).notNull(),
     essential: boolean("essential").default(false).notNull(),
     /** Why, for the team only. */
     essentialReason: text("essential_reason"),
@@ -8519,6 +8576,14 @@ export const comunicados = pgTable(
     check(
       "comunicados_visitors_email_only",
       sql`${t.status} = 'draft' OR ${t.audienceKind} = 'users' OR (${t.sendEmail} AND NOT ${t.sendPush} AND NOT ${t.essential})`,
+    ),
+    check(
+      "comunicados_visitor_scope_fields",
+      sql`${t.visitorScope} = 'festival_checkin' OR (${t.visitorFestivalId} IS NULL AND NOT ${t.visitorSurvey})`,
+    ),
+    check(
+      "comunicados_visitor_scope_festival",
+      sql`${t.status} = 'draft' OR ${t.visitorScope} = 'all' OR ${t.visitorFestivalId} IS NOT NULL`,
     ),
     check(
       "comunicados_action_pair",

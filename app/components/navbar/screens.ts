@@ -590,6 +590,7 @@ export const SCREENS: Record<string, ScreenDef> = {
     title: "Actividades culturales",
     ...SETTINGS_PARENT,
   },
+  "/dashboard/surveys": { title: "Encuestas", ...SETTINGS_PARENT },
   "/dashboard/feature_flags": { title: "Funcionalidades", ...SETTINGS_PARENT },
   "/dashboard/emails": { title: "Correos bloqueados", ...SETTINGS_PARENT },
   "/dashboard/notifications": {

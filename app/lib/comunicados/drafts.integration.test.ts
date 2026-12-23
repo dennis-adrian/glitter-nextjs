@@ -18,6 +18,7 @@ import type {
   ComunicadoAudience,
   ComunicadoDraftInput,
 } from "@/app/lib/comunicados/definitions";
+import { VISITOR_SCOPE_MESSAGES } from "@/app/lib/comunicados/definitions";
 import * as schema from "@/db/schema";
 import {
   comunicadoRevisions,
@@ -730,6 +731,87 @@ describeDatabase("comunicado drafts", () => {
       });
     });
 
+    it("stores which visitors it is for, and keeps it when an older tab's save leaves it out (§L8)", async () => {
+      const festivalId = await createFestival();
+      const id = await insertDraft(await createUser({ role: "admin" }), {
+        audienceKind: "visitors",
+      });
+      await signInAs("admin");
+      const filter = {
+        visitorScope: "festival_checkin",
+        visitorFestivalId: festivalId,
+        visitorSurvey: true,
+      } as const;
+
+      await saved(draftInput(id, 1, { audienceKind: "visitors", ...filter }));
+      expect(await rowOf(id)).toMatchObject({ version: 2, ...filter });
+
+      // A tab opened before the filter existed sends none of the three: the
+      // stored ones stay, and never turn into "todos".
+      await saved(
+        draftInput(id, 2, { audienceKind: "visitors", title: "Otra pestaña" }),
+      );
+      expect(await rowOf(id)).toMatchObject({
+        version: 3,
+        title: "Otra pestaña",
+        ...filter,
+      });
+
+      // Only some of the three is refused whole, changing nothing.
+      for (const partial of [
+        { visitorScope: "all" },
+        { visitorFestivalId: null, visitorSurvey: false },
+        { visitorScope: "festival_checkin", visitorFestivalId: festivalId },
+      ] as const) {
+        expect(
+          await save(
+            draftInput(id, 3, { audienceKind: "visitors", ...partial }),
+          ),
+        ).toMatchObject({ success: false, code: "INVALID" });
+      }
+      expect(await rowOf(id)).toMatchObject({ version: 3, ...filter });
+
+      // A check-in with no festival yet is a draft in progress.
+      await saved(
+        draftInput(id, 3, {
+          audienceKind: "visitors",
+          visitorScope: "festival_checkin",
+          visitorFestivalId: null,
+          visitorSurvey: true,
+        }),
+      );
+      expect(await rowOf(id)).toMatchObject({
+        visitorScope: "festival_checkin",
+        visitorFestivalId: null,
+        visitorSurvey: true,
+      });
+
+      // Back to everyone: the festival and the survey mark go with it.
+      await saved(
+        draftInput(id, 4, {
+          audienceKind: "visitors",
+          visitorScope: "all",
+          visitorFestivalId: festivalId,
+          visitorSurvey: true,
+        }),
+      );
+      expect(await rowOf(id)).toMatchObject({
+        version: 5,
+        visitorScope: "all",
+        visitorFestivalId: null,
+        visitorSurvey: false,
+      });
+    });
+
+    it("leaves a draft saved before the filter existed on every visitor", async () => {
+      const id = await insertDraft(await createUser({ role: "admin" }));
+      expect(await rowOf(id)).toMatchObject({
+        visitorScope: "all",
+        visitorFestivalId: null,
+        visitorSurvey: false,
+      });
+    });
+
     it("refuses a comunicado that is not a draft, or is gone, changing nothing", async () => {
       const author = await createUser({ role: "admin" });
       const scheduled = await insertScheduled(author);
@@ -933,6 +1015,87 @@ describeDatabase("comunicado drafts", () => {
         }),
       };
     }
+
+    it("counts visitors only for a whole filter, and never a broken one as everyone (§L8)", async () => {
+      await signInAs("admin");
+      const festivalId = await createFestival();
+      const [festival] = await integrationDb!
+        .select({ name: festivals.name })
+        .from(festivals)
+        .where(eq(festivals.id, festivalId));
+
+      const unreadable = {
+        success: false,
+        message: VISITOR_SCOPE_MESSAGES.unreadable,
+      };
+      expect(await actions.previewVisitorAudienceAction(undefined)).toEqual(
+        unreadable,
+      );
+      expect(await actions.previewVisitorAudienceAction({})).toEqual(
+        unreadable,
+      );
+      expect(
+        await actions.previewVisitorAudienceAction({
+          visitorScope: "festival_checkin",
+          visitorFestivalId: festivalId,
+        }),
+      ).toEqual(unreadable);
+      expect(
+        await actions.previewVisitorAudienceAction({
+          visitorScope: "festival_checkin",
+          visitorFestivalId: null,
+          visitorSurvey: false,
+        }),
+      ).toEqual({
+        success: false,
+        message: VISITOR_SCOPE_MESSAGES.missingFestival,
+      });
+      expect(
+        await actions.previewVisitorAudienceAction({
+          visitorScope: "festival_checkin",
+          visitorFestivalId: MISSING_ID,
+          visitorSurvey: false,
+        }),
+      ).toEqual({
+        success: false,
+        message: VISITOR_SCOPE_MESSAGES.unknownFestival,
+      });
+
+      // Nobody checked in at this festival: zero, not the whole database.
+      const counted = await actions.previewVisitorAudienceAction({
+        visitorScope: "festival_checkin",
+        visitorFestivalId: festivalId,
+        visitorSurvey: true,
+      });
+      expect(counted).toMatchObject({
+        success: true,
+        preview: {
+          matched: 0,
+          eligible: 0,
+          willReceive: 0,
+          sources: [
+            {
+              kind: "contacts",
+              label: `Quienes hicieron check-in en ${festival!.name}`,
+            },
+          ],
+        },
+      });
+
+      const everyone = await actions.previewVisitorAudienceAction({
+        visitorScope: "all",
+        visitorFestivalId: null,
+        visitorSurvey: false,
+      });
+      expect(everyone).toMatchObject({
+        success: true,
+        preview: {
+          sources: [
+            { kind: "contacts", label: "Visitantes y compradores de merch" },
+          ],
+        },
+      });
+    });
 
     it("counts a small audience by B5's rule and writes nothing", async () => {
       const fixture = await b5Fixture();

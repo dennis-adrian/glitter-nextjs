@@ -30,6 +30,7 @@ import {
   type ComposerListOption,
   type ComposerPerson,
   type ComposerSourceNames,
+  type ComposerVisitorFestival,
   composerFieldsOf,
   draftFieldsOf,
 } from "@/app/components/comunicados/admin/composer/types";
@@ -47,6 +48,7 @@ import {
 } from "@/app/lib/comunicados/actions";
 import {
   type ComunicadoAudience,
+  type ComunicadoVisitorScopeKind,
   isEmptyComunicadoAudience,
 } from "@/app/lib/comunicados/definitions";
 import {
@@ -66,11 +68,22 @@ type AudiencePreviewInput =
       essential: boolean;
       sendEmail: boolean;
     }
-  /** Every visitor and guest buyer (§L): nothing to pick, only to count. */
-  | { kind: "visitors" };
+  /** Visitors (§L): the whole scope (§L8), which the server checks again. */
+  | {
+      kind: "visitors";
+      visitorScope: ComunicadoVisitorScopeKind;
+      visitorFestivalId: number | null;
+      visitorSurvey: boolean;
+    };
 
 function loadAudiencePreview(input: AudiencePreviewInput) {
-  if (input.kind === "visitors") return previewVisitorAudienceAction();
+  if (input.kind === "visitors") {
+    return previewVisitorAudienceAction({
+      visitorScope: input.visitorScope,
+      visitorFestivalId: input.visitorFestivalId,
+      visitorSurvey: input.visitorSurvey,
+    });
+  }
   return previewComunicadoAudienceAction({
     audience: input.audience,
     essential: input.essential,
@@ -89,6 +102,8 @@ export type ComunicadoComposerProps = {
   draft: ComposerDraft;
   festivals: ComposerFestivalOption[];
   lists: ComposerListOption[];
+  /** For "Quienes hicieron check-in en un festival" (§L8). */
+  visitorFestivals: ComposerVisitorFestival[];
   names: ComposerSourceNames;
   /** `notifications` is public for participants: the bell is open to all. */
   notificationsLaunched: boolean;
@@ -109,6 +124,7 @@ export default function ComunicadoComposer({
   draft,
   festivals,
   lists,
+  visitorFestivals,
   names: initialNames,
   notificationsLaunched,
   pushLaunched,
@@ -176,13 +192,25 @@ export default function ComunicadoComposer({
   const sendPush = visitors ? false : fields.sendPush;
   const essential = visitors ? false : fields.essential;
   const audienceEmpty = !visitors && isEmptyComunicadoAudience(fields.audience);
+  const visitorCheckin = fields.visitorScope === "festival_checkin";
+  // A check-in audience with no festival is not counted at all: asking the
+  // server would only be refused, and nothing may read as "everyone".
+  const visitorFestivalMissing =
+    visitors && visitorCheckin && fields.visitorFestivalId === null;
 
   const audienceAnswer = useLiveResult<
     AudiencePreviewInput,
     Awaited<ReturnType<typeof loadAudiencePreview>>
   >({
     input: visitors
-      ? { kind: "visitors" }
+      ? visitorFestivalMissing
+        ? null
+        : {
+            kind: "visitors",
+            visitorScope: fields.visitorScope,
+            visitorFestivalId: visitorCheckin ? fields.visitorFestivalId : null,
+            visitorSurvey: visitorCheckin && fields.visitorSurvey,
+          }
       : audienceEmpty
         ? null
         : {
@@ -221,6 +249,7 @@ export default function ComunicadoComposer({
     title: fields.title,
     text,
     audienceEmpty,
+    visitorFestivalMissing,
     action: {
       enabled: fields.actionEnabled,
       label: fields.actionLabel,
@@ -435,6 +464,14 @@ export default function ComunicadoComposer({
           />
           {visitors ? (
             <VisitorAudienceCard
+              scope={{
+                visitorScope: fields.visitorScope,
+                visitorFestivalId: fields.visitorFestivalId,
+                visitorSurvey: fields.visitorSurvey,
+              }}
+              festivals={visitorFestivals}
+              onScopeChange={update}
+              disabled={locked}
               preview={preview}
               previewError={previewError}
               onRetryPreview={audienceAnswer.retry}

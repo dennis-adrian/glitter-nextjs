@@ -4,8 +4,9 @@ import { and, count, desc, eq, inArray, max, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import {
-  COMUNICADO_CONTACTS_SOURCE_LABEL,
   type ComunicadoAudience,
+  type ComunicadoVisitorScopeKind,
+  visitorAudienceLabel,
   type ComunicadoMissedReason,
   type ComunicadoStatus,
   EMPTY_COMUNICADO_AUDIENCE,
@@ -311,6 +312,12 @@ export async function fetchComunicadoList(input: {
       updatedAt: comunicados.updatedAt,
       audience: comunicados.audience,
       audienceKind: comunicados.audienceKind,
+      visitorScope: comunicados.visitorScope,
+      visitorSurvey: comunicados.visitorSurvey,
+      visitorFestivalName: sql<string | null>`(
+        SELECT ${festivals.name} FROM ${festivals}
+        WHERE ${festivals.id} = ${comunicados.visitorFestivalId}
+      )`,
       campaignId: comunicados.campaignId,
       sendEmail: comunicados.sendEmail,
       campaignStatus: notificationCampaigns.status,
@@ -383,7 +390,11 @@ export async function fetchComunicadoList(input: {
       updatedAt: row.updatedAt,
       audienceLabel:
         row.audienceKind === "visitors"
-          ? `${COMUNICADO_CONTACTS_SOURCE_LABEL} · solo correo`
+          ? visitorAudienceLabel({
+              scope: row.visitorScope,
+              festivalName: row.visitorFestivalName,
+              survey: row.visitorSurvey,
+            })
           : comunicadoAudienceLabel(audiences[index]!, names),
       createdByName: personName(row.createdBy),
       updatedByName: personName(row.updatedBy),
@@ -419,6 +430,11 @@ export type ComposerComunicado = {
   sendPush: boolean;
   /** Participants or visitors (§L). */
   audienceKind: "users" | "visitors";
+  /** Which visitors, as stored (§L8); read only for a visitor comunicado. */
+  visitorScope: ComunicadoVisitorScopeKind;
+  visitorFestivalId: number | null;
+  visitorFestivalName: string | null;
+  visitorSurvey: boolean;
   /** Empty when the stored audience no longer parses (`audienceUnreadable`). */
   audience: ComunicadoAudience;
   audienceUnreadable: boolean;
@@ -521,6 +537,14 @@ export async function fetchComunicadoForComposer(
 
   const parsed = parseStoredComunicadoAudience(row.audience);
   const audience = parsed ?? EMPTY_COMUNICADO_AUDIENCE;
+  const [visitorFestival] =
+    row.visitorFestivalId === null
+      ? []
+      : await db
+          .select({ name: festivals.name })
+          .from(festivals)
+          .where(eq(festivals.id, row.visitorFestivalId))
+          .limit(1);
   const [festivalRows, listRows, peopleRows] = await Promise.all([
     audience.festivals.length > 0
       ? db
@@ -564,6 +588,10 @@ export async function fetchComunicadoForComposer(
     sendEmail: row.sendEmail,
     sendPush: row.sendPush,
     audienceKind: row.audienceKind,
+    visitorScope: row.visitorScope,
+    visitorFestivalId: row.visitorFestivalId,
+    visitorFestivalName: visitorFestival?.name ?? null,
+    visitorSurvey: row.visitorSurvey,
     audience,
     // A visitor comunicado does not read it, so it cannot be in the way.
     audienceUnreadable: parsed === null && row.audienceKind === "users",

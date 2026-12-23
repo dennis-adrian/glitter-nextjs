@@ -23,6 +23,7 @@ import {
   sentByText,
   stagingBannerText,
   stalledBannerText,
+  visitorSurveyRecordText,
 } from "@/app/lib/comunicados/report-labels";
 import { COMUNICADO_RETRACTED_SKIP_REASON } from "@/app/lib/comunicados/skip-reasons";
 
@@ -591,5 +592,39 @@ describe("banner sentences", () => {
     expect(stagingBannerText(1)).toBe(
       "Enviado en un entorno de prueba: las listas se reemplazaron por 1 administrador.",
     );
+  });
+});
+
+describe("visitorSurveyRecordText (§L8)", () => {
+  const summary = (fields: Record<string, unknown>) =>
+    ({
+      visitorScope: "all",
+      visitorFestival: null,
+      visitorSurvey: false,
+      ...fields,
+    }) as unknown as Parameters<typeof visitorSurveyRecordText>[0];
+
+  it("records a survey with its festival, and nothing else", () => {
+    expect(
+      visitorSurveyRecordText(
+        summary({
+          visitorScope: "festival_checkin",
+          visitorFestival: { id: 491, name: "Glitter ¡Calurosa Navidad!" },
+          visitorSurvey: true,
+        }),
+      ),
+    ).toBe(
+      "Fue una encuesta sobre Glitter ¡Calurosa Navidad!: también llegó a quienes no habían marcado «Quiero recibir novedades».",
+    );
+    expect(
+      visitorSurveyRecordText(
+        summary({
+          visitorScope: "festival_checkin",
+          visitorFestival: { id: 491, name: "Glitter ¡Calurosa Navidad!" },
+        }),
+      ),
+    ).toBeNull();
+    expect(visitorSurveyRecordText(summary({}))).toBeNull();
+    expect(visitorSurveyRecordText(null)).toBeNull();
   });
 });
