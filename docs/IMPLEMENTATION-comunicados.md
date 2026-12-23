@@ -40,8 +40,9 @@ This is the technical design behind §12 of [`docs/PRD-in-app-notifications.md`]
 | `0306_comunicados_visitors` (§L)       | `comunicado_audience_kind`, `campaign_contact_source`, `campaign_contact_status` | `email_topic`: `news` (runtime only)                                                             | `notification_campaign_contacts`; `comunicados.audience_kind` and the CHECK `comunicados_visitors_email_only`; `notification_deliveries.campaign_id`, its CHECK and partial index; `visitors.news_opt_in`, `news_opt_in_at`; `orders.guest_news_opt_in` |
 | `0307_comunicado_resends` (G10)        | none                                                                             | none                                                                                             |
 | `0337_comunicado_visitor_scope` (§L8)  | `comunicado_visitor_scope`                                                       | none                                                                                             | `comunicados.visitor_scope`, `visitor_festival_id` (FK `festivals`, RESTRICT), `visitor_survey`, and the CHECKs `comunicados_visitor_scope_fields` and `comunicados_visitor_scope_festival`                                                             |
+| `0338_survey_links` (§L8)              | none                                                                             | none                                                                                             | table `survey_links` with `survey_links_slug_unique` and the CHECKs `survey_links_slug_check` and `survey_links_url_check`                                                                                                                              |
 
-PRs 5–8 need no migration; §L adds 0306, G10 adds 0307 and §L8 adds 0337. A migration that has run anywhere is never edited again: a change ships as a new file, as 0304 does.
+PRs 5–8 need no migration; §L adds 0306, G10 adds 0307 and §L8 adds 0337 and 0338. A migration that has run anywhere is never edited again: a change ships as a new file, as 0304 does.
 
 ### A1. `notification_deliveries` (0301)
 
@@ -2540,16 +2541,19 @@ Asked for by Dennis on 2026-12-22, first for a satisfaction survey after Glitter
 **The survey's link: `/survey/{slug}`**
 
 - A link to an outside form in an email from `productoraglitter.com` is a spam signal, and the button takes Glitter paths only (C6). So the button points at `/survey/{slug}` and `app/(site)/(routes)/survey/[slug]/route.ts` answers `302`, `Cache-Control: no-store`, to that survey's form.
-- The destinations are a fixed map in code (`app/lib/surveys/destinations.ts`, `SURVEY_DESTINATIONS`): one entry per survey, https only, added by a deploy. Nothing in the request chooses where it leads, so the route is not an open redirect; an unknown slug goes home.
+- **An admin registers each destination** at `/dashboard/surveys` ("Encuestas", global admins only; the actions check the role themselves): a name, which becomes the slug, and the form's address. Rows live in `survey_links` (0338): `slug` unique, with CHECKs for the slug's shape and for `https://`.
+- **Not an open redirect.** Nothing in the request chooses where the route leads, and an admin can only store an address on a host the code allows (`SURVEY_HOSTS` in `app/lib/surveys/destinations.ts`: `docs.google.com`, only under `/forms/`, and `forms.gle`), https, with no user, password or port. `parseSurveyUrl` is the one check: the actions run it before a write and `resolveSurveyDestination` runs it again on what the table holds before every redirect, so a row that stops passing sends visitors home and the screen says so. Another form service is a code change.
+- **A slug never changes** once created, because sent emails carry it; "Cambiar formulario" only replaces the address. Deleting a link has one of two outcomes, and the confirmation names the one that applies (`deleteSurveyLinkText`): a link whose slug the code also lists goes back to the built-in form, and any other sends its visitors home, also from emails already sent.
+- **The code's own list stays** (`SURVEY_DESTINATIONS`, the entries that shipped before the screen): the route falls back on it for a slug with no row, and when the table cannot be read. The screen lists those entries as not deletable; storing a link with the same slug replaces one, and deleting that link brings it back.
+- An unknown slug goes home.
 
 **Tests**
 
-`visitors.integration.test.ts` (who is in and out, one email for two days or two spellings, consent with and without the switch over all records, opt-outs and suppressions both ways and after the snapshot, the stored answer untouched, both footers, narrowing, every refusal and both CHECKs), `drafts.integration.test.ts` (the autosave with, without and with half of the fields; the count action's refusals), `schedule.integration.test.ts` (a scheduled survey released with its filter), `duplicate.integration.test.ts`, and unit tests for the parser, the summary, the copy, the card and the route.
+`visitors.integration.test.ts` (who is in and out, one email for two days or two spellings, consent with and without the switch over all records, opt-outs and suppressions both ways and after the snapshot, the stored answer untouched, both footers, narrowing, every refusal and both CHECKs), `drafts.integration.test.ts` (the autosave with, without and with half of the fields; the count action's refusals), `schedule.integration.test.ts` (a scheduled survey released with its filter), `duplicate.integration.test.ts`, and unit tests for the parser, the summary, the copy, the card and the route. `app/lib/surveys/actions.integration.test.ts` covers the survey links: who may change them, every refused address on create and on update, the table's CHECKs, a stored link winning over the code's, and a stored address the code no longer allows.
 
 **Open for Dennis**
 
 - A ticket with `number_of_visitors > 1` is one email, to whoever registered.
-- `SURVEY_DESTINATIONS` is edited in code: a new survey, or a form that moves, needs a deploy.
 
 ---
 

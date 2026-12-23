@@ -2360,6 +2360,13 @@
       "when": 1797980495907,
       "tag": "0337_comunicado_visitor_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 338,
+      "version": "7",
+      "when": 1797983552905,
+      "tag": "0338_survey_links",
+      "breakpoints": true
     }
   ]
 }
