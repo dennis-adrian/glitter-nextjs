@@ -473,6 +473,7 @@ export default function ComunicadoComposer({
               onScopeChange={update}
               disabled={locked}
               preview={preview}
+              previewStale={audienceAnswer.stale}
               previewError={previewError}
               onRetryPreview={audienceAnswer.retry}
               env={env}
