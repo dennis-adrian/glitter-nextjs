@@ -126,7 +126,7 @@ describeDatabase("survey links", () => {
     await integrationDb!
       .delete(surveyLinks)
       .where(like(surveyLinks.slug, `${MARK}-%`));
-    // The one test that takes a built-in slug over cleans up after itself.
+    // The test that takes a built-in slug over restores it itself.
   });
 
   afterAll(async () => {
@@ -293,8 +293,12 @@ describeDatabase("survey links", () => {
     const [builtinSlug, builtinUrl] = Object.entries(
       destinations.SURVEY_DESTINATIONS,
     )[0]!;
-    // Another suite or a seed may hold it; this test only runs on a free one.
-    if (await rowOf(builtinSlug)) return;
+    // A seed or a run that died may hold the slug: set its row aside, so
+    // the built-in is always what this test starts from, and put it back.
+    const held = await rowOf(builtinSlug);
+    await integrationDb!
+      .delete(surveyLinks)
+      .where(eq(surveyLinks.slug, builtinSlug));
 
     try {
       expect(await queries.resolveSurveyDestination(builtinSlug)).toBe(
@@ -322,13 +326,16 @@ describeDatabase("survey links", () => {
       );
       expect(listed).toHaveLength(1);
       expect(listed[0]).toMatchObject({ source: "stored", url: OTHER_FORM });
+      const { id } = (await rowOf(builtinSlug))!;
+      await actions.deleteSurveyLink({ id });
+      expect(await queries.resolveSurveyDestination(builtinSlug)).toBe(
+        builtinUrl,
+      );
     } finally {
       await integrationDb!
         .delete(surveyLinks)
         .where(eq(surveyLinks.slug, builtinSlug));
+      if (held) await integrationDb!.insert(surveyLinks).values(held);
     }
-    expect(await queries.resolveSurveyDestination(builtinSlug)).toBe(
-      builtinUrl,
-    );
   });
 });

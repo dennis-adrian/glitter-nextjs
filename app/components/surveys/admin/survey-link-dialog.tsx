@@ -57,6 +57,17 @@ export default function SurveyLinkDialog({ open, onOpenChange, link }: Props) {
   }, [open, link?.slug, link?.url, reset]);
 
   const slug = useWatch({ control: form.control, name: "slug" }).trim();
+  const saving = form.formState.isSubmitting;
+
+  /**
+   * Nothing closes the dialog while a save is in flight: the manager would
+   * open another link in this same dialog, and the first save's answer
+   * would then close it and throw away what was typed for the second.
+   */
+  function requestOpenChange(next: boolean) {
+    if (!next && saving) return;
+    onOpenChange(next);
+  }
 
   const action = form.handleSubmit(async (data) => {
     try {
@@ -81,7 +92,12 @@ export default function SurveyLinkDialog({ open, onOpenChange, link }: Props) {
   });
 
   return (
-    <DrawerDialog isDesktop={isDesktop} open={open} onOpenChange={onOpenChange}>
+    <DrawerDialog
+      isDesktop={isDesktop}
+      open={open}
+      onOpenChange={requestOpenChange}
+      dismissible={!saving}
+    >
       <DrawerDialogContent isDesktop={isDesktop} className="sm:max-w-md">
         <DrawerDialogHeader isDesktop={isDesktop}>
           <DrawerDialogTitle isDesktop={isDesktop}>
@@ -124,8 +140,8 @@ export default function SurveyLinkDialog({ open, onOpenChange, link }: Props) {
                 description="Copialo desde «Enviar» en Google Forms."
               />
               <SubmitButton
-                disabled={form.formState.isSubmitting}
-                loading={form.formState.isSubmitting}
+                disabled={saving}
+                loading={saving}
                 label={link ? "Guardar" : "Crear enlace"}
               />
             </form>
@@ -134,7 +150,7 @@ export default function SurveyLinkDialog({ open, onOpenChange, link }: Props) {
         {isDesktop ? null : (
           <DrawerDialogFooter isDesktop={isDesktop} className="pt-2">
             <DrawerDialogClose isDesktop={isDesktop}>
-              <Button variant="outline" className="w-full">
+              <Button variant="outline" className="w-full" disabled={saving}>
                 Cancelar
               </Button>
             </DrawerDialogClose>

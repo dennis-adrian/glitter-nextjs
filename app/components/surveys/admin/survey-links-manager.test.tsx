@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { deleteSurveyLinkText } from "@/app/components/surveys/admin/delete-survey-link-dialog";
@@ -9,6 +16,7 @@ import {
   SURVEY_REFUSED_NOTE,
 } from "@/app/components/surveys/admin/survey-link-card";
 import SurveyLinksManager from "@/app/components/surveys/admin/survey-links-manager";
+import { createSurveyLink } from "@/app/lib/surveys/actions";
 import type { SurveyLinkRow } from "@/app/lib/surveys/definitions";
 
 vi.mock("next/navigation", () => ({
@@ -93,6 +101,41 @@ describe("SurveyLinksManager", () => {
     );
     expect(deleteSurveyLinkText(BUILTIN.slug, true)).toContain(
       "viene incluido",
+    );
+  });
+
+  it("stays open while a save is in flight, so its answer cannot close another link's", async () => {
+    let answer: (result: { success: true; message: string }) => void = () => {};
+    vi.mocked(createSurveyLink).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    render(<SurveyLinksManager links={[STORED]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Nuevo enlace" }));
+    fireEvent.change(screen.getByLabelText("Nombre del enlace"), {
+      target: { value: "otra-feria" },
+    });
+    fireEvent.change(screen.getByLabelText("Enlace del formulario"), {
+      target: { value: STORED.url },
+    });
+    fireEvent.submit(
+      screen.getByLabelText("Nombre del enlace").closest("form")!,
+    );
+    await waitFor(() => expect(createSurveyLink).toHaveBeenCalledTimes(1));
+
+    // Escape, the close button: nothing dismisses it until the save answers.
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+    fireEvent.click(screen.getByRole("button", { name: /close|cerrar/i }));
+    expect(screen.getByLabelText("Nombre del enlace")).toBeTruthy();
+
+    await act(async () => {
+      answer({ success: true, message: "Enlace creado." });
+    });
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Nombre del enlace")).toBeNull(),
     );
   });
 });
