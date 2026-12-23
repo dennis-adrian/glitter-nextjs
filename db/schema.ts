@@ -736,6 +736,37 @@ export const siteLinksDailyClicks = pgTable(
   ],
 );
 
+/**
+ * Where each `/survey/{slug}` link leads (docs/IMPLEMENTATION-comunicados.md
+ * §L8): an outside form an admin registers at `/dashboard/surveys`. A row
+ * here wins over an entry of the same slug in the code's own list.
+ */
+export const surveyLinks = pgTable(
+  "survey_links",
+  {
+    id: serial("id").primaryKey(),
+    /** What the address names. Never changed: sent emails carry it. */
+    slug: text("slug").notNull(),
+    /** The form: https, on a host the app allows (`SURVEY_HOSTS`). */
+    url: text("url").notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("survey_links_slug_unique").on(t.slug),
+    // Lowercase words joined by hyphens, as `SURVEY_SLUG_PATTERN`.
+    check(
+      "survey_links_slug_check",
+      sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND char_length(${t.slug}) <= 80`,
+    ),
+    // The host allowlist lives in code; this only keeps anything but https out.
+    check(
+      "survey_links_url_check",
+      sql`${t.url} ~ '^https://[^[:space:][:cntrl:]]+$' AND char_length(${t.url}) <= 2000`,
+    ),
+  ],
+);
+
 /** Mutable working copy for the public home page. */
 export const landingPageDrafts = pgTable("landing_page_drafts", {
   pageKey: text("page_key").primaryKey(),
