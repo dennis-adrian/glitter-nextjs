@@ -1284,9 +1284,14 @@ describeDatabase("comunicados to visitors and guest buyers", () => {
       for (const [fields, message] of [
         // An older caller that never read the columns.
         [{}, VISITOR_SCOPE_MESSAGES.unreadable],
+        // A festival field left out is not "no festival picked yet".
         [
           { visitorScope: "festival_checkin", visitorSurvey: false },
-          VISITOR_SCOPE_MESSAGES.missingFestival,
+          VISITOR_SCOPE_MESSAGES.unreadable,
+        ],
+        [
+          { visitorScope: "all", visitorSurvey: false },
+          VISITOR_SCOPE_MESSAGES.unreadable,
         ],
         [
           {

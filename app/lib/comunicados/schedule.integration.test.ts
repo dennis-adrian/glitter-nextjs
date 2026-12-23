@@ -690,6 +690,23 @@ describeDatabase("scheduling a comunicado", () => {
       }
     });
 
+    it("schedules a participant comunicado that holds a check-in with no festival, dropping it (§L8)", async () => {
+      const id = await plainDraft({
+        visitorScope: "festival_checkin",
+        visitorFestivalId: null,
+      });
+
+      await scheduled(id);
+
+      expect(await rowOf(id)).toMatchObject({
+        status: "scheduled",
+        audienceKind: "users",
+        visitorScope: "all",
+        visitorFestivalId: null,
+        visitorSurvey: false,
+      });
+    });
+
     it("records an essential one's confirmation now, since nobody confirms at release", async () => {
       const id = await essentialDraft();
 
