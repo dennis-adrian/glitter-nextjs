@@ -68,6 +68,110 @@ export const COMUNICADO_CONTACTS_SOURCE_LABEL =
   "Visitantes y compradores de merch";
 
 /**
+ * Which visitors a visitor comunicado reaches (§L8): every visitor and guest
+ * buyer, or only who checked in at one festival.
+ */
+export const COMUNICADO_VISITOR_SCOPES = ["all", "festival_checkin"] as const;
+export type ComunicadoVisitorScopeKind =
+  (typeof COMUNICADO_VISITOR_SCOPES)[number];
+
+/**
+ * The scope the one resolver takes. There is no default: a caller either has
+ * a whole scope or does not count or send.
+ */
+export type ComunicadoVisitorScope =
+  | { kind: "all" }
+  | {
+      kind: "festival_checkin";
+      festivalId: number;
+      /** Also reaches whoever left "Quiero recibir novedades" unticked. */
+      survey: boolean;
+    };
+
+export const VISITOR_SCOPE_MESSAGES = {
+  missingFestival:
+    "Elegí el festival de quienes hicieron check-in antes de enviarlo.",
+  unknownFestival: "El festival elegido ya no existe. Elegí otro.",
+  unreadable:
+    "No pudimos leer a qué visitantes va. Elegí los destinatarios de nuevo.",
+} as const;
+
+export type ParsedVisitorScope =
+  | { ok: true; scope: ComunicadoVisitorScope }
+  | { ok: false; message: string };
+
+/**
+ * The stored or submitted fields as a scope, or why they are not one. A
+ * missing, incomplete or unknown filter is refused: it never reads as "all".
+ */
+export function parseVisitorScope(fields: {
+  visitorScope?: unknown;
+  visitorFestivalId?: unknown;
+  visitorSurvey?: unknown;
+}): ParsedVisitorScope {
+  const unreadable = {
+    ok: false as const,
+    message: VISITOR_SCOPE_MESSAGES.unreadable,
+  };
+  const { visitorScope, visitorFestivalId, visitorSurvey } = fields;
+  if (typeof visitorSurvey !== "boolean") return unreadable;
+  // Left out is not the same as "no festival": only an explicit null is.
+  if (visitorFestivalId === undefined) return unreadable;
+  if (visitorScope === "all") {
+    // A festival or a survey mark left on "all" is a filter someone meant.
+    if (visitorFestivalId != null || visitorSurvey) return unreadable;
+    return { ok: true, scope: { kind: "all" } };
+  }
+  if (visitorScope !== "festival_checkin") return unreadable;
+  if (visitorFestivalId == null) {
+    return { ok: false, message: VISITOR_SCOPE_MESSAGES.missingFestival };
+  }
+  if (
+    typeof visitorFestivalId !== "number" ||
+    !Number.isInteger(visitorFestivalId) ||
+    visitorFestivalId <= 0 ||
+    // Past a serial's range Postgres would fail the cast, not find nothing.
+    visitorFestivalId > MAX_SERIAL_ID
+  ) {
+    return unreadable;
+  }
+  return {
+    ok: true,
+    scope: {
+      kind: "festival_checkin",
+      festivalId: visitorFestivalId,
+      survey: visitorSurvey,
+    },
+  };
+}
+
+/** The audience's name in the composer, the confirm dialog and the report. */
+export function visitorScopeLabel(
+  scope: ComunicadoVisitorScopeKind,
+  festivalName: string | null,
+) {
+  if (scope === "all") return COMUNICADO_CONTACTS_SOURCE_LABEL;
+  return festivalName
+    ? `Quienes hicieron check-in en ${festivalName}`
+    : "Quienes hicieron check-in en un festival";
+}
+
+/** "Para: …" of a visitor comunicado, on the list and its scheduled page. */
+export function visitorAudienceLabel(visitor: {
+  scope: ComunicadoVisitorScopeKind;
+  festivalName: string | null;
+  survey: boolean;
+}) {
+  return [
+    visitorScopeLabel(visitor.scope, visitor.festivalName),
+    "solo correo",
+    visitor.scope === "festival_checkin" && visitor.survey ? "encuesta" : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
  * Why an address in a visitor comunicado's audience does not get it, as
  * stored in `notification_campaign_contacts.skipped_reason`.
  */
@@ -217,7 +321,32 @@ export const ComunicadoDraftSchema = z.object({
   audience: ComunicadoAudienceSchema,
   essential: z.boolean(),
   essentialReason: z.string().max(COMUNICADO_ESSENTIAL_REASON_MAX).nullable(),
+  /**
+   * Which visitors (§L8): all three or none. Left out by an older tab, which
+   * keeps the stored ones; it never means "all".
+   */
+  visitorScope: z.enum(COMUNICADO_VISITOR_SCOPES).optional(),
+  /** Null while the festival is not picked yet. */
+  visitorFestivalId: serialId.nullable().optional(),
+  visitorSurvey: z.boolean().optional(),
 });
+
+/**
+ * Whether a draft request names which visitors in full or not at all (§L8).
+ * A request with only some of the three fields is refused, not completed.
+ */
+export function draftVisitorScopeComplete(draft: {
+  visitorScope?: unknown;
+  visitorFestivalId?: unknown;
+  visitorSurvey?: unknown;
+}) {
+  const given = [
+    draft.visitorScope,
+    draft.visitorFestivalId,
+    draft.visitorSurvey,
+  ].filter((value) => value !== undefined).length;
+  return given === 0 || given === 3;
+}
 export type ComunicadoDraftInput = z.input<typeof ComunicadoDraftSchema>;
 
 /** The title as it must be to send: trimmed, 1–80, one line. */
@@ -365,6 +494,16 @@ export const ComunicadoAudienceSummarySchema = z.object({
     .object({ visitors: summaryCount, guestBuyers: summaryCount })
     .nullable()
     .default(null),
+  /**
+   * Which visitors (§L8), with the festival's name as it was at send.
+   * Absent on summaries written before the filter existed: every contact.
+   */
+  visitorScope: z.enum(COMUNICADO_VISITOR_SCOPES).default("all"),
+  visitorFestival: z
+    .object({ id: z.number().int(), name: z.string() })
+    .nullable()
+    .default(null),
+  visitorSurvey: z.boolean().default(false),
   /** Top level, as runbook query I4 #6 reads them. */
   essentialOverride: summaryCount,
   essentialNotOverridden: summaryCount,

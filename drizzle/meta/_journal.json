@@ -2353,6 +2353,13 @@
       "when": 1797781764844,
       "tag": "0336_session_ticket_attendee_email_name",
       "breakpoints": true
+    },
+    {
+      "idx": 337,
+      "version": "7",
+      "when": 1797980495907,
+      "tag": "0337_comunicado_visitor_scope",
+      "breakpoints": true
     }
   ]
 }

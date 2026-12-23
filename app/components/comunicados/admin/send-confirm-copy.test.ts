@@ -53,6 +53,7 @@ function confirmation(
     comunicadoId: 7,
     version: 3,
     audienceKind: "users",
+    visitor: null,
     title: "Cambio de horario de armado",
     sendEmail: true,
     sendPush: false,
@@ -644,6 +645,7 @@ describe("a comunicado to visitors (§L)", () => {
         confirmation({ audienceKind: "visitors", preview: visitorPreview }),
       ),
     ).toEqual({
+      Para: "Visitantes y compradores de merch",
       "Pueden recibirlo hoy": "930 direcciones",
       "Por correo": "930",
       "En la app": "No: no tienen cuenta",
@@ -651,6 +653,42 @@ describe("a comunicado to visitors (§L)", () => {
       "No lo reciben":
         "70 · 50 no aceptó recibir novedades · 20 se dio de baja de las novedades",
     });
+  });
+
+  it("names the festival of a check-in audience, and says when it is a survey (§L8)", () => {
+    const checkin = confirmation({
+      audienceKind: "visitors",
+      visitor: {
+        scope: "festival_checkin",
+        festivalName: "Glitter ¡Calurosa Navidad!",
+        survey: false,
+      },
+      preview: visitorPreview,
+    });
+    expect(values(checkin).Para).toBe(
+      "Quienes hicieron check-in en Glitter ¡Calurosa Navidad!",
+    );
+    expect(confirmCallouts(checkin).map((callout) => callout.kind)).toEqual([
+      "email_only",
+    ]);
+
+    const survey = confirmCallouts({
+      ...checkin,
+      visitor: { ...checkin.visitor!, survey: true },
+      env: "preview",
+      preview: { ...visitorPreview, narrowed: true, willReceive: 3 },
+    });
+    expect(survey.map((callout) => callout.kind)).toEqual([
+      "email_only",
+      "survey",
+      "environment",
+    ]);
+    expect(survey[1]!.text).toBe(
+      "Es una encuesta sobre Glitter ¡Calurosa Navidad!: también les llega a quienes no marcaron «Quiero recibir novedades». Quienes se dieron de baja o tienen el correo bloqueado no la reciben.",
+    );
+    expect(survey[2]!.text).toBe(
+      "Estás en un entorno de prueba: lo recibirían 3 administradores en lugar de las 930 direcciones de quienes hicieron check-in.",
+    );
   });
 
   it("says so in a callout, and on a preview who gets it instead", () => {

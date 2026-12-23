@@ -77,8 +77,13 @@ async function readContent(tx: BulkEmailTx, campaignId: number) {
     action_label: string | null;
     action_path: string | null;
     preview_text: string | null;
+    survey_festival: string | null;
   }>(sql`
     SELECT k.id, k.audience_kind, k.current_revision,
+      -- A survey's festival as named at send (§L8), frozen in the summary,
+      -- so every retry renders the same footer.
+      CASE WHEN k.audience_summary->>'visitorSurvey' = 'true'
+           THEN k.audience_summary->'visitorFestival'->>'name' END AS survey_festival,
       rv.title, rv.doc, rv.action_label, rv.action_path, rv.preview_text
     FROM comunicados k
     LEFT JOIN comunicado_revisions rv
@@ -101,6 +106,7 @@ async function readContent(tx: BulkEmailTx, campaignId: number) {
     actionLabel: content.action_label,
     actionPath: content.action_path,
     previewText: content.preview_text,
+    surveyFestivalName: content.survey_festival,
   };
 }
 
@@ -204,6 +210,7 @@ export const comunicadoContactBatchRenderer: BulkEmailRenderer = {
         staging,
         test: false,
         visitors: true,
+        surveyFestivalName: content.surveyFestivalName,
         baseUrl,
       });
       emails.push({

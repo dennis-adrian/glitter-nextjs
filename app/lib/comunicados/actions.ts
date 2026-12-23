@@ -17,10 +17,15 @@ import {
 import {
   contactAudiencePreview,
   countContactAudience,
+  readVisitorScopeFestival,
 } from "@/app/lib/comunicados/contacts";
 import {
   ComunicadoAudienceSchema,
   ComunicadoDraftSchema,
+  draftVisitorScopeComplete,
+  parseVisitorScope,
+  VISITOR_SCOPE_MESSAGES,
+  visitorScopeLabel,
 } from "@/app/lib/comunicados/definitions";
 import {
   createComunicadoDraft,
@@ -113,6 +118,13 @@ export async function saveComunicadoDraftAction(
         parsed.error.issues[0]?.message ?? "Revisá los datos del comunicado.",
     };
   }
+  if (!draftVisitorScopeComplete(parsed.data)) {
+    return {
+      success: false,
+      code: "INVALID",
+      message: VISITOR_SCOPE_MESSAGES.unreadable,
+    };
+  }
 
   try {
     const saved = await saveComunicadoDraft(parsed.data, actor.id);
@@ -199,15 +211,40 @@ export async function previewComunicadoAudienceAction(
  * (§L): every contact, counted as the send would, in the same shape as the
  * participant summary. Reads only.
  */
-export async function previewVisitorAudienceAction(): Promise<
+export async function previewVisitorAudienceAction(
+  input: unknown,
+): Promise<
   { success: true; preview: ComunicadoAudiencePreview } | ComunicadosFailure
 > {
   const { blocked } = await comunicadosActor();
   if (blocked) return blocked;
+  // No input, or half of one, is refused: it is never counted as everyone.
+  const parsed = parseVisitorScope(
+    typeof input === "object" && input !== null ? input : {},
+  );
+  if (!parsed.ok) return { success: false, message: parsed.message };
+  const { scope } = parsed;
   try {
     const narrow = narrowsAudience();
-    const counts = await countContactAudience(db, { narrow });
-    return { success: true, preview: contactAudiencePreview(counts, narrow) };
+    const festival =
+      scope.kind === "festival_checkin"
+        ? await readVisitorScopeFestival(db, scope.festivalId)
+        : null;
+    if (scope.kind === "festival_checkin" && !festival) {
+      return {
+        success: false,
+        message: VISITOR_SCOPE_MESSAGES.unknownFestival,
+      };
+    }
+    const counts = await countContactAudience(db, { narrow, scope });
+    return {
+      success: true,
+      preview: contactAudiencePreview(
+        counts,
+        narrow,
+        visitorScopeLabel(scope.kind, festival?.name ?? null),
+      ),
+    };
   } catch (error) {
     logComunicadosFailure("Error previewing a visitor audience", error);
     return {

@@ -2,7 +2,7 @@ import { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 
-import { COMUNICADO_CONTACTS_SOURCE_LABEL } from "@/app/lib/comunicados/definitions";
+import { visitorAudienceLabel } from "@/app/lib/comunicados/definitions";
 
 import ComunicadoComposer from "@/app/components/comunicados/admin/composer/composer";
 import type {
@@ -57,6 +57,9 @@ function draftOf(comunicado: ComposerComunicado): ComposerDraft {
     sendEmail: comunicado.sendEmail,
     sendPush: comunicado.sendPush,
     audienceKind: comunicado.audienceKind,
+    visitorScope: comunicado.visitorScope,
+    visitorFestivalId: comunicado.visitorFestivalId,
+    visitorSurvey: comunicado.visitorSurvey,
     audience: comunicado.audience,
     audienceUnreadable: comunicado.audienceUnreadable,
     essential: comunicado.essential,
@@ -96,7 +99,11 @@ function scheduledOf(comunicado: ComposerComunicado): ScheduledComunicadoData {
 /** "Para: Confirmados · Glitter Navidad 2026 y 3 personas", as the list says it. */
 function audienceLabelOf(comunicado: ComposerComunicado) {
   if (comunicado.audienceKind === "visitors") {
-    return `${COMUNICADO_CONTACTS_SOURCE_LABEL} · solo correo`;
+    return visitorAudienceLabel({
+      scope: comunicado.visitorScope,
+      festivalName: comunicado.visitorFestivalName,
+      survey: comunicado.visitorSurvey,
+    });
   }
   return comunicadoAudienceLabel(comunicado.audience, {
     festivals: new Map(
@@ -237,6 +244,18 @@ export default async function ComunicadoPage(props: {
           name: festival.festivalName,
           count: festival.count,
         }))}
+        // Finished festivals included; a draft festival has had no visitors.
+        // The one a draft already names stays on offer whatever its status.
+        visitorFestivals={festivals
+          .filter(
+            (festival) =>
+              festival.festivalStatus !== "draft" ||
+              festival.festivalId === comunicado.visitorFestivalId,
+          )
+          .map((festival) => ({
+            id: festival.festivalId,
+            name: festival.festivalName,
+          }))}
         lists={lists.map((list) => ({
           id: list.id,
           name: list.name,

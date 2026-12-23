@@ -22,7 +22,9 @@ vi.mock("@/app/lib/feature_flags/helpers", () => ({
 
 import ComunicadoEmail, {
   COMUNICADO_PREHEADER_MAX,
+  COMUNICADO_VISITOR_NOTE,
   type ComunicadoEmailProps,
+  comunicadoFooterNotes,
   comunicadoPreheader,
 } from "@/app/emails/comunicado";
 import {
@@ -566,6 +568,36 @@ describe("renderComunicadoEmail", () => {
 
     const plain = await renderInput();
     expect(plain.html).not.toContain("Es un correo esencial");
+  });
+
+  it("shows a visitor the right footer note in each case (§L8)", async () => {
+    const survey =
+      "Te escribimos porque visitaste Glitter ¡Calurosa Navidad!. Es una encuesta sobre tu experiencia: podés darte de baja de nuestros correos cuando quieras.";
+
+    const visitor = await renderInput({ visitors: true });
+    expect(visitor.text).toContain(COMUNICADO_VISITOR_NOTE);
+    expect(visitor.text).not.toContain("Es una encuesta");
+
+    const asSurvey = await renderInput({
+      visitors: true,
+      surveyFestivalName: "Glitter ¡Calurosa Navidad!",
+    });
+    // In place of the visitor note, above the unsubscribe link it keeps.
+    expect(asSurvey.text).toContain(survey);
+    expect(asSurvey.text).not.toContain(COMUNICADO_VISITOR_NOTE);
+    expect(asSurvey.text.indexOf("Darme de baja: ")).toBeGreaterThan(
+      asSurvey.text.indexOf(survey),
+    );
+    expect(asSurvey.html).toContain("Darme de baja");
+    expect(asSurvey.html).toContain("Es una encuesta sobre tu experiencia");
+
+    // A participant comunicado never carries either, whatever it is handed.
+    expect(
+      comunicadoFooterNotes({ surveyFestivalName: "Glitter Navidad" }),
+    ).toEqual([]);
+    expect(
+      comunicadoFooterNotes({ visitors: true, surveyFestivalName: "  " }),
+    ).toEqual([COMUNICADO_VISITOR_NOTE]);
   });
 
   it("marks staging mail in the From name and the subject", async () => {

@@ -31,6 +31,7 @@ import type {
 } from "@/app/lib/comunicados/report";
 import {
   audienceSourcesText,
+  visitorSurveyRecordText,
   bounceShareText,
   type ComunicadoRecipientFilter,
   editedByText,
@@ -163,6 +164,7 @@ export default function ComunicadoReport({
   });
   const title = report.title.trim() || COMUNICADO_UNTITLED;
   const sources = report.summary ? audienceSourcesText(report.summary) : null;
+  const survey = visitorSurveyRecordText(report.summary);
   // The latest edit, when there was one: the history is in order.
   const latest = revisions.at(-1);
   const edited =
@@ -191,6 +193,7 @@ export default function ComunicadoReport({
             {report.audienceKind === "visitors" && (
               <Badge variant="outline">Visitantes · solo correo</Badge>
             )}
+            {survey && <Badge variant="outline">Encuesta</Badge>}
           </div>
           <p className="text-sm text-muted-foreground">
             {sentByText(momentLabel(report.sentAt), report.sentByName)}
@@ -213,6 +216,7 @@ export default function ComunicadoReport({
               {sources}
             </p>
           )}
+          {survey && <p className="break-words text-sm">{survey}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:justify-end">
           {report.retractedAt === null && (

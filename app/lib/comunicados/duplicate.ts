@@ -9,7 +9,8 @@ import { db } from "@/db";
  * the comunicado says now and whom it was for. A sent one is copied from its
  * current revision, since an edit leaves the working copy behind (F1); any
  * other from its working copy. The title is kept as it is, and so is whether
- * it is for participants or visitors (§L). Never the push,
+ * it is for participants or visitors (§L), which visitors and whether it is
+ * a survey (§L8). Never the push,
  * the essential mark, its reason or the schedule: each is a decision to take
  * again for the copy. Nothing here checks access: the action does.
  */
@@ -23,13 +24,15 @@ export async function duplicateComunicado(
     INSERT INTO comunicados
       (title, doc, action_label, action_path, preview_text, send_email,
        send_push,
-       audience_kind, audience, essential, created_by_user_id,
+       audience_kind, audience, visitor_scope, visitor_festival_id,
+       visitor_survey, essential, created_by_user_id,
        updated_by_user_id)
     SELECT coalesce(rv.title, k.title), coalesce(rv.doc, k.doc),
       CASE WHEN rv.revision IS NULL THEN k.action_label ELSE rv.action_label END,
       CASE WHEN rv.revision IS NULL THEN k.action_path ELSE rv.action_path END,
       CASE WHEN rv.revision IS NULL THEN k.preview_text ELSE rv.preview_text END,
-      k.send_email, false, k.audience_kind, k.audience, false, ${by}::int,
+      k.send_email, false, k.audience_kind, k.audience, k.visitor_scope,
+      k.visitor_festival_id, k.visitor_survey, false, ${by}::int,
       ${by}::int
     FROM comunicados k
     LEFT JOIN comunicado_revisions rv

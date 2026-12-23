@@ -2,6 +2,7 @@ import type { DraftFields } from "@/app/components/comunicados/admin/composer/us
 import type {
   ComunicadoAudience,
   ComunicadoAudienceKind,
+  ComunicadoVisitorScopeKind,
 } from "@/app/lib/comunicados/definitions";
 import type {
   AudienceCount,
@@ -19,6 +20,9 @@ export type ComposerFestivalOption = {
   name: string;
   count: AudienceCount;
 };
+
+/** A festival the check-in audience can name (§L8). Newest first. */
+export type ComposerVisitorFestival = { id: number; name: string };
 
 /** A saved list the picker offers; `count` is null for an unreadable filter. */
 export type ComposerListOption = {
@@ -61,6 +65,10 @@ export type ComposerDraft = {
   sendPush: boolean;
   /** Participants or visitors (§L). */
   audienceKind: ComunicadoAudienceKind;
+  /** Which visitors, as stored (§L8). */
+  visitorScope: ComunicadoVisitorScopeKind;
+  visitorFestivalId: number | null;
+  visitorSurvey: boolean;
   audience: ComunicadoAudience;
   /** The stored audience no longer parsed: it opens empty. */
   audienceUnreadable: boolean;
@@ -84,6 +92,13 @@ export type ComposerFields = {
   sendEmail: boolean;
   sendPush: boolean;
   audienceKind: ComunicadoAudienceKind;
+  /**
+   * Which visitors (§L8). The festival and the survey mark stay here while
+   * "Todos" is picked, so going back finds them; only a check-in stores them.
+   */
+  visitorScope: ComunicadoVisitorScopeKind;
+  visitorFestivalId: number | null;
+  visitorSurvey: boolean;
   audience: ComunicadoAudience;
   essential: boolean;
   essentialReason: string;
@@ -101,6 +116,13 @@ export function draftFieldsOf(fields: ComposerFields): DraftFields {
     sendEmail: fields.sendEmail,
     sendPush: fields.sendPush,
     audienceKind: fields.audienceKind,
+    visitorScope: fields.visitorScope,
+    visitorFestivalId:
+      fields.visitorScope === "festival_checkin"
+        ? fields.visitorFestivalId
+        : null,
+    visitorSurvey:
+      fields.visitorScope === "festival_checkin" && fields.visitorSurvey,
     audience: fields.audience,
     essential: fields.essential,
     essentialReason: fields.essential ? fields.essentialReason : null,
@@ -118,6 +140,9 @@ export function composerFieldsOf(draft: ComposerDraft): ComposerFields {
     sendEmail: draft.sendEmail,
     sendPush: draft.sendPush,
     audienceKind: draft.audienceKind,
+    visitorScope: draft.visitorScope,
+    visitorFestivalId: draft.visitorFestivalId,
+    visitorSurvey: draft.visitorSurvey,
     audience: draft.audience,
     essential: draft.essential,
     essentialReason: draft.essentialReason ?? "",

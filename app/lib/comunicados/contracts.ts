@@ -1,5 +1,8 @@
 import type { ComunicadoAudiencePreview } from "@/app/lib/comunicados/audience";
-import type { ComunicadoAudienceKind } from "@/app/lib/comunicados/definitions";
+import type {
+  ComunicadoAudienceKind,
+  ComunicadoVisitorScopeKind,
+} from "@/app/lib/comunicados/definitions";
 
 /**
  * What the send, the retraction and the work driver hand to the admin pages
@@ -30,6 +33,15 @@ export type ComunicadoSendConfirmation = {
   version: number;
   /** A visitor comunicado is email only (§L). */
   audienceKind: ComunicadoAudienceKind;
+  /**
+   * Which visitors a visitor comunicado reaches (§L8), as stored, for the
+   * dialog to name; null for participants.
+   */
+  visitor: {
+    scope: ComunicadoVisitorScopeKind;
+    festivalName: string | null;
+    survey: boolean;
+  } | null;
   title: string;
   sendEmail: boolean;
   sendPush: boolean;
