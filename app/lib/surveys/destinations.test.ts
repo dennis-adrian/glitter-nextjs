@@ -38,9 +38,30 @@ describe("parseSurveyUrl", () => {
     ["https://docs.google.com/forms/", "not_a_form"],
     ["https://forms.gle/", "not_a_form"],
     [`${FORM}?x=${"a".repeat(2000)}`, "too_long"],
+    // Under the limit as typed, over it once the spaces are encoded.
+    [`${FORM}?x=${" a".repeat(900)}`, "too_long"],
+    ["https://docs.google.com/forms/d/abc123/edit", "editor"],
+    ["https://docs.google.com/forms/d/abc123/edit/", "editor"],
+    [
+      "https://docs.google.com/forms/d/abc123/edit?usp=sharing#responses",
+      "editor",
+    ],
   ])("refuses %s as %s", (input, problem) => {
     expect(parseSurveyUrl(input)).toEqual({ ok: false, problem });
     expect(isSurveyDestination(input)).toBe(false);
+  });
+});
+
+describe("parseSurveyUrl on a form's own links", () => {
+  it("keeps taking the links Google Forms gives to share", () => {
+    for (const url of [
+      "https://docs.google.com/forms/d/e/1FAIpQLSc-edit/viewform",
+      "https://docs.google.com/forms/d/e/abc/viewform?usp=sf_link",
+      "https://docs.google.com/forms/d/abc123/viewform",
+      "https://forms.gle/edit",
+    ]) {
+      expect(parseSurveyUrl(url), url).toEqual({ ok: true, url });
+    }
   });
 });
 

@@ -40,7 +40,8 @@ export type SurveyUrlProblem =
   | "too_long"
   | "not_https"
   | "host"
-  | "not_a_form";
+  | "not_a_form"
+  | "editor";
 
 export const SURVEY_URL_MESSAGES: Record<SurveyUrlProblem, string> = {
   unreadable: "Pegá el enlace completo del formulario, con https://.",
@@ -49,11 +50,14 @@ export const SURVEY_URL_MESSAGES: Record<SurveyUrlProblem, string> = {
   host: "Por ahora solo aceptamos formularios de Google (docs.google.com o forms.gle).",
   not_a_form:
     "Ese enlace de Google no es de un formulario. Copialo desde «Enviar» en Google Forms.",
+  editor:
+    "Ese es el enlace para editar el formulario, y quien lo abra no va a poder responder. Copiá el de «Enviar» en Google Forms.",
 };
 
 /**
  * The form's address as stored, or why it is refused: https, no user or
- * port, on one of `SURVEY_HOSTS`, and on Google Docs only its forms.
+ * port, on one of `SURVEY_HOSTS`, on Google Docs only its forms, and never a
+ * form's editor.
  */
 export function parseSurveyUrl(
   input: string,
@@ -83,6 +87,17 @@ export function parseSurveyUrl(
   }
   if (parsed.pathname === "/" || parsed.pathname === "/forms/") {
     return { ok: false, problem: "not_a_form" };
+  }
+  // The address bar's link while building the form: it asks to sign in.
+  if (
+    parsed.hostname === "docs.google.com" &&
+    /\/edit\/?$/.test(parsed.pathname)
+  ) {
+    return { ok: false, problem: "editor" };
+  }
+  // What is stored is the normalized address, which encoding can lengthen.
+  if (parsed.href.length > SURVEY_URL_MAX) {
+    return { ok: false, problem: "too_long" };
   }
   return { ok: true, url: parsed.href };
 }
