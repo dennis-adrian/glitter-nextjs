@@ -105,7 +105,8 @@ export function VisitorAudienceCard({
   scope,
   festivals,
   onScopeChange,
-  preview,
+  preview: latestPreview,
+  previewStale,
   previewError,
   onRetryPreview,
   env,
@@ -116,11 +117,16 @@ export function VisitorAudienceCard({
   onScopeChange: (patch: Partial<VisitorScopeFields>) => void;
   /** Null without a count: also while a check-in has no festival yet. */
   preview: ComunicadoAudiencePreview | null;
+  /** `preview` answers an earlier choice; the one for this scope is coming. */
+  previewStale: boolean;
   previewError: string | null;
   onRetryPreview: () => void;
   env: ComposerEnv;
   disabled?: boolean;
 }) {
+  // Another festival's numbers under this one's name would be wrong, not just
+  // old, so a stale count reads as "Contando…".
+  const preview = previewStale ? null : latestPreview;
   // Before narrowing: the preview's own skip is not a reason anyone has.
   const skipped = preview ? preview.matched - preview.eligible : 0;
   const checkin = scope.visitorScope === "festival_checkin";

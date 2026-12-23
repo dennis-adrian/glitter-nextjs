@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { VisitorAudienceCard } from "@/app/components/comunicados/admin/composer/audience-kind-card";
+import { VISITOR_TOO_LARGE_TEXT } from "@/app/components/comunicados/admin/composer/composer-copy";
 import {
   composerFieldsOf,
   draftFieldsOf,
@@ -29,6 +30,7 @@ const PREVIEW = {
 function renderCard(
   scope: Partial<VisitorScopeFields>,
   preview: ComunicadoAudiencePreview | null = PREVIEW,
+  previewStale = false,
 ) {
   const onScopeChange = vi.fn();
   render(
@@ -42,6 +44,7 @@ function renderCard(
       festivals={[FESTIVAL]}
       onScopeChange={onScopeChange}
       preview={preview}
+      previewStale={previewStale}
       previewError={null}
       onRetryPreview={vi.fn()}
       env="production"
@@ -124,6 +127,23 @@ describe("VisitorAudienceCard (§L8)", () => {
       }),
     );
     expect(onScopeChange).toHaveBeenCalledWith({ visitorSurvey: false });
+  });
+
+  it("shows no number or warning of an earlier choice while recounting", () => {
+    const scope = {
+      visitorScope: "festival_checkin" as const,
+      visitorFestivalId: FESTIVAL.id,
+    };
+    const tooLarge = { ...PREVIEW, tooLarge: true };
+    renderCard(scope, tooLarge);
+    expect(screen.getByText(VISITOR_TOO_LARGE_TEXT)).toBeTruthy();
+
+    cleanup();
+    renderCard(scope, tooLarge, true);
+    expect(screen.getByText("Contando…")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/300|320/);
+    expect(screen.queryByText(/Se dio de baja/)).toBeNull();
+    expect(screen.queryByText(VISITOR_TOO_LARGE_TEXT)).toBeNull();
   });
 });
 
