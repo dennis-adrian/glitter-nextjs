@@ -208,6 +208,14 @@ describe("parseVisitorScope (§L8)", () => {
     ["no scope", { visitorFestivalId: 491, visitorSurvey: false }],
     ["no survey answer", { visitorScope: "all", visitorFestivalId: null }],
     [
+      "no festival field on every visitor",
+      { visitorScope: "all", visitorSurvey: false },
+    ],
+    [
+      "no festival field on a check-in",
+      { visitorScope: "festival_checkin", visitorSurvey: false },
+    ],
+    [
       "a scope nobody offers",
       { visitorScope: "todos", visitorFestivalId: null, visitorSurvey: false },
     ],

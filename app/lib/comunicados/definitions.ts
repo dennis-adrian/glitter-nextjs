@@ -115,6 +115,8 @@ export function parseVisitorScope(fields: {
   };
   const { visitorScope, visitorFestivalId, visitorSurvey } = fields;
   if (typeof visitorSurvey !== "boolean") return unreadable;
+  // Left out is not the same as "no festival": only an explicit null is.
+  if (visitorFestivalId === undefined) return unreadable;
   if (visitorScope === "all") {
     // A festival or a survey mark left on "all" is a filter someone meant.
     if (visitorFestivalId != null || visitorSurvey) return unreadable;

@@ -230,6 +230,25 @@ export type SendableComunicadoRow = {
   visitorSurvey?: unknown;
 };
 
+/**
+ * What a comunicado leaving draft writes over a visitor filter it does not
+ * use (§L8). A participant comunicado never reads those columns, but one
+ * that was on "check-in" with no festival picked before its audience went
+ * back to participants still holds that half filter, and the CHECK
+ * `comunicados_visitor_scope_festival` would refuse it as scheduled or sent.
+ * A whole filter (check-in with its festival) is left as it is.
+ */
+export function inactiveVisitorScopeReset(
+  kind: ComunicadoAudienceKind,
+  row: { visitorScope?: unknown; visitorFestivalId?: unknown },
+): { visitorScope?: "all"; visitorSurvey?: false } {
+  return kind === "users" &&
+    row.visitorScope === "festival_checkin" &&
+    row.visitorFestivalId == null
+    ? { visitorScope: "all", visitorSurvey: false }
+    : {};
+}
+
 export type SendableContent = Extract<ComunicadoSendCheck, { ok: true }>;
 
 export type ComunicadoSendability =
@@ -658,6 +677,7 @@ export async function startComunicadoSend(
     .update(comunicados)
     .set({
       status: "sent",
+      ...inactiveVisitorScopeReset(check.kind, row),
       campaignId,
       currentRevision: 1,
       sentAt: sql`now()`,
