@@ -129,7 +129,9 @@ export function parseVisitorScope(fields: {
   if (
     typeof visitorFestivalId !== "number" ||
     !Number.isInteger(visitorFestivalId) ||
-    visitorFestivalId <= 0
+    visitorFestivalId <= 0 ||
+    // Past a serial's range Postgres would fail the cast, not find nothing.
+    visitorFestivalId > MAX_SERIAL_ID
   ) {
     return unreadable;
   }
@@ -325,7 +327,7 @@ export const ComunicadoDraftSchema = z.object({
    */
   visitorScope: z.enum(COMUNICADO_VISITOR_SCOPES).optional(),
   /** Null while the festival is not picked yet. */
-  visitorFestivalId: z.number().int().positive().nullable().optional(),
+  visitorFestivalId: serialId.nullable().optional(),
   visitorSurvey: z.boolean().optional(),
 });
 
