@@ -12,6 +12,7 @@ import {
 } from "@/app/lib/comunicados/definitions";
 import type { ComunicadosTx } from "@/app/lib/comunicados/locks";
 import { newsEmailExclusion } from "@/app/lib/emails/suppressions";
+import { MAX_SERIAL_ID } from "@/app/lib/notifications/definitions";
 
 /**
  * Who a visitor comunicado reaches (docs/IMPLEMENTATION-comunicados.md §L):
@@ -47,7 +48,11 @@ export type ContactAudienceInput = {
 function inScopeSql(scope: ComunicadoVisitorScope, arm: "visitor" | "guest") {
   if (scope.kind === "all") return sql`true`;
   if (arm === "guest") return sql`false`;
-  if (!Number.isInteger(scope.festivalId) || scope.festivalId <= 0) {
+  if (
+    !Number.isInteger(scope.festivalId) ||
+    scope.festivalId <= 0 ||
+    scope.festivalId > MAX_SERIAL_ID
+  ) {
     throw new Error("comunicado_visitor_scope_invalid");
   }
   return sql`EXISTS (

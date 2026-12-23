@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  ComunicadoDraftSchema,
   COMUNICADOS_CRON_DEADLINE_MS,
   type ComunicadoAudienceSummary,
   draftVisitorScopeComplete,
@@ -236,6 +237,14 @@ describe("parseVisitorScope (§L8)", () => {
       },
     ],
     [
+      "a festival id past a serial's range",
+      {
+        visitorScope: "festival_checkin",
+        visitorFestivalId: 2_147_483_648,
+        visitorSurvey: false,
+      },
+    ],
+    [
       "a festival id as text",
       {
         visitorScope: "festival_checkin",
@@ -245,6 +254,21 @@ describe("parseVisitorScope (§L8)", () => {
     ],
   ])("refuses %s, never reading it as everyone", (_label, fields) => {
     expect(parseVisitorScope(fields)).toEqual(unreadable);
+  });
+
+  it("takes the largest serial id, and the draft schema bounds it the same", () => {
+    expect(
+      parseVisitorScope({
+        visitorScope: "festival_checkin",
+        visitorFestivalId: 2_147_483_647,
+        visitorSurvey: false,
+      }),
+    ).toMatchObject({ ok: true });
+    const field = ComunicadoDraftSchema.shape.visitorFestivalId;
+    expect(field.safeParse(2_147_483_647).success).toBe(true);
+    expect(field.safeParse(2_147_483_648).success).toBe(false);
+    expect(field.safeParse(null).success).toBe(true);
+    expect(field.safeParse(undefined).success).toBe(true);
   });
 
   it("takes a draft request with all three fields or none", () => {
