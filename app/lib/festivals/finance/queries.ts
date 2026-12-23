@@ -15,6 +15,8 @@ import {
   type FinanceInvoice,
 } from "@/app/lib/festivals/finance/summary";
 import { fetchInvoiceTenders, tenderFor } from "@/app/lib/payments/tender-queries";
+import { reservationStandLabel } from "@/app/lib/reservations/member-stands";
+import type { StandLabelParts } from "@/app/lib/stands/helpers";
 import { db } from "@/db";
 import {
   creditLedgerEntries,
@@ -26,6 +28,7 @@ import {
   invoices,
   reservationFeatureActions,
   standReservations,
+  standReservationStands,
   stands,
   users,
 } from "@/db/schema";
@@ -90,7 +93,8 @@ async function loadInvoices(festivalId: number) {
     .orderBy(invoices.id);
 
   const ids = rows.map((row) => row.id);
-  const [tenders, allocations] = await Promise.all([
+  const reservationIds = [...new Set(rows.map((row) => row.reservationId))];
+  const [tenders, allocations, members] = await Promise.all([
     fetchInvoiceTenders(ids, new Map(rows.map((row) => [row.id, row.amount]))),
     ids.length === 0
       ? Promise.resolve([])
@@ -102,7 +106,34 @@ async function loadInvoices(festivalId: number) {
           })
           .from(invoiceCreditAllocations)
           .where(inArray(invoiceCreditAllocations.invoiceId, ids)),
+    reservationIds.length === 0
+      ? Promise.resolve([])
+      : db
+          .select({
+            reservationId: standReservationStands.reservationId,
+            position: standReservationStands.position,
+            releasedAt: standReservationStands.releasedAt,
+            label: stands.label,
+            standNumber: stands.standNumber,
+          })
+          .from(standReservationStands)
+          .innerJoin(stands, eq(stands.id, standReservationStands.standId))
+          .where(inArray(standReservationStands.reservationId, reservationIds)),
   ]);
+
+  const membersByReservation = new Map<
+    number,
+    Array<{ position: number; releasedAt: Date | null; stand: StandLabelParts }>
+  >();
+  for (const member of members) {
+    const list = membersByReservation.get(member.reservationId) ?? [];
+    list.push({
+      position: member.position,
+      releasedAt: member.releasedAt,
+      stand: { label: member.label, standNumber: member.standNumber },
+    });
+    membersByReservation.set(member.reservationId, list);
+  }
 
   const spendsByInvoice = new Map<number, number[]>();
   for (const allocation of allocations) {
@@ -132,7 +163,10 @@ async function loadInvoices(festivalId: number) {
         row.displayName ||
         [row.firstName, row.lastName].filter(Boolean).join(" ") ||
         "Sin nombre",
-      standLabel: row.standLabel || String(row.standNumber),
+      standLabel: reservationStandLabel({
+        stand: { label: row.standLabel, standNumber: row.standNumber },
+        members: membersByReservation.get(row.reservationId),
+      }),
     }),
   );
 }
